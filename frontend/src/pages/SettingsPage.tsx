@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Globe, Shield, Store, Trash2 } from 'lucide-react';
+import { Globe, KeyRound, Shield, Store, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { DataDeletionResponse, LanguageCode } from '@contracts/types';
 import { useDeleteData, useMe } from '@/api/hooks';
 import { useAppState, type ScreenPreviewMode } from '@/context/AppStateContext';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
+import { isGeminiConfigured } from '@/services/geminiAgent';
 import { isSarvamConfigured } from '@/services/sarvam';
 import { BottomDrawer, StateBoundary } from '@/components/ui';
 import { formatShortDate } from '@/utils/formatters';
@@ -17,6 +18,33 @@ export function SettingsPage() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [receipt, setReceipt] = useState<DataDeletionResponse | null>(null);
+  const [geminiInput, setGeminiInput] = useState(() => {
+    try {
+      return localStorage.getItem('bizlytics_gemini_key') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [sarvamInput, setSarvamInput] = useState(() => {
+    try {
+      return localStorage.getItem('bizlytics_sarvam_keys') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [keySavedMsg, setKeySavedMsg] = useState<string | null>(null);
+
+  const handleSaveApiKeys = () => {
+    try {
+      if (geminiInput.trim()) localStorage.setItem('bizlytics_gemini_key', geminiInput.trim());
+      else localStorage.removeItem('bizlytics_gemini_key');
+      if (sarvamInput.trim()) localStorage.setItem('bizlytics_sarvam_keys', sarvamInput.trim());
+      else localStorage.removeItem('bizlytics_sarvam_keys');
+      setKeySavedMsg('API keys saved in browser session storage for this deployment.');
+    } catch {
+      setKeySavedMsg('Could not save keys to browser storage.');
+    }
+  };
 
   const handleDelete = async () => {
     const res = await deleteMut.mutateAsync();
@@ -72,9 +100,52 @@ export function SettingsPage() {
           <p className="rounded-lg bg-surface px-3 py-2 text-[12px] text-text-secondary">
             <strong className="text-on-surface">Sarvam AI Status:</strong>{' '}
             {isSarvamConfigured()
-              ? 'Enabled via VITE_SARVAM_API_KEY (dynamic translation cached locally + Saaras voice STT)'
-              : 'Instant static translations active (add VITE_SARVAM_API_KEY in .env.local for dynamic translation)'}
+              ? 'Enabled via Sarvam API key (dynamic translation + Saaras STT + Bulbul TTS)'
+              : 'Instant static translations active (configure VITE_SARVAM_API_KEYS or enter below)'}
           </p>
+        </section>
+
+        <section className="card-surface p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-5 w-5 text-accent" />
+            <h2 className="text-[15px] font-semibold text-on-surface">Live AI &amp; Voice API Keys (Optional Browser Override)</h2>
+          </div>
+          <p className="text-[12px] text-text-secondary">
+            Gemini status: <strong className="text-on-surface">{isGeminiConfigured() ? 'Configured ✓' : 'Not configured on this host'}</strong> ·{' '}
+            Sarvam Voice status: <strong className="text-on-surface">{isSarvamConfigured() ? 'Configured ✓' : 'Not configured on this host'}</strong>. Keys entered here stay strictly in your own browser storage.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-[11px] font-semibold text-text-secondary">Gemini API Key</label>
+              <input
+                type="password"
+                value={geminiInput}
+                onChange={(e) => setGeminiInput(e.target.value)}
+                placeholder="Paste Gemini API key..."
+                className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-text-secondary">Sarvam API Keys (comma-separated for failover)</label>
+              <input
+                type="password"
+                value={sarvamInput}
+                onChange={(e) => setSarvamInput(e.target.value)}
+                placeholder="Paste Sarvam key1, key2..."
+                className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleSaveApiKeys}
+              className="rounded-lg bg-primary px-4 py-2 text-[12px] font-semibold text-white hover:bg-accent"
+            >
+              Save Keys Locally
+            </button>
+            {keySavedMsg && <span className="text-[12px] font-medium text-teal">{keySavedMsg}</span>}
+          </div>
         </section>
 
         <section className="card-surface p-5 space-y-3">

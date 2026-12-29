@@ -13,10 +13,16 @@ export const SARVAM_LANG_MAP: Record<LanguageCode, string> = {
 const CACHE_KEY = 'bizlytics_sarvam_tx_cache_v3';
 
 function getSarvamKeys(): string[] {
+  let runtime = '';
+  try {
+    runtime = localStorage.getItem('bizlytics_sarvam_keys') || '';
+  } catch {
+    // ignore storage errors
+  }
   const multi = (import.meta.env.VITE_SARVAM_API_KEYS as string | undefined) || '';
   const single1 = (import.meta.env.VITE_SARVAM_API_KEY as string | undefined) || '';
   const single2 = (import.meta.env.VITE_SARVAM_API_KEY_2 as string | undefined) || '';
-  const merged = [...multi.split(','), single1, single2]
+  const merged = [...runtime.split(','), ...multi.split(','), single1, single2]
     .map((k) => k.trim())
     .filter(Boolean);
   return Array.from(new Set(merged));
