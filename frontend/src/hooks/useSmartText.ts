@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { LanguageCode } from '@contracts/types';
-import { isSarvamConfigured, translateWithSarvam } from '@/services/sarvam';
+import { isSarvamConfigured, probeSarvamServerProxy, translateWithSarvam } from '@/services/sarvam';
 
 /**
  * Translates dynamic backend prose to the active UI language via Sarvam AI
- * when configured, using localStorage caching for minimal latency.
+ * when configured (client key or server proxy), using localStorage caching.
  * Falls back immediately to original text when in English or unconfigured.
  */
 export function useSmartText(text: string | undefined | null): string {
@@ -16,16 +16,20 @@ export function useSmartText(text: string | undefined | null): string {
   useEffect(() => {
     const raw = text || '';
     setOutput(raw);
-    if (!raw || lang === 'en' || !isSarvamConfigured()) {
+    if (!raw || lang === 'en') {
       return;
     }
 
     let cancelled = false;
-    void translateWithSarvam(raw, lang, 'en').then((res) => {
+    void (async () => {
+      const ready = isSarvamConfigured() || (await probeSarvamServerProxy());
+      if (!ready || cancelled) return;
+      const res = await translateWithSarvam(raw, lang, 'en');
       if (!cancelled && res.translatedText) {
         setOutput(res.translatedText);
       }
-    });
+    })();
+
     return () => {
       cancelled = true;
     };

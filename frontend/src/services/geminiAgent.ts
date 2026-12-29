@@ -113,12 +113,40 @@ export function getGeminiApiKeys(): string[] {
   return Array.from(new Set(merged));
 }
 
+let serverGeminiProxyCount = 0;
+let geminiProbePromise: Promise<boolean> | null = null;
+
+/**
+ * Checks once in production whether Vercel `/api/ai` has server-side `GEMINI_API_KEYS`
+ * configured, without exposing secret keys to the client bundle.
+ */
+export async function probeGeminiServerProxy(): Promise<boolean> {
+  if (getGeminiApiKeys().length > 0) return true;
+  if (!import.meta.env.PROD) return false;
+  if (serverGeminiProxyCount > 0) return true;
+  if (!geminiProbePromise) {
+    geminiProbePromise = fetch('/api/ai', { method: 'GET' })
+      .then(async (r) => {
+        if (!r.ok) return false;
+        const d = (await r.json()) as { configured?: boolean; keyCount?: number };
+        serverGeminiProxyCount = d.configured ? Math.max(1, Number(d.keyCount || 1)) : 0;
+        return serverGeminiProxyCount > 0;
+      })
+      .catch(() => false);
+  }
+  return geminiProbePromise;
+}
+
+if (typeof window !== 'undefined' && import.meta.env.PROD) {
+  void probeGeminiServerProxy();
+}
+
 export function getGeminiKeyCount(): number {
-  return getGeminiApiKeys().length;
+  return getGeminiApiKeys().length || serverGeminiProxyCount;
 }
 
 export function isGeminiConfigured(): boolean {
-  return getGeminiApiKeys().length > 0;
+  return getGeminiApiKeys().length > 0 || serverGeminiProxyCount > 0;
 }
 
 const GEMINI_GENERATE_MODELS = [

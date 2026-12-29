@@ -28,12 +28,40 @@ function getSarvamKeys(): string[] {
   return Array.from(new Set(merged));
 }
 
+let serverSarvamProxyCount = 0;
+let sarvamProbePromise: Promise<boolean> | null = null;
+
+/**
+ * Checks once in production whether Vercel `/api/voice` has server-side `SARVAM_API_KEYS`
+ * configured, without exposing any secret key values to the browser.
+ */
+export async function probeSarvamServerProxy(): Promise<boolean> {
+  if (getSarvamKeys().length > 0) return true;
+  if (!import.meta.env.PROD) return false;
+  if (serverSarvamProxyCount > 0) return true;
+  if (!sarvamProbePromise) {
+    sarvamProbePromise = fetch('/api/voice', { method: 'GET' })
+      .then(async (r) => {
+        if (!r.ok) return false;
+        const d = (await r.json()) as { configured?: boolean; keyCount?: number };
+        serverSarvamProxyCount = d.configured ? Math.max(1, Number(d.keyCount || 1)) : 0;
+        return serverSarvamProxyCount > 0;
+      })
+      .catch(() => false);
+  }
+  return sarvamProbePromise;
+}
+
+if (typeof window !== 'undefined' && import.meta.env.PROD) {
+  void probeSarvamServerProxy();
+}
+
 export function isSarvamConfigured(): boolean {
-  return getSarvamKeys().length > 0;
+  return getSarvamKeys().length > 0 || serverSarvamProxyCount > 0;
 }
 
 export function getSarvamKeyCount(): number {
-  return getSarvamKeys().length;
+  return getSarvamKeys().length || serverSarvamProxyCount;
 }
 
 function getCache(): Record<string, string> {
@@ -122,32 +150,34 @@ export async function translateWithSarvam(
   }));
 
   if (!attempt || !attempt.response.ok) {
-    // Try server-side Vercel proxy when client key is unavailable
-    try {
-      const pr = await fetch('/api/voice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'translate',
-          payload: {
-            input: text.slice(0, 950),
-            source_language_code: SARVAM_LANG_MAP[sourceLang] ?? 'en-IN',
-            target_language_code: SARVAM_LANG_MAP[targetLang] ?? 'ml-IN',
-            model: 'mayura:v1',
-            mode: 'modern-colloquial',
-            numerals_format: 'international',
-          },
-        }),
-      });
-      if (pr.ok) {
-        const d = (await pr.json()) as { translated_text?: string };
-        if (d.translated_text) {
-          setCache(cacheKey, d.translated_text);
-          return { translatedText: d.translated_text, usedSarvam: true };
+    // Try server-side Vercel proxy when client key is unavailable (production only)
+    if (import.meta.env.PROD) {
+      try {
+        const pr = await fetch('/api/voice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'translate',
+            payload: {
+              input: text.slice(0, 950),
+              source_language_code: SARVAM_LANG_MAP[sourceLang] ?? 'en-IN',
+              target_language_code: SARVAM_LANG_MAP[targetLang] ?? 'ml-IN',
+              model: 'mayura:v1',
+              mode: 'modern-colloquial',
+              numerals_format: 'international',
+            },
+          }),
+        });
+        if (pr.ok) {
+          const d = (await pr.json()) as { translated_text?: string };
+          if (d.translated_text) {
+            setCache(cacheKey, d.translated_text);
+            return { translatedText: d.translated_text, usedSarvam: true };
+          }
         }
+      } catch {
+        // fall through
       }
-    } catch {
-      // fall through
     }
     return { translatedText: text, usedSarvam: false };
   }
@@ -184,7 +214,27 @@ export async function transcribeWithSarvam(
     };
   });
 
-  if (!attempt || !attempt.response.ok) return null;
+  if (!attempt || !attempt.response.ok) {
+    if (import.meta.env.PROD) {
+      try {
+        const formData = new FormData();
+        formData.append('file', audioBlob, 'voice-query.webm');
+        formData.append('model', 'saaras:v4');
+        formData.append('mode', 'transcribe');
+        formData.append('language_code', SARVAM_LANG_MAP[language] ?? 'en-IN');
+        const pr = await fetch('/api/voice', { method: 'POST', body: formData });
+        if (pr.ok) {
+          const d = (await pr.json()) as { transcript?: string; keyUsed?: number };
+          if (d.transcript) {
+            return { transcript: d.transcript, usedSarvam: true, keyUsed: d.keyUsed || 1 };
+          }
+        }
+      } catch {
+        // fall through
+      }
+    }
+    return null;
+  }
   try {
     const data = (await attempt.response.json()) as { transcript?: string };
     if (data.transcript) {
@@ -222,29 +272,31 @@ export async function synthesizeWithSarvam(
   }));
 
   if (!attempt || !attempt.response.ok) {
-    try {
-      const pr = await fetch('/api/voice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'tts',
-          payload: {
-            text: cleanText,
-            language_code: SARVAM_LANG_MAP[language] ?? 'en-IN',
-            speaker: 'priya',
-            model: 'bulbul:v3',
-          },
-        }),
-      });
-      if (pr.ok) {
-        const d = (await pr.json()) as { audios?: string[]; keyUsed?: number };
-        const b64 = d.audios?.[0];
-        if (b64) {
-          return { audioUrl: `data:audio/wav;base64,${b64}`, usedSarvam: true, keyUsed: d.keyUsed || 1 };
+    if (import.meta.env.PROD) {
+      try {
+        const pr = await fetch('/api/voice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'tts',
+            payload: {
+              text: cleanText,
+              language_code: SARVAM_LANG_MAP[language] ?? 'en-IN',
+              speaker: 'priya',
+              model: 'bulbul:v3',
+            },
+          }),
+        });
+        if (pr.ok) {
+          const d = (await pr.json()) as { audios?: string[]; keyUsed?: number };
+          const b64 = d.audios?.[0];
+          if (b64) {
+            return { audioUrl: `data:audio/wav;base64,${b64}`, usedSarvam: true, keyUsed: d.keyUsed || 1 };
+          }
         }
+      } catch {
+        // fall through
       }
-    } catch {
-      // fall through
     }
     return null;
   }
