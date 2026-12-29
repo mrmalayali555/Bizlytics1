@@ -49,7 +49,7 @@ export function UploadPage() {
   const mappingAppliedRef = useRef(false);
 
   // Paper Document OCR state (Priority 5)
-  const [ocrLang, setOcrLang] = useState<LanguageCode>('ml');
+  const [ocrLang, setOcrLang] = useState<LanguageCode>('en');
   const [contentType, setContentType] = useState<DocumentContentType>('handwritten');
   const [recordType, setRecordType] = useState<'sale' | 'purchase'>('sale');
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -362,26 +362,50 @@ export function UploadPage() {
                 </p>
               </div>
 
-              {/* Language + Content Type + Record Flow Selectors */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block text-[12px] font-semibold text-on-surface-subtle">
-                  Document Language (Which language are you uploading?)
-                  <select
-                    aria-label="OCR Document Language"
-                    value={ocrLang}
-                    onChange={(e) => setOcrLang(e.target.value as LanguageCode)}
-                    className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-medium text-on-surface"
-                  >
-                    {OCR_LANGUAGE_OPTIONS.map((l) => (
-                      <option key={l.code} value={l.code}>
-                        {l.nativeLabel} ({l.label})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              {/* Step 1: Prominent Script Language Selector (asks shopkeeper upfront if book is English, Malayalam, Hindi, etc.) */}
+              <div className="rounded-xl border border-accent/25 bg-accent-soft/35 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[13px] font-bold text-primary">
+                      Step 1 · Which language is written in your paper bill or book?
+                    </p>
+                    <p className="text-[11px] text-text-secondary">
+                      ഏത് ഭാഷയിലാണ് ബിൽ / ബുക്ക് എഴുതിയിരിക്കുന്നത്? · आपका बिल किस भाषा में लिखा है? Tap one before uploading:
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white border border-accent/30 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                    Active OCR Script: {OCR_LANGUAGE_OPTIONS.find((o) => o.code === ocrLang)?.label}
+                  </span>
+                </div>
 
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" role="radiogroup" aria-label="OCR Document Language">
+                  {OCR_LANGUAGE_OPTIONS.map((l) => {
+                    const selected = ocrLang === l.code;
+                    return (
+                      <button
+                        key={l.code}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setOcrLang(l.code)}
+                        className={`touch-target rounded-lg border px-2.5 py-2 text-left transition ${
+                          selected
+                            ? 'border-accent bg-white text-primary ring-2 ring-accent/30 shadow-sm'
+                            : 'border-border bg-white/80 text-on-surface-subtle hover:border-accent/50 hover:bg-white'
+                        }`}
+                      >
+                        <p className="text-[12px] font-bold leading-tight">{l.nativeLabel}</p>
+                        <p className="text-[10px] text-text-secondary">{l.label}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 2: Document Style + Record Purpose */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-[12px] font-semibold text-on-surface-subtle">
-                  Document Style
+                  Step 2A · Document Style
                   <select
                     aria-label="Document style"
                     value={contentType}
@@ -394,7 +418,7 @@ export function UploadPage() {
                 </label>
 
                 <label className="block text-[12px] font-semibold text-on-surface-subtle">
-                  Record Purpose (Updates Ledger On Confirm)
+                  Step 2B · Record Purpose (Updates Ledger On Confirm)
                   <select
                     aria-label="Record type"
                     value={recordType}

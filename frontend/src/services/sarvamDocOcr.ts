@@ -26,8 +26,8 @@ export interface DocumentOcrResult {
 const DOC_AI_BASE = 'https://api.sarvam.ai/doc-ai/v1';
 
 export const OCR_LANGUAGE_OPTIONS: Array<{ code: LanguageCode; label: string; nativeLabel: string }> = [
-  { code: 'ml', label: 'Malayalam', nativeLabel: 'മലയാളം' },
   { code: 'en', label: 'English', nativeLabel: 'English' },
+  { code: 'ml', label: 'Malayalam', nativeLabel: 'മലയാളം' },
   { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी' },
   { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்' },
   { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు' },
