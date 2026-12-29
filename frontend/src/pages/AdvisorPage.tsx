@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, Globe, KeyRound, Mic, MicOff, Sparkles } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Globe, Mic, MicOff, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ActionDecision, AdvisorAskResponse, AdvisorProvider, LanguageCode } from '@contracts/types';
 import {
@@ -11,7 +11,12 @@ import {
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import { isSarvamConfigured, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
-import { RecommendationPanel, StateBoundary } from '@/components/ui';
+import {
+  AdvisorProviderSettings,
+  RecommendationPanel,
+  StateBoundary,
+  useAdvisorProviderSettings,
+} from '@/components/ui';
 import { formatINR } from '@/utils/formatters';
 
 const SUPERMARKET_PROMPTS = [
@@ -37,56 +42,9 @@ export function AdvisorPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Multi-provider AI settings (stored only in this browser).
-  const providers = useMemo<AdvisorProvider[]>(() => providersQ.data?.providers ?? [], [providersQ.data]);
-  const [providerId, setProviderId] = useState<string>(() => {
-    try {
-      return localStorage.getItem('bizlytics_ai_provider') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [apiKey, setApiKey] = useState<string>(() => {
-    try {
-      return localStorage.getItem('bizlytics_ai_api_key') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [model, setModel] = useState<string>(() => {
-    try {
-      return localStorage.getItem('bizlytics_ai_model') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [showKey, setShowKey] = useState(false);
-
-  useEffect(() => {
-    if (!providerId && providers.length > 0) {
-      const preferred = providers.find((p) => p.server_key_configured) ?? providers[0];
-      setProviderId(preferred.id);
-    }
-  }, [providerId, providers]);
-
-  useEffect(() => {
-    try {
-      if (providerId) localStorage.setItem('bizlytics_ai_provider', providerId);
-      if (apiKey) localStorage.setItem('bizlytics_ai_api_key', apiKey);
-      else localStorage.removeItem('bizlytics_ai_api_key');
-      if (model) localStorage.setItem('bizlytics_ai_model', model);
-      else localStorage.removeItem('bizlytics_ai_model');
-    } catch {
-      // ignore storage failures
-    }
-  }, [providerId, apiKey, model]);
-
-  const activeProvider = providers.find((p) => p.id === providerId) ?? null;
-
-  const handleProviderChange = (nextId: string) => {
-    setProviderId(nextId);
-    const next = providers.find((p) => p.id === nextId);
-    setModel(next?.default_model ?? '');
-  };
+  const remoteProviders = useMemo<AdvisorProvider[]>(() => providersQ.data?.providers ?? [], [providersQ.data]);
+  const aiSettings = useAdvisorProviderSettings(remoteProviders);
+  const providers = aiSettings.providers;
 
   // Interactive What-If Profit Simulator state
   const [pricePct, setPricePct] = useState(0);
@@ -113,9 +71,7 @@ export function AdvisorPage() {
     const res = await askMut.mutateAsync({
       question: clean,
       language: lang,
-      provider: providerId || undefined,
-      api_key: apiKey.trim() || undefined,
-      model: model.trim() || undefined,
+      ...aiSettings.requestFields,
     });
     let answerText = res.answer;
     if (lang !== 'en' && sarvamReady) {
@@ -242,83 +198,7 @@ export function AdvisorPage() {
             </div>
           </div>
 
-          {/* Multi-provider AI controls */}
-          <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface p-3.5 sm:grid-cols-12">
-            <label className="flex flex-col gap-1 sm:col-span-4">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">AI Provider</span>
-              <select
-                aria-label="AI provider"
-                value={providerId}
-                onChange={(e) => handleProviderChange(e.target.value)}
-                className="h-9 rounded-lg border border-border bg-surface-card px-2.5 text-[13px] font-medium text-on-surface"
-              >
-                {providers.length === 0 && <option value="gemini">Google Gemini</option>}
-                {providers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                    {p.server_key_configured ? ' · server key' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1 sm:col-span-3">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Model</span>
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder={activeProvider?.default_model ?? 'default model'}
-                className="h-9 rounded-lg border border-border bg-surface-card px-2.5 text-[13px] text-on-surface placeholder:text-text-secondary"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 sm:col-span-5">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
-                API Key{' '}
-                {activeProvider?.server_key_configured && (
-                  <span className="font-normal normal-case text-success">· server key configured</span>
-                )}
-              </span>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <KeyRound className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
-                  <input
-                    type={showKey ? 'text' : 'password'}
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder={
-                      activeProvider?.server_key_configured
-                        ? 'Optional — server key will be used'
-                        : `Paste your ${activeProvider?.label ?? 'provider'} key`
-                    }
-                    className="h-9 w-full rounded-lg border border-border bg-surface-card pl-8 pr-2 text-[13px] text-on-surface placeholder:text-text-secondary"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowKey((v) => !v)}
-                  className="h-9 rounded-lg border border-border bg-surface-card px-2.5 text-[12px] font-semibold text-on-surface-subtle hover:border-accent"
-                >
-                  {showKey ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </label>
-
-            {activeProvider && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary sm:col-span-12">
-                <span>{activeProvider.notes}</span>
-                <a
-                  href={activeProvider.key_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"
-                >
-                  Get an API key <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            )}
-          </div>
+          <AdvisorProviderSettings settings={aiSettings} />
 
           <form
             onSubmit={(e) => {

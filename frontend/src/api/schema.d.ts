@@ -842,6 +842,8 @@ export interface components {
             api_key?: string;
             /** @description Optional model override for the selected provider */
             model?: string;
+            /** @description OpenAI-compatible base URL for provider="custom" (for example http://localhost:11434/v1) */
+            base_url?: string;
         };
         AdvisorAskResponse: {
             query_id: string;

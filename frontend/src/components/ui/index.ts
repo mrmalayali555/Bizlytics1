@@ -12,3 +12,9 @@ export {
 export { StateBoundary } from './StateBoundary';
 export { WhatsAppButton } from './WhatsAppButton';
 export { BottomDrawer } from './BottomDrawer';
+export {
+  AdvisorProviderSettings,
+  useAdvisorProviderSettings,
+  CUSTOM_PROVIDER,
+  type AdvisorProviderSettingsState,
+} from './AdvisorProviderSettings';
