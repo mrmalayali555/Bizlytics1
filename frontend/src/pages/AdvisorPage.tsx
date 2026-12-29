@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Copy, Globe, Mic, MicOff, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Globe, Loader2, Mic, MicOff, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ActionDecision, AdvisorAskResponse, AdvisorProvider, LanguageCode } from '@contracts/types';
 import {
@@ -47,6 +47,7 @@ export function AdvisorPage() {
   const respondMut = useRespondAdvisorAction();
 
   const [question, setQuestion] = useState('');
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [thread, setThread] = useState<AdvisorAskResponse[]>(() => {
     try {
       const raw = localStorage.getItem('bizlytics_advisor_page_thread_v1');
@@ -86,6 +87,7 @@ export function AdvisorPage() {
   const [fixedCostInr, setFixedCostInr] = useState(245000); // Demo monthly fixed store overhead (rent, staff, chillers)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const pendingEndRef = useRef<HTMLDivElement | null>(null);
   const lang = (i18n.language || 'en') as LanguageCode;
   const sarvamReady = isSarvamConfigured();
 
@@ -105,118 +107,136 @@ export function AdvisorPage() {
   const simMarginNum = simSales > 0 ? Number(((simProfit / simSales) * 100).toFixed(1)) : 0;
   const marginDiffPct = Number((simMarginNum - baseMargin).toFixed(1));
 
+  useEffect(() => {
+    if (pendingQuestion) {
+      const raf = requestAnimationFrame(() => {
+        pendingEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [pendingQuestion]);
+
   const handleAsk = async (qText: string) => {
     const clean = qText.trim();
-    if (!clean) return;
+    if (!clean || pendingQuestion || askMut.isPending) return;
     setQuestion('');
     setVoiceNote(null);
+    setPendingQuestion(clean);
+    await Promise.race([
+      new Promise<void>((r) => requestAnimationFrame(() => r())),
+      new Promise<void>((r) => setTimeout(r, 32)),
+    ]);
 
-    const res = await askMut.mutateAsync({
-      question: clean,
-      language: lang,
-      ...aiSettings.requestFields,
-    });
+    try {
+      const res = await askMut.mutateAsync({
+        question: clean,
+        language: lang,
+        ...aiSettings.requestFields,
+      });
 
-    const usesGemini =
-      aiSettings.providerId === 'gemini' &&
-      (isGeminiConfigured() || (await probeGeminiServerProxy()));
-    const hasProviderKey = usesGemini || Boolean(aiSettings.apiKey.trim());
+      const usesGemini =
+        aiSettings.providerId === 'gemini' &&
+        (isGeminiConfigured() || (await probeGeminiServerProxy()));
+      const hasProviderKey = usesGemini || Boolean(aiSettings.apiKey.trim());
 
-    let finalAnswer = res.answer;
-    let finalEngine = res.ai_engine;
-    let finalFallback = res.fallback_reason ?? null;
-    let finalRecommendation = res.recommendation;
-    let finalProvider = res.ai_provider ?? (aiSettings.providerId || null);
-    let finalModel = res.ai_model ?? (aiSettings.model.trim() || null);
+      let finalAnswer = res.answer;
+      let finalEngine = res.ai_engine;
+      let finalFallback = res.fallback_reason ?? null;
+      let finalRecommendation = res.recommendation;
+      let finalProvider = res.ai_provider ?? (aiSettings.providerId || null);
+      let finalModel = res.ai_model ?? (aiSettings.model.trim() || null);
 
-    if (hasProviderKey) {
-      try {
-        if (usesGemini) {
-          const liveAi = await runStoreAiAgent(clean, lang);
-          finalAnswer = liveAi.answer;
-          finalEngine = liveAi.engine;
-          finalProvider = liveAi.engine === 'gemini' ? 'gemini' : null;
-          finalModel = liveAi.engine === 'gemini' ? liveAi.modelUsed || 'gemini' : null;
-          finalFallback =
-            liveAi.engine === 'gemini'
-              ? null
-              : 'Deterministic Store Analytics fallback used (Gemini key/proxy unavailable or returned fallback).';
-          finalRecommendation = {
-            ...res.recommendation,
-            category: 'AI Business Analysis',
-            title: liveAi.recommended_action,
-            observed: liveAi.direct_answer || liveAi.answer,
-            supporting_data:
-              liveAi.supporting_numbers?.map((v, idx) => ({
-                label: `Metric ${idx + 1}`,
-                value: v,
-                source_module: 'Store Analytics',
-              })) || res.recommendation.supporting_data,
-            why_it_matters: liveAi.explanation || res.recommendation.why_it_matters,
-            recommended_action: liveAi.recommended_action,
-            route: liveAi.route || res.recommendation.route,
-          };
-        } else {
-          const out = await askProvider({
-            providerId: aiSettings.providerId,
-            apiKey: aiSettings.apiKey.trim(),
-            model: aiSettings.model.trim(),
-            baseUrl: aiSettings.baseUrl.trim(),
-            question: clean,
-            language: lang,
-          });
-          finalAnswer = out.answer;
-          finalEngine = 'analytics_fallback';
-          finalFallback = null;
+      if (hasProviderKey) {
+        try {
+          if (usesGemini) {
+            const liveAi = await runStoreAiAgent(clean, lang);
+            finalAnswer = liveAi.answer;
+            finalEngine = liveAi.engine;
+            finalProvider = liveAi.engine === 'gemini' ? 'gemini' : null;
+            finalModel = liveAi.engine === 'gemini' ? liveAi.modelUsed || 'gemini' : null;
+            finalFallback =
+              liveAi.engine === 'gemini'
+                ? null
+                : 'Deterministic Store Analytics fallback used (Gemini key/proxy unavailable or returned fallback).';
+            finalRecommendation = {
+              ...res.recommendation,
+              category: 'AI Business Analysis',
+              title: liveAi.recommended_action,
+              observed: liveAi.direct_answer || liveAi.answer,
+              supporting_data:
+                liveAi.supporting_numbers?.map((v, idx) => ({
+                  label: `Metric ${idx + 1}`,
+                  value: v,
+                  source_module: 'Store Analytics',
+                })) || res.recommendation.supporting_data,
+              why_it_matters: liveAi.explanation || res.recommendation.why_it_matters,
+              recommended_action: liveAi.recommended_action,
+              route: liveAi.route || res.recommendation.route,
+            };
+          } else {
+            const out = await askProvider({
+              providerId: aiSettings.providerId,
+              apiKey: aiSettings.apiKey.trim(),
+              model: aiSettings.model.trim(),
+              baseUrl: aiSettings.baseUrl.trim(),
+              question: clean,
+              language: lang,
+            });
+            finalAnswer = out.answer;
+            finalEngine = 'analytics_fallback';
+            finalFallback = null;
+          }
+        } catch (err) {
+          const raw = err instanceof Error ? err.message : 'Provider call failed';
+          finalProvider = null;
+          finalModel = null;
+          finalFallback = raw.toLowerCase().includes('failed to fetch')
+            ? 'Browser blocked direct provider call — fell back to local analytics.'
+            : raw;
         }
-      } catch (err) {
-        const raw = err instanceof Error ? err.message : 'Provider call failed';
+      } else {
+        const det = buildDeterministicFallback(clean, lang);
+        finalAnswer = det.answer;
+        if (lang !== 'en' && (sarvamReady || (await probeSarvamServerProxy()))) {
+          finalAnswer = (await translateWithSarvam(det.answer, lang, 'en')).translatedText;
+        }
+        finalEngine = 'analytics_fallback';
         finalProvider = null;
         finalModel = null;
-        finalFallback = raw.toLowerCase().includes('failed to fetch')
-          ? 'Browser blocked direct provider call — fell back to local analytics.'
-          : raw;
+        finalFallback = `Calculated offline (${ANALYSED_WINDOW_LABEL}) — no AI LLM invoked.`;
+        finalRecommendation = {
+          ...res.recommendation,
+          category: 'Deterministic Analytics',
+          title: det.recommended_action,
+          observed: det.direct_answer || finalAnswer,
+          supporting_data:
+            det.supporting_numbers?.map((v, idx) => ({
+              label: `Metric ${idx + 1}`,
+              value: v,
+              source_module: 'POS & Stock Ledger',
+            })) || res.recommendation.supporting_data,
+          why_it_matters: det.explanation || res.recommendation.why_it_matters,
+          recommended_action: det.recommended_action,
+          route: det.route || res.recommendation.route,
+        };
       }
-    } else {
-      const det = buildDeterministicFallback(clean, lang);
-      finalAnswer = det.answer;
-      if (lang !== 'en' && (sarvamReady || (await probeSarvamServerProxy()))) {
-        finalAnswer = (await translateWithSarvam(det.answer, lang, 'en')).translatedText;
-      }
-      finalEngine = 'analytics_fallback';
-      finalProvider = null;
-      finalModel = null;
-      finalFallback = `Calculated offline (${ANALYSED_WINDOW_LABEL}) — no AI LLM invoked.`;
-      finalRecommendation = {
-        ...res.recommendation,
-        category: 'Deterministic Analytics',
-        title: det.recommended_action,
-        observed: det.direct_answer || finalAnswer,
-        supporting_data:
-          det.supporting_numbers?.map((v, idx) => ({
-            label: `Metric ${idx + 1}`,
-            value: v,
-            source_module: 'POS & Stock Ledger',
-          })) || res.recommendation.supporting_data,
-        why_it_matters: det.explanation || res.recommendation.why_it_matters,
-        recommended_action: det.recommended_action,
-        route: det.route || res.recommendation.route,
-      };
-    }
 
-    setThread((prev) => [
-      ...prev,
-      {
-        ...res,
-        answer: finalAnswer,
-        ai_engine: finalEngine,
-        is_fallback: finalEngine !== 'gemini',
-        ai_provider: finalProvider,
-        ai_model: finalModel,
-        fallback_reason: finalFallback,
-        recommendation: finalRecommendation,
-      },
-    ]);
+      setThread((prev) => [
+        ...prev,
+        {
+          ...res,
+          answer: finalAnswer,
+          ai_engine: finalEngine,
+          is_fallback: finalEngine !== 'gemini',
+          ai_provider: finalProvider,
+          ai_model: finalModel,
+          fallback_reason: finalFallback,
+          recommendation: finalRecommendation,
+        },
+      ]);
+    } finally {
+      setPendingQuestion(null);
+    }
   };
 
   const handleVoice = async () => {
@@ -381,10 +401,17 @@ export function AdvisorPage() {
               </button>
               <button
                 type="submit"
-                disabled={!question.trim() || askMut.isPending}
-                className="touch-target rounded-lg bg-accent px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-primary disabled:opacity-50"
+                disabled={!question.trim() || askMut.isPending || Boolean(pendingQuestion)}
+                className="touch-target inline-flex items-center gap-1.5 rounded-lg bg-accent px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-primary disabled:opacity-50"
               >
-                {askMut.isPending ? 'Thinking...' : t('advisor.askBtn')}
+                {askMut.isPending || pendingQuestion ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Generating...</span>
+                  </>
+                ) : (
+                  <span>{t('advisor.askBtn')}</span>
+                )}
               </button>
             </div>
           </form>
@@ -407,7 +434,7 @@ export function AdvisorPage() {
             ))}
           </div>
 
-          {thread.length > 0 && (
+          {(thread.length > 0 || pendingQuestion) && (
             <div className="space-y-4 border-t border-border pt-4">
               {thread.map((msg) => (
                 <div key={msg.query_id} className="space-y-2.5">
@@ -478,6 +505,27 @@ export function AdvisorPage() {
                   />
                 </div>
               ))}
+              {pendingQuestion && (
+                <div className="space-y-2.5" role="status" aria-live="polite" ref={pendingEndRef}>
+                  <p className="text-[12px] font-semibold text-text-secondary">Q: {pendingQuestion}</p>
+                  <div className="rounded-xl border border-accent/30 bg-surface p-4 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                      <span className="text-[13px] font-semibold text-primary">
+                        Generating reply...
+                      </span>
+                      <span className="inline-flex items-center gap-1 ml-0.5" aria-hidden="true">
+                        <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce [animation-delay:150ms]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce [animation-delay:300ms]" />
+                      </span>
+                    </div>
+                    <p className="text-[12px] text-text-secondary">
+                      Analysing live store data and preparing a grounded explanation...
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>

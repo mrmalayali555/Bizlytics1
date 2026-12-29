@@ -159,11 +159,25 @@ export function isGeminiConfigured(): boolean {
 }
 
 const GEMINI_GENERATE_MODELS = [
-  'gemini-3.1-flash-lite',
   'gemini-3-flash-preview',
   'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
   'gemini-2.5-pro',
 ];
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 8500
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function parseJsonSafe<T>(rawText: string): T | null {
   const cleaned = rawText
@@ -207,11 +221,15 @@ async function callGeminiStructured<T>(
     // Try secure server-side Vercel Edge Function / FastAPI proxy when no client key is set (production only)
     if (import.meta.env.PROD) {
       try {
-        const proxyRes = await fetch('/api/ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
-      });
+        const proxyRes = await fetchWithTimeout(
+          '/api/ai',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
+          },
+          22000
+        );
       if (proxyRes.ok) {
         const pJson = (await proxyRes.json()) as { text?: string; modelUsed?: string; keyUsed?: number };
         if (pJson.text) {
@@ -251,7 +269,7 @@ async function callGeminiStructured<T>(
       const apiKey = keys[keyIdx];
       if (searchToolExhaustedKeys.has(apiKey)) continue;
       try {
-        const sRes = await fetch(
+        const sRes = await fetchWithTimeout(
           `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
             apiKey
           )}`,
@@ -267,7 +285,8 @@ async function callGeminiStructured<T>(
                 thinking_level: 'low',
               },
             }),
-          }
+          },
+          9000
         );
 
         if (sRes.status === 429 || sRes.status === 403) {
@@ -303,27 +322,32 @@ async function callGeminiStructured<T>(
     const apiKey = keys[keyIdx];
     try {
       for (const model of GEMINI_GENERATE_MODELS) {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-            apiKey
-          )}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: generateBody,
+        try {
+          const res = await fetchWithTimeout(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+              apiKey
+            )}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: generateBody,
+            },
+            8000
+          );
+          if (!res.ok) continue;
+
+          const payload = (await res.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawJson) continue;
+
+          const parsed = parseJsonSafe<T>(rawJson);
+          if (parsed) {
+            return { data: parsed, modelUsed: model, keyUsed: keyIdx + 1, usedSearchTool: false };
           }
-        );
-        if (!res.ok) continue;
-
-        const payload = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!rawJson) continue;
-
-        const parsed = parseJsonSafe<T>(rawJson);
-        if (parsed) {
-          return { data: parsed, modelUsed: model, keyUsed: keyIdx + 1, usedSearchTool: false };
+        } catch {
+          // timeout or transient error: try next model immediately
         }
       }
     } catch {
@@ -332,7 +356,7 @@ async function callGeminiStructured<T>(
 
     // Pass C: Gemini 4 Hydrogen Interactions API without search tool on this key
     try {
-      const iRes = await fetch(
+      const iRes = await fetchWithTimeout(
         `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
           apiKey
         )}`,
@@ -347,7 +371,8 @@ async function callGeminiStructured<T>(
               thinking_level: 'low',
             },
           }),
-        }
+        },
+        9000
       );
 
       if (iRes.ok) {

@@ -22,6 +22,7 @@ import {
   Circle,
   Copy,
   Globe,
+  Loader2,
   Maximize2,
   Mic,
   MicOff,
@@ -240,6 +241,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     return [];
   });
   const [isThinking, setIsThinking] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -268,8 +270,14 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     } catch {
       // ignore storage limits
     }
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isThinking]);
+    const raf = requestAnimationFrame(() => {
+      chatEndRef.current?.scrollIntoView({
+        behavior: pendingQuestion ? 'auto' : 'smooth',
+        block: 'end',
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [messages, pendingQuestion, isThinking]);
 
   useEffect(() => {
     if (pendingAgentPrompt && open) {
@@ -347,7 +355,13 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     setShowPromptMenu(false);
     setInput('');
     setVoiceStatus(null);
+    setPendingQuestion(q);
     setIsThinking(true);
+    // Let React paint the user message bubble and "Generating reply..." card on the next frame before running analytics/AI
+    await Promise.race([
+      new Promise<void>((r) => requestAnimationFrame(() => r())),
+      new Promise<void>((r) => setTimeout(r, 32)),
+    ]);
 
     try {
       const providerId = (localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase();
@@ -378,10 +392,12 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
       } else {
         reply = await runStoreAiAgent(q, langRef.current);
       }
+      setPendingQuestion(null);
+      setIsThinking(false);
       setMessages((prev) => [...prev, reply]);
 
       if (forceVoiceOut || autoSpeak) {
-        await speakMessage(reply.speak_text || reply.answer, reply.id, langRef.current);
+        void speakMessage(reply.speak_text || reply.answer, reply.id, langRef.current);
       }
       return reply;
     } catch (err) {
@@ -397,9 +413,12 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
         speak_text: 'Sorry, I could not answer right now.',
         recommended_action: 'Try again or rephrase your question.',
       };
+      setPendingQuestion(null);
+      setIsThinking(false);
       setMessages((prev) => [...prev, fallback]);
       return fallback;
     } finally {
+      setPendingQuestion(null);
       setIsThinking(false);
     }
   };
@@ -942,7 +961,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
       ) : (
         /* Active Chat Thread with ChatGPT-style bottom action icons */
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-surface">
-          {messages.length === 0 ? (
+          {messages.length === 0 && !pendingQuestion ? (
             <div className="space-y-4">
               <div className="rounded-2xl border border-border bg-white p-4 space-y-2.5">
                 <p className="text-[13px] leading-relaxed text-on-surface">
@@ -1158,10 +1177,29 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
             ))
           )}
 
-          {isThinking && (
-            <div className="rounded-2xl border border-border bg-white p-4 space-y-2">
-              <div className="h-3 w-28 animate-pulse rounded bg-surface-subtle" />
-              <div className="h-14 w-full animate-pulse rounded bg-surface-subtle" />
+          {(isThinking || pendingQuestion) && (
+            <div className="space-y-2.5" role="status" aria-live="polite">
+              {pendingQuestion && (
+                <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-[13px] font-medium text-white shadow-sm">
+                  {pendingQuestion}
+                </div>
+              )}
+              <div className="rounded-2xl border border-accent/30 bg-white p-4 space-y-2.5 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                  <span className="text-[12px] font-semibold text-primary">
+                    Generating reply...
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 ml-0.5" aria-hidden="true">
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce [animation-delay:150ms]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce [animation-delay:300ms]" />
+                  </span>
+                </div>
+                <p className="text-[11px] text-text-secondary">
+                  Analysing live store sales, stock, and profit figures...
+                </p>
+              </div>
             </div>
           )}
           <div ref={chatEndRef} />

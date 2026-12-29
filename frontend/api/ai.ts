@@ -1,11 +1,21 @@
 export const config = { runtime: 'edge' };
 
 const MODELS = [
-  'gemini-3.1-flash-lite',
   'gemini-3-flash-preview',
   'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
   'gemini-2.5-pro',
 ];
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 7500): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function getServerGeminiKeys(): string[] {
   return [
@@ -53,7 +63,7 @@ export default async function handler(req: Request): Promise<Response> {
     const key = keys[i];
     for (const model of MODELS) {
       try {
-        const res = await fetch(
+        const res = await fetchWithTimeout(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
             key
           )}`,
@@ -61,7 +71,8 @@ export default async function handler(req: Request): Promise<Response> {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: generateBody,
-          }
+          },
+          7500
         );
         if (!res.ok) continue;
         const json = (await res.json()) as {
