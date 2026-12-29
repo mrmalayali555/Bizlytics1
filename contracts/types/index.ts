@@ -540,9 +540,26 @@ export interface AdvisorRecommendationsResponse {
   decision_log: ActionDecisionRecord[];
 }
 
+export interface AdvisorProvider {
+  id: string;
+  label: string;
+  default_model: string;
+  key_url: string;
+  notes?: string;
+  server_key_configured: boolean;
+}
+
+export interface AdvisorProvidersResponse {
+  providers: AdvisorProvider[];
+}
+
 export interface AdvisorAskRequest {
   question: string;
   language: LanguageCode;
+  provider?: string;
+  api_key?: string;
+  model?: string;
+  base_url?: string;
 }
 
 export interface AdvisorAskResponse {
@@ -555,4 +572,7 @@ export interface AdvisorAskResponse {
   recommendation: StructuredRecommendation;
   suggested_questions: string[];
   answered_at_ist: string;
+  ai_provider?: string | null;
+  ai_model?: string | null;
+  fallback_reason?: string | null;
 }
