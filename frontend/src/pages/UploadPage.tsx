@@ -1,30 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, FileSpreadsheet, FlaskConical, Info, UploadCloud } from 'lucide-react';
 import type { DatasetUploadResponse } from '@contracts/types';
 import { useQualityReport, useSubmitColumnMapping, useUploadDataset } from '@/api/hooks';
 import { StateBoundary } from '@/components/ui';
-
-const SUPERMARKET_FIELDS: Array<{ key: string; label: string; required?: boolean }> = [
-  { key: 'bill_id', label: 'Bill ID', required: true },
-  { key: 'sale_datetime', label: 'Sale Date & Time (IST)', required: true },
-  { key: 'product_id', label: 'Product ID', required: true },
-  { key: 'sku', label: 'SKU / Barcode' },
-  { key: 'product_name', label: 'Product Name', required: true },
-  { key: 'category', label: 'Category', required: true },
-  { key: 'unit', label: 'Unit (kg, g, litre, ml, piece, packet, box)', required: true },
-  { key: 'quantity', label: 'Quantity Sold', required: true },
-  { key: 'purchase_cost_inr', label: 'Purchase Cost (INR)', required: true },
-  { key: 'unit_selling_price_inr', label: 'Selling Price (INR)', required: true },
-  { key: 'discount_inr', label: 'Discount (INR)' },
-  { key: 'return_quantity', label: 'Return Quantity' },
-  { key: 'current_stock', label: 'Current Stock', required: true },
-  { key: 'supplier', label: 'Supplier Name' },
-  { key: 'lead_time_days', label: 'Supplier Lead Time (days)' },
-  { key: 'batch_no', label: 'Batch No.' },
-  { key: 'expiry_date', label: 'Expiry Date' },
-  { key: 'customer_id', label: 'Customer ID (Optional)' },
-];
 
 export function UploadPage() {
   const navigate = useNavigate();
@@ -32,14 +11,20 @@ export function UploadPage() {
   const mappingMut = useSubmitColumnMapping();
 
   const [uploaded, setUploaded] = useState<DatasetUploadResponse | null>(null);
-  const [mappings, setMappings] = useState<Record<string, string>>({});
+  const [autoApplied, setAutoApplied] = useState(false);
+  const mappingAppliedRef = useRef(false);
 
   const qualityQ = useQualityReport(uploaded?.dataset_id || null);
 
   useEffect(() => {
-    if (uploaded?.suggested_mapping) {
-      setMappings(uploaded.suggested_mapping);
-    }
+    if (!uploaded || mappingAppliedRef.current) return;
+    mappingAppliedRef.current = true;
+    setAutoApplied(false);
+    const mappings = uploaded.suggested_mapping || {};
+    mappingMut
+      .mutateAsync({ datasetId: uploaded.dataset_id, body: { mappings } })
+      .then(() => setAutoApplied(true))
+      .catch(() => setAutoApplied(false));
   }, [uploaded]);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -54,11 +39,6 @@ export function UploadPage() {
     setUploaded(res);
   };
 
-  const handleSaveMapping = async () => {
-    if (!uploaded) return;
-    await mappingMut.mutateAsync({ datasetId: uploaded.dataset_id, body: { mappings } });
-    navigate('/overview');
-  };
 
   const report = qualityQ.data;
 
@@ -165,36 +145,21 @@ export function UploadPage() {
         )}
 
         {uploaded && (
-          <section className="card-surface p-5 space-y-4">
-            <h3 className="text-[15px] font-semibold text-on-surface">Verify Supermarket Column Mapping</h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {SUPERMARKET_FIELDS.map((f) => (
-                <label key={f.key} className="block text-[12px] font-semibold text-on-surface-subtle">
-                  {f.label}
-                  {f.required && <span className="text-error"> *</span>}
-                  <select
-                    value={mappings[f.key] || ''}
-                    onChange={(e) => setMappings((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                    className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-2 text-[12px] text-on-surface"
-                  >
-                    <option value="">-- Not mapped --</option>
-                    {uploaded.detected_columns.map((col) => (
-                      <option key={col} value={col}>
-                        {col}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-
+          <section className="card-surface p-5 space-y-3">
+            <h3 className="text-[15px] font-semibold text-on-surface">Column Mapping</h3>
+            <p className="text-[12px] text-text-secondary">
+              {mappingMut.isPending
+                ? 'Applying the detected column mapping automatically...'
+                : autoApplied
+                ? 'Column mapping was applied automatically. You can open the overview now.'
+                : 'Preparing the detected column mapping...'}
+            </p>
             <button
               type="button"
-              disabled={mappingMut.isPending}
-              onClick={() => void handleSaveMapping()}
+              onClick={() => navigate('/overview')}
               className="touch-target rounded-lg bg-accent px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-primary"
             >
-              {mappingMut.isPending ? 'Applying mapping...' : 'Confirm Mapping & Open Overview'}
+              Open Overview
             </button>
           </section>
         )}
