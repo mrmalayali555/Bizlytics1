@@ -284,6 +284,41 @@ export function ProfitPage() {
             </div>
           </section>
 
+          {/* Section 2F: High Revenue, Low Profitability Watchlist */}
+          {(() => {
+            const highVolLowMargin = data.top_profit_products.filter((p) => p.margin_pct < 17);
+            return (
+              <section className="card-surface p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[15px] font-semibold text-on-surface">
+                      High-Revenue, Low-Margin Staples Watchlist
+                    </h3>
+                    <p className="text-[12px] text-text-secondary">
+                      Do NOT apply flat discounts on these traffic-builder staples; recover margin by bundling with high-margin snacks or dairy.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-warning-soft">
+                    Protect Margin
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {highVolLowMargin.slice(0, 6).map((p) => (
+                    <div key={p.product_id} className="rounded-xl border border-border bg-surface p-3 text-[12px] space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-on-surface truncate">{p.name}</span>
+                        <span className="font-bold text-warning tabular-nums shrink-0">{p.margin_pct}%</span>
+                      </div>
+                      <p className="text-text-secondary tabular-nums">
+                        Sales {formatINR(p.net_sales_inr)} · Profit {formatINR(p.gross_profit_inr)} · Avoid flat discounting
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
+
           <RecommendationPanel recommendation={data.top_recommendation} />
         </div>
       )}

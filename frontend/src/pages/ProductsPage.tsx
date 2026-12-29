@@ -39,7 +39,7 @@ export function ProductsPage() {
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
-  const [seasonId, setSeasonId] = useState<FestivalSeasonId>('diwali');
+  const [seasonId, setSeasonId] = useState<FestivalSeasonId>('auto');
   const [showAllRows, setShowAllRows] = useState(false);
 
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
@@ -122,19 +122,26 @@ export function ProductsPage() {
 
           <AiPageBar
             moduleTitle={`Catalog & ${activeSeasonCfg.name} (${data.summary.total_products} SKUs)`}
+            autoAnalyze
+            analyzeKey={`${seasonId}:${selectedCat}:${statusFilter}`}
             liveData={{
               selected_festival_season: activeSeasonCfg.name,
               festival_headline: activeSeasonCfg.headline,
               total_products_analyzed: data.summary.total_products,
               stock_up_priority_count: seasonalEvaluation.filter((e) => e.priorityTag === 'Stock Up Priority').length,
               trim_clear_count: seasonalEvaluation.filter((e) => e.priorityTag === 'Trim / Clear').length,
-              top_seasonal_winners: seasonalEvaluation.slice(0, 8).map((s) => ({
+              category_sku_counts: catCounts.map(([cat, count]) => ({ category: cat, count })),
+              top_seasonal_winners: seasonalEvaluation.slice(0, 12).map((s) => ({
                 name: s.product.name,
                 category: s.product.category,
                 lift_pct: s.projectedSeasonalLiftPct,
                 extra_units_needed: s.recommendedExtraUnits,
                 current_stock: s.product.current_stock,
               })),
+              slow_items_to_trim: seasonalEvaluation
+                .filter((s) => s.priorityTag === 'Trim / Clear')
+                .slice(0, 6)
+                .map((s) => ({ name: s.product.name, days_idle: s.product.days_since_last_sale })),
             }}
             sideAgentPrompt={`Analyze all ${data.summary.total_products} products for ${activeSeasonCfg.name}: which sweets, snacks, staples & seasonal products should we stock more of and what should we trim? Show a graph.`}
           />
@@ -155,7 +162,7 @@ export function ProductsPage() {
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {(['diwali', 'onam', 'christmas', 'vishu', 'all_year'] as FestivalSeasonId[]).map((sid) => (
+                {(['auto', 'diwali', 'onam', 'christmas', 'vishu', 'all_year'] as FestivalSeasonId[]).map((sid) => (
                   <button
                     key={sid}
                     type="button"
@@ -166,7 +173,9 @@ export function ProductsPage() {
                         : 'border border-border bg-surface text-on-surface-subtle hover:border-accent'
                     }`}
                   >
-                    {sid === 'diwali'
+                    {sid === 'auto'
+                      ? 'Auto Detect (Today + Internet)'
+                      : sid === 'diwali'
                       ? 'Diwali Sweets & Snacks'
                       : sid === 'onam'
                       ? 'Onam Harvest'

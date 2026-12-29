@@ -122,6 +122,33 @@ export async function translateWithSarvam(
   }));
 
   if (!attempt || !attempt.response.ok) {
+    // Try server-side Vercel proxy when client key is unavailable
+    try {
+      const pr = await fetch('/api/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'translate',
+          payload: {
+            input: text.slice(0, 950),
+            source_language_code: SARVAM_LANG_MAP[sourceLang] ?? 'en-IN',
+            target_language_code: SARVAM_LANG_MAP[targetLang] ?? 'ml-IN',
+            model: 'mayura:v1',
+            mode: 'modern-colloquial',
+            numerals_format: 'international',
+          },
+        }),
+      });
+      if (pr.ok) {
+        const d = (await pr.json()) as { translated_text?: string };
+        if (d.translated_text) {
+          setCache(cacheKey, d.translated_text);
+          return { translatedText: d.translated_text, usedSarvam: true };
+        }
+      }
+    } catch {
+      // fall through
+    }
     return { translatedText: text, usedSarvam: false };
   }
 
@@ -194,7 +221,33 @@ export async function synthesizeWithSarvam(
     }),
   }));
 
-  if (!attempt || !attempt.response.ok) return null;
+  if (!attempt || !attempt.response.ok) {
+    try {
+      const pr = await fetch('/api/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'tts',
+          payload: {
+            text: cleanText,
+            language_code: SARVAM_LANG_MAP[language] ?? 'en-IN',
+            speaker: 'priya',
+            model: 'bulbul:v3',
+          },
+        }),
+      });
+      if (pr.ok) {
+        const d = (await pr.json()) as { audios?: string[]; keyUsed?: number };
+        const b64 = d.audios?.[0];
+        if (b64) {
+          return { audioUrl: `data:audio/wav;base64,${b64}`, usedSarvam: true, keyUsed: d.keyUsed || 1 };
+        }
+      }
+    } catch {
+      // fall through
+    }
+    return null;
+  }
   try {
     const data = (await attempt.response.json()) as { audios?: string[] };
     const b64 = data.audios?.[0];

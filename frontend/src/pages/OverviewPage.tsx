@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -14,7 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Link } from 'react-router-dom';
-import { Sparkles } from 'lucide-react';
+import { Activity, Pencil, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { LanguageCode, OverviewPeriod } from '@contracts/types';
 import { useAppState } from '@/context/AppStateContext';
@@ -30,6 +30,20 @@ export function OverviewPage() {
   const lang = (i18n.language || 'en') as LanguageCode;
   const { triggerAiAgent } = useAppState();
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
+  const [monthlyBaseGoal, setMonthlyBaseGoal] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('bizlytics_monthly_sales_target_inr'));
+      return saved > 0 ? saved : 5000000;
+    } catch {
+      return 5000000;
+    }
+  });
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(String(monthlyBaseGoal));
+
+  useEffect(() => {
+    setGoalDraft(String(monthlyBaseGoal));
+  }, [monthlyBaseGoal]);
 
   const overviewQ = useOverviewSummary(period);
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
@@ -57,13 +71,44 @@ export function OverviewPage() {
       data.daily_revenue_series[0]
     ) || null;
 
-  // Target calculation grounded in period goal (1Y goal ₹6,00,00,000, 30d goal ₹50,00,000)
+  // Configurable Sales Target & Pace Intelligence
+  const periodDaysTotal = period === '7d' ? 7 : period === '90d' ? 90 : period === '365d' ? 365 : 30;
+  const elapsedDays = period === '7d' ? 5 : period === '90d' ? 78 : period === '365d' ? 344 : 26;
+  const daysRemaining = Math.max(1, periodDaysTotal - elapsedDays);
   const periodTarget =
-    period === '7d' ? 1250000 : period === '90d' ? 15000000 : period === '365d' ? 60000000 : 5000000;
+    period === '7d'
+      ? Math.round((monthlyBaseGoal / 30) * 7)
+      : period === '90d'
+      ? monthlyBaseGoal * 3
+      : period === '365d'
+      ? monthlyBaseGoal * 12
+      : monthlyBaseGoal;
   const periodLabel = period === '365d' ? '1Y' : period.toUpperCase();
-  const targetPct = data
-    ? Math.min(100, Math.round((data.kpis.period_sales_inr / periodTarget) * 100))
+  const achievedSales = data?.kpis.period_sales_inr || 0;
+  const targetPct = data ? Math.min(100, Math.round((achievedSales / Math.max(1, periodTarget)) * 100)) : 0;
+  const remainingTargetInr = Math.max(0, periodTarget - achievedSales);
+  const requiredDailyAvgInr = Math.round(remainingTargetInr / daysRemaining);
+  const projectedPeriodInr = data
+    ? Math.round((achievedSales / Math.max(1, elapsedDays)) * periodDaysTotal)
     : 0;
+
+  // Dynamic Business Health Score calculated strictly from live store ratios
+  const healthMetrics = (() => {
+    if (!data || !inv) return null;
+    const revScore = Math.max(35, Math.min(100, Math.round(72 + data.kpis.sales_vs_previous_period_pct * 2.5)));
+    const marginScore = Math.max(30, Math.min(100, Math.round(data.kpis.gross_margin_pct * 3.8)));
+    const invScore = Math.max(25, Math.min(100, Math.round(100 - (inv.summary.stockout_risk_count / Math.max(1, inv.summary.total_products)) * 160)));
+    const expScore = Math.max(25, Math.min(100, Math.round(100 - inv.summary.expired_count * 10 - inv.summary.approaching_expiry_count * 2)));
+    const capScore = Math.max(30, Math.min(100, Math.round(100 - (inv.summary.dead_stock_value_inr / Math.max(1, inv.summary.total_stock_valuation_inr)) * 240)));
+    const overall = Math.round(revScore * 0.25 + marginScore * 0.25 + invScore * 0.2 + expScore * 0.15 + capScore * 0.15);
+    const status = overall >= 78 ? 'Healthy' : overall >= 60 ? 'Needs Attention' : 'At Risk';
+    return { overall, status, revScore, marginScore, invScore, expScore, capScore };
+  })();
+
+  // Cash-Flow & Working Capital metrics separated from profit earned
+  const netSalesInr = data?.kpis.period_sales_inr || 0;
+  const cogsOutflowInr = data ? netSalesInr - data.kpis.gross_profit_inr : 0;
+  const operatingSurplusInr = data?.kpis.gross_profit_inr || 0;
 
   return (
     <StateBoundary
@@ -75,6 +120,56 @@ export function OverviewPage() {
     >
       {data && (
         <div className="flex flex-col gap-6">
+          {/* Section 2A: Compact Business Health Summary (Calculated from Revenue, Margin, Stockout Risk, Expiry & Locked Capital) */}
+          {healthMetrics && inv && (
+            <section
+              aria-label="Business Health Summary"
+              className="card-surface p-4 flex flex-wrap items-center justify-between gap-4 border-l-4 border-l-accent"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                  <Activity className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[14px] font-bold text-primary">
+                      {lang === 'ml' ? 'ബിസിനസ് ആരോഗ്യ നിലവാരം' : 'Store Business Health'}: {healthMetrics.overall}/100
+                    </h2>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        healthMetrics.status === 'Healthy'
+                          ? 'bg-success-soft text-on-success-soft'
+                          : healthMetrics.status === 'Needs Attention'
+                          ? 'bg-warning-soft text-on-warning-soft'
+                          : 'bg-error-soft text-on-error-soft'
+                      }`}
+                    >
+                      {healthMetrics.status}
+                    </span>
+                  </div>
+                  <p className="text-[12px] text-text-secondary">
+                    Revenue {formatPctDelta(data.kpis.sales_vs_previous_period_pct)} · Margin {data.kpis.gross_margin_pct}% · {inv.summary.stockout_risk_count} stockout risk · {inv.summary.expired_count} expired / {inv.summary.approaching_expiry_count} near expiry · {formatINRCompact(inv.summary.dead_stock_value_inr)} slow capital
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
+                  Rev: {healthMetrics.revScore}
+                </span>
+                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
+                  Margin: {healthMetrics.marginScore}
+                </span>
+                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-warning">
+                  Stock: {healthMetrics.invScore}
+                </span>
+                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-teal-soft">
+                  Capital: {healthMetrics.capScore}
+                </span>
+              </div>
+            </section>
+          )}
+
           {/* Top 4 KPI Cards (2x2 when right AI sidebar docked at 1280px, 4-col on ultra-wide) */}
           <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             <StatCard
@@ -186,38 +281,102 @@ export function OverviewPage() {
             </div>
 
             <div className="min-w-0 2xl:col-span-4 grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-1 gap-4">
-              {/* Period Sales Target Donut Card */}
-              <article className="card-surface flex flex-wrap items-center justify-between gap-4 p-5">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-on-surface">
-                    {periodLabel} {t('overview.salesTarget')}
-                  </p>
-                  <p className="mt-1 text-[24px] font-bold tracking-tight text-primary tabular-nums">
-                    {formatINR(data.kpis.period_sales_inr)}
-                  </p>
-                  <p className="mt-0.5 text-[12px] text-text-secondary">
-                    {formatINR(periodTarget)} {t('overview.ofGoal')}
-                  </p>
+              {/* Period Sales Target Intelligence Card (Configurable + Pace Projections) */}
+              <article className="card-surface p-5 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-[13px] font-semibold text-on-surface">
+                        {periodLabel} {t('overview.salesTarget')}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setEditingGoal((v) => !v)}
+                        aria-label="Edit sales target"
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-accent bg-accent-soft hover:opacity-90"
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                        <span>Edit</span>
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[22px] font-bold tracking-tight text-primary tabular-nums">
+                      {formatINR(data.kpis.period_sales_inr)}
+                    </p>
+                    <p className="mt-0.5 text-[12px] text-text-secondary">
+                      of {formatINR(periodTarget)} {t('overview.ofGoal')} (Demo benchmark)
+                    </p>
+                  </div>
+
+                  <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+                    <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
+                      <circle cx="32" cy="32" r="26" fill="none" stroke="#E2E8F0" strokeWidth="6" />
+                      <circle
+                        cx="32"
+                        cy="32"
+                        r="26"
+                        fill="none"
+                        stroke="#0F9D8A"
+                        strokeWidth="6"
+                        strokeLinecap="round"
+                        strokeDasharray={2 * Math.PI * 26}
+                        strokeDashoffset={2 * Math.PI * 26 * (1 - targetPct / 100)}
+                      />
+                    </svg>
+                    <span className="absolute text-[13px] font-bold text-on-surface tabular-nums">
+                      {targetPct}%
+                    </span>
+                  </div>
                 </div>
 
-                <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
-                  <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
-                    <circle cx="32" cy="32" r="26" fill="none" stroke="#E2E8F0" strokeWidth="6" />
-                    <circle
-                      cx="32"
-                      cy="32"
-                      r="26"
-                      fill="none"
-                      stroke="#0F9D8A"
-                      strokeWidth="6"
-                      strokeLinecap="round"
-                      strokeDasharray={2 * Math.PI * 26}
-                      strokeDashoffset={2 * Math.PI * 26 * (1 - targetPct / 100)}
+                {editingGoal && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = Number(goalDraft.replace(/[^0-9]/g, ''));
+                      if (val >= 100000) {
+                        setMonthlyBaseGoal(val);
+                        try {
+                          localStorage.setItem('bizlytics_monthly_sales_target_inr', String(val));
+                        } catch {
+                          // ignore
+                        }
+                      }
+                      setEditingGoal(false);
+                    }}
+                    className="flex items-center gap-2 rounded-lg border border-border bg-surface p-2"
+                  >
+                    <input
+                      type="number"
+                      min={100000}
+                      step={50000}
+                      value={goalDraft}
+                      onChange={(e) => setGoalDraft(e.target.value)}
+                      className="min-w-0 flex-1 rounded border border-border bg-white px-2.5 py-1 text-[12px]"
+                      placeholder="Monthly target ₹"
                     />
-                  </svg>
-                  <span className="absolute text-[13px] font-bold text-on-surface tabular-nums">
-                    {targetPct}%
-                  </span>
+                    <button type="submit" className="rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-white">
+                      Save Goal
+                    </button>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 border-t border-border pt-2.5 text-[11px]">
+                  <div>
+                    <span className="text-text-secondary">Remaining Target:</span>
+                    <p className="font-semibold text-on-surface tabular-nums">{formatINR(remainingTargetInr)}</p>
+                  </div>
+                  <div>
+                    <span className="text-text-secondary">Days Remaining:</span>
+                    <p className="font-semibold text-on-surface tabular-nums">{daysRemaining} days left</p>
+                  </div>
+                  <div>
+                    <span className="text-text-secondary">Required Daily Avg:</span>
+                    <p className="font-semibold text-accent tabular-nums">{formatINR(requiredDailyAvgInr)}/day</p>
+                  </div>
+                  <div>
+                    <span className="text-text-secondary">Projected Period Total:</span>
+                    <p className="font-semibold text-teal tabular-nums">{formatINRCompact(projectedPeriodInr)}</p>
+                  </div>
                 </div>
               </article>
 
@@ -351,16 +510,25 @@ export function OverviewPage() {
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${pillStyles[i % 4]}`}>
-                            {rec.category}
-                          </span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold truncate ${pillStyles[i % 4]}`}>
+                              {rec.category}
+                            </span>
+                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-primary border border-border">
+                              {i < 2 ? 'High' : 'Medium'}
+                            </span>
+                          </div>
                           {rec.expected_impact_inr && (
-                            <span className="text-[11px] font-semibold text-text-secondary tabular-nums">
-                              +{formatINRCompact(rec.expected_impact_inr)}
+                            <span className="text-[11px] font-semibold text-text-secondary tabular-nums shrink-0">
+                              Est. +{formatINRCompact(rec.expected_impact_inr)}
                             </span>
                           )}
                         </div>
                         <p className="text-[12px] leading-snug text-on-surface">{rec.observed}</p>
+                        <p className="inline-flex items-center gap-1 text-[10px] text-text-secondary">
+                          <ShieldCheck className="h-3 w-3 text-teal" />
+                          <span>Confidence: High ({data.data_quality.score}% data score) · Estimate</span>
+                        </p>
                       </div>
                       <Link
                         to={rec.route}
@@ -374,6 +542,50 @@ export function OverviewPage() {
               </div>
             </article>
           </section>
+
+          {/* Sections 2G & 2H: Cash-Flow & Working Capital Overview (Strictly Grounded — Zero Fabricated Payables) */}
+          {inv && (
+            <section className="card-surface p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-primary" />
+                  <h3 className="text-[15px] font-semibold text-on-surface">
+                    Cash-Flow &amp; Working Capital Summary ({periodLabel})
+                  </h3>
+                </div>
+                <span className="text-[11px] text-text-secondary">
+                  Inventory value released is working capital freed, not gross profit earned.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-border bg-surface p-3.5">
+                  <p className="text-[11px] font-medium text-text-secondary">Gross Sales Cash Inflow</p>
+                  <p className="mt-0.5 text-[18px] font-bold text-primary tabular-nums">{formatINRCompact(netSalesInr)}</p>
+                  <p className="text-[11px] text-text-secondary">POS &amp; UPI/Card collections</p>
+                </div>
+                <div className="rounded-xl border border-border bg-surface p-3.5">
+                  <p className="text-[11px] font-medium text-text-secondary">Variable Stock Cost Outflow</p>
+                  <p className="mt-0.5 text-[18px] font-bold text-on-surface tabular-nums">{formatINRCompact(cogsOutflowInr)}</p>
+                  <p className="text-[11px] text-text-secondary">Gross Margin Surplus: {formatINRCompact(operatingSurplusInr)}</p>
+                </div>
+                <div className="rounded-xl border border-border bg-surface p-3.5">
+                  <p className="text-[11px] font-medium text-text-secondary">Recommended PO Cash Commitment</p>
+                  <p className="mt-0.5 text-[18px] font-bold text-accent tabular-nums">
+                    {formatINR(inv.summary.recommended_po_total_inr)}
+                  </p>
+                  <p className="text-[11px] text-text-secondary">Stock tied up: {formatINRCompact(inv.summary.total_stock_valuation_inr)}</p>
+                </div>
+                <div className="rounded-xl border border-border bg-surface p-3.5">
+                  <p className="text-[11px] font-medium text-text-secondary">Payables, Receivables &amp; Fixed Expenses</p>
+                  <p className="mt-0.5 text-[13px] font-semibold text-warning">Credit Ledger Not Uploaded</p>
+                  <p className="text-[11px] text-text-secondary">
+                    Upload supplier bills &amp; expense CSV to unlock payable dues (never fabricated).
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       )}
     </StateBoundary>

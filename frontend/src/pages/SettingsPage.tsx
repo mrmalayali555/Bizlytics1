@@ -5,7 +5,7 @@ import type { DataDeletionResponse, LanguageCode } from '@contracts/types';
 import { useDeleteData, useMe } from '@/api/hooks';
 import { useAppState, type ScreenPreviewMode } from '@/context/AppStateContext';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import { isGeminiConfigured } from '@/services/geminiAgent';
+import { getGeminiKeyCount, isGeminiConfigured } from '@/services/geminiAgent';
 import { isSarvamConfigured } from '@/services/sarvam';
 import { BottomDrawer, StateBoundary } from '@/components/ui';
 import { formatShortDate } from '@/utils/formatters';
@@ -20,7 +20,7 @@ export function SettingsPage() {
   const [receipt, setReceipt] = useState<DataDeletionResponse | null>(null);
   const [geminiInput, setGeminiInput] = useState(() => {
     try {
-      return localStorage.getItem('bizlytics_gemini_key') || '';
+      return localStorage.getItem('bizlytics_gemini_keys') || localStorage.getItem('bizlytics_gemini_key') || '';
     } catch {
       return '';
     }
@@ -36,8 +36,11 @@ export function SettingsPage() {
 
   const handleSaveApiKeys = () => {
     try {
-      if (geminiInput.trim()) localStorage.setItem('bizlytics_gemini_key', geminiInput.trim());
-      else localStorage.removeItem('bizlytics_gemini_key');
+      if (geminiInput.trim()) localStorage.setItem('bizlytics_gemini_keys', geminiInput.trim());
+      else {
+        localStorage.removeItem('bizlytics_gemini_keys');
+        localStorage.removeItem('bizlytics_gemini_key');
+      }
       if (sarvamInput.trim()) localStorage.setItem('bizlytics_sarvam_keys', sarvamInput.trim());
       else localStorage.removeItem('bizlytics_sarvam_keys');
       setKeySavedMsg('API keys saved in browser session storage for this deployment.');
@@ -111,17 +114,17 @@ export function SettingsPage() {
             <h2 className="text-[15px] font-semibold text-on-surface">Live AI &amp; Voice API Keys (Optional Browser Override)</h2>
           </div>
           <p className="text-[12px] text-text-secondary">
-            Gemini status: <strong className="text-on-surface">{isGeminiConfigured() ? 'Configured ✓' : 'Not configured on this host'}</strong> ·{' '}
+            Gemini status: <strong className="text-on-surface">{isGeminiConfigured() ? `Configured ✓ (${getGeminiKeyCount()} keys)` : 'Not configured on this host'}</strong> ·{' '}
             Sarvam Voice status: <strong className="text-on-surface">{isSarvamConfigured() ? 'Configured ✓' : 'Not configured on this host'}</strong>. Keys entered here stay strictly in your own browser storage.
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="text-[11px] font-semibold text-text-secondary">Gemini API Key</label>
+              <label className="text-[11px] font-semibold text-text-secondary">Gemini API Keys (comma-separated for failover)</label>
               <input
                 type="password"
                 value={geminiInput}
                 onChange={(e) => setGeminiInput(e.target.value)}
-                placeholder="Paste Gemini API key..."
+                placeholder="Paste Gemini key1, key2..."
                 className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
               />
             </div>

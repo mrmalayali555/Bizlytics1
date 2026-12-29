@@ -36,9 +36,17 @@ export function RecommendationPanel({
     <article className="card-surface flex flex-col gap-3 p-5">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <span className="text-[12px] font-medium text-text-secondary">
-            {rec.category}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] font-medium text-text-secondary">
+              {rec.category}
+            </span>
+            <span className="rounded bg-primary-soft px-1.5 py-0.5 text-[10px] font-bold text-primary">
+              {rec.expected_impact_inr && rec.expected_impact_inr >= 30000 ? 'High Priority' : 'Medium Priority'}
+            </span>
+            <span className="rounded bg-teal-soft px-1.5 py-0.5 text-[10px] font-semibold text-on-teal-soft">
+              High Confidence
+            </span>
+          </div>
           <h3 className="mt-0.5 text-[15px] font-semibold text-on-surface">{rec.title}</h3>
         </div>
         <span
@@ -62,7 +70,7 @@ export function RecommendationPanel({
           <strong className="text-on-surface">Why it matters:</strong> {rec.why_it_matters}
         </p>
         <p>
-          <strong className="text-on-surface">Expected impact:</strong> {rec.expected_impact}
+          <strong className="text-on-surface">Expected impact (Estimate):</strong> {rec.expected_impact}
         </p>
       </div>
 

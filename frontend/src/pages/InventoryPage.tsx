@@ -203,8 +203,13 @@ export function InventoryPage() {
           <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
             <div className="xl:col-span-7">
               <ChartWrapper
-                title="Batch Expiry Risk Timeline"
-                subtitle="Stock value across expired and approaching-expiry batches (₹)"
+                title="Batch Expiry Risk Timeline (Distinct Windows)"
+                subtitle="Non-overlapping batch totals (Already Expired, 0–3d, 4–7d, 8–14d) — zero double-counting"
+                footerSlot={
+                  <span className="text-[11px] text-text-secondary">
+                    Cumulative ≤7 days: {formatINR(data.expiry_buckets.filter((b) => b.bucket === '0-3d' || b.bucket === '4-7d').reduce((s, b) => s + b.value_inr, 0))} · Cumulative ≤14 days: {formatINR(data.expiry_buckets.filter((b) => b.bucket !== 'expired').reduce((s, b) => s + b.value_inr, 0))}
+                  </span>
+                }
               >
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
@@ -316,8 +321,9 @@ export function InventoryPage() {
                     <th className="w-10 px-4 py-3"></th>
                     <th className="px-4 py-3">Product</th>
                     <th className="px-4 py-3 text-right">Current Stock</th>
+                    <th className="px-4 py-3 text-right">Days of Cover</th>
                     <th className="px-4 py-3 text-right">Avg Daily Demand</th>
-                    <th className="px-4 py-3 text-right">Lead Time</th>
+                    <th className="px-4 py-3 text-right">Lead / Safety</th>
                     <th className="px-4 py-3 text-right">Reorder Point</th>
                     <th className="px-4 py-3 text-right">Suggested Reorder Qty</th>
                   </tr>
@@ -336,7 +342,10 @@ export function InventoryPage() {
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-on-surface">{item.name}</p>
-                        <p className="text-[11px] text-text-secondary">{item.supplier_name}</p>
+                        <p className="text-[11px] text-text-secondary">
+                          {item.supplier_name}
+                          {item.stock_in_transit > 0 ? ` · ${item.stock_in_transit} in transit` : ''}
+                        </p>
                       </td>
                       <td
                         className={`px-4 py-3 text-right font-semibold tabular-nums ${
@@ -345,11 +354,18 @@ export function InventoryPage() {
                       >
                         {item.current_stock} {item.unit}
                       </td>
+                      <td
+                        className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                          item.days_of_cover <= item.supplier_lead_time_days ? 'text-error' : 'text-on-surface'
+                        }`}
+                      >
+                        {item.days_of_cover}d
+                      </td>
                       <td className="px-4 py-3 text-right tabular-nums text-text-secondary">
                         {item.avg_daily_demand} / day
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums text-text-secondary">
-                        {item.supplier_lead_time_days} days
+                        {item.supplier_lead_time_days}d · +{item.safety_stock}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">
                         {item.reorder_point} {item.unit}
