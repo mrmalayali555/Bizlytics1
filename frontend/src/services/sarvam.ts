@@ -204,3 +204,77 @@ export async function synthesizeWithSarvam(
   }
   return null;
 }
+
+let activeTtsAudio: HTMLAudioElement | null = null;
+let ttsPlaybackToken = 0;
+
+/**
+ * Stops any in-flight Sarvam WAV or browser Web Speech TTS playback.
+ */
+export function stopActiveTts(): void {
+  ttsPlaybackToken += 1;
+  if (activeTtsAudio) {
+    activeTtsAudio.pause();
+    activeTtsAudio = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+/**
+ * Plays text aloud using Sarvam AI TTS (bulbul:v3) with Web Speech fallback.
+ * Uses a monotonic token so stopping or switching speakers cancels stale audio cleanly.
+ */
+export async function playTtsAudio(
+  text: string,
+  language: LanguageCode,
+  onDone?: () => void
+): Promise<boolean> {
+  stopActiveTts();
+  const myToken = ttsPlaybackToken;
+
+  const sarvamRes = await synthesizeWithSarvam(text, language);
+  if (myToken !== ttsPlaybackToken) {
+    return false;
+  }
+
+  if (sarvamRes?.audioUrl) {
+    const audio = new Audio(sarvamRes.audioUrl);
+    activeTtsAudio = audio;
+    audio.onended = () => {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    audio.onerror = () => {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    try {
+      await audio.play();
+      return true;
+    } catch {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+    }
+  }
+
+  if (myToken !== ttsPlaybackToken) {
+    return false;
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = SARVAM_LANG_MAP[language] || 'en-IN';
+    utter.onend = () => {
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    utter.onerror = () => {
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    window.speechSynthesis.speak(utter);
+    return true;
+  }
+
+  onDone?.();
+  return false;
+}
