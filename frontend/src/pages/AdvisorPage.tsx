@@ -50,10 +50,12 @@ export function AdvisorPage() {
   const aiSettings = useAdvisorProviderSettings(remoteProviders);
   const providers = aiSettings.providers;
 
-  // Interactive What-If Profit Simulator state
+  // Interactive What-If Profit Simulator state (Fixed + Variable cost separation)
   const [pricePct, setPricePct] = useState(0);
   const [costPct, setCostPct] = useState(0);
   const [demandPct, setDemandPct] = useState(0);
+  const [extraDiscountPct, setExtraDiscountPct] = useState(0);
+  const [fixedCostInr, setFixedCostInr] = useState(245000); // Demo monthly fixed store overhead (rent, staff, chillers)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const lang = (i18n.language || 'en') as LanguageCode;
@@ -61,10 +63,19 @@ export function AdvisorPage() {
 
   const baseSales = profitQ.data?.summary.net_sales_inr || 4694834;
   const baseCogs = profitQ.data?.summary.cogs_inr || 3639560;
-  const simSales = Math.round(baseSales * (1 + pricePct / 100) * (1 + demandPct / 100));
-  const simCogs = Math.round(baseCogs * (1 + costPct / 100) * (1 + demandPct / 100));
+  const baseGrossProfit = baseSales - baseCogs;
+  const baseNetOperatingProfit = baseGrossProfit - fixedCostInr;
+  const baseMargin = baseSales > 0 ? Number(((baseGrossProfit / baseSales) * 100).toFixed(1)) : 0;
+
+  const volFactor = 1 + demandPct / 100;
+  const priceFactor = (1 + pricePct / 100) * (1 - extraDiscountPct / 100);
+  const simSales = Math.round(baseSales * priceFactor * volFactor);
+  const simCogs = Math.round(baseCogs * (1 + costPct / 100) * volFactor);
   const simProfit = simSales - simCogs;
-  const simMargin = simSales > 0 ? ((simProfit / simSales) * 100).toFixed(1) : '0.0';
+  const simNetOperatingProfit = simProfit - fixedCostInr;
+  const profitDiffInr = simNetOperatingProfit - baseNetOperatingProfit;
+  const simMarginNum = simSales > 0 ? Number(((simProfit / simSales) * 100).toFixed(1)) : 0;
+  const marginDiffPct = Number((simMarginNum - baseMargin).toFixed(1));
 
   const handleAsk = async (qText: string) => {
     const clean = qText.trim();
@@ -466,27 +477,69 @@ export function AdvisorPage() {
                     className="w-full accent-teal cursor-pointer"
                   />
                 </div>
+
+                <div>
+                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
+                    <span>Extra Store Discount</span>
+                    <span className="text-error tabular-nums">{extraDiscountPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={8}
+                    step={0.5}
+                    value={extraDiscountPct}
+                    onChange={(e) => setExtraDiscountPct(Number(e.target.value))}
+                    className="w-full accent-error cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 flex justify-between text-[12px] font-semibold">
+                    <span>Fixed Operating Overhead (Rent/Staff/Power ₹)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={fixedCostInr}
+                    onChange={(e) => setFixedCostInr(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] tabular-nums"
+                  />
+                </div>
               </div>
 
               <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3 text-[12px]">
                   <div>
-                    <p className="text-[11px] font-medium text-text-secondary">Projected 30D Revenue</p>
-                    <p className="mt-0.5 text-[20px] font-bold text-primary tabular-nums">
-                      {formatINR(simSales)}
+                    <p className="text-[11px] font-medium text-text-secondary">Current Net Profit (after fixed)</p>
+                    <p className="mt-0.5 text-[16px] font-bold text-on-surface tabular-nums">
+                      {formatINR(baseNetOperatingProfit)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-medium text-text-secondary">Projected Gross Profit</p>
-                    <p className="mt-0.5 text-[20px] font-bold text-teal tabular-nums">
-                      {formatINR(simProfit)}
+                    <p className="text-[11px] font-medium text-text-secondary">Scenario Net Profit</p>
+                    <p className="mt-0.5 text-[16px] font-bold text-teal tabular-nums">
+                      {formatINR(simNetOperatingProfit)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-text-secondary">Profit Difference</p>
+                    <p className={`mt-0.5 text-[15px] font-bold tabular-nums ${profitDiffInr >= 0 ? 'text-teal' : 'text-error'}`}>
+                      {profitDiffInr >= 0 ? '+' : ''}
+                      {formatINR(profitDiffInr)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-text-secondary">Gross Margin (Diff)</p>
+                    <p className="mt-0.5 text-[15px] font-bold text-primary tabular-nums">
+                      {simMarginNum}% ({marginDiffPct >= 0 ? '+' : ''}{marginDiffPct}%)
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center justify-between border-t border-border pt-2.5 text-[12px]">
-                  <span className="text-text-secondary">Estimated Gross Margin</span>
-                  <span className="font-bold text-on-surface tabular-nums">{simMargin}%</span>
-                </div>
+                <p className="border-t border-border pt-2 text-[11px] text-text-secondary">
+                  <strong>Illustrative Estimate (Not a Forecast):</strong> Separates variable COGS ({formatINR(simCogs)}) &amp; discounts from fixed overhead ({formatINR(fixedCostInr)}). Assumes unit elasticity ≈ 0 unless demand slider is adjusted.
+                </p>
               </div>
             </article>
 

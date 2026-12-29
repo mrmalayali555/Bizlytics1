@@ -331,6 +331,21 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
         await speakMessage(reply.speak_text || reply.answer, reply.id, langRef.current);
       }
       return reply;
+    } catch (err) {
+      const fallback: AgentAnalysisReply = {
+        id: `err_${Date.now()}`,
+        question: q,
+        language: langRef.current,
+        engine: 'analytics_fallback',
+        answer:
+          err instanceof Error
+            ? `Sorry, I could not answer right now: ${err.message}`
+            : 'Sorry, I could not answer right now. Please try again.',
+        speak_text: 'Sorry, I could not answer right now.',
+        recommended_action: 'Try again or rephrase your question.',
+      };
+      setMessages((prev) => [...prev, fallback]);
+      return fallback;
     } finally {
       setIsThinking(false);
     }
@@ -889,8 +904,16 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                 {/* Assistant Response + Chart + ChatGPT Bottom Action Bar */}
                 <div className="rounded-2xl border border-border bg-white p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-on-accent-soft uppercase">
-                      {msg.engine === 'gemini' ? 'Gemini Analysis' : 'Store Analytics'}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                        msg.engine === 'gemini'
+                          ? 'bg-accent-soft text-on-accent-soft'
+                          : 'bg-warning-soft text-on-warning-soft'
+                      }`}
+                    >
+                      {msg.engine === 'gemini'
+                        ? `Live AI · ${msg.modelUsed || 'gemini'} (Key #${msg.keyUsed || 1})`
+                        : 'Store Analytics Fallback'}
                     </span>
                   </div>
 

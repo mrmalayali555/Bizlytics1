@@ -290,7 +290,7 @@ def submit_column_mapping(
 
 @router.get("/overview/summary")
 def get_overview_summary(
-    period: str = Query("30d", pattern="^(7d|30d|90d)$"),
+    period: str = Query("30d", pattern="^(7d|30d|90d|365d)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -343,7 +343,7 @@ def get_customer_intelligence(
 
 @router.get("/profit/intelligence")
 def get_profit_intelligence(
-    period: str = Query("30d", pattern="^(7d|30d|90d)$"),
+    period: str = Query("30d", pattern="^(7d|30d|90d|365d)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:

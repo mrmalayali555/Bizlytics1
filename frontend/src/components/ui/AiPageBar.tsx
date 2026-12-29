@@ -1,18 +1,31 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Sparkles, Square, Volume2 } from 'lucide-react';
+import { ArrowRight, KeyRound, Sparkles, Square, Volume2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { LanguageCode } from '@contracts/types';
 import { useAppState } from '@/context/AppStateContext';
-import { runPageAiBrief, type PageAiBriefResult } from '@/services/geminiAgent';
+import {
+  isGeminiConfigured,
+  runPageAiBrief,
+  type PageAiBriefResult,
+} from '@/services/geminiAgent';
 import { playTtsAudio, stopActiveTts } from '@/services/sarvam';
 
 interface AiPageBarProps {
   moduleTitle: string;
   liveData: unknown;
   sideAgentPrompt: string;
+  autoAnalyze?: boolean;
+  analyzeKey?: string;
 }
 
-export function AiPageBar({ moduleTitle, liveData, sideAgentPrompt }: AiPageBarProps) {
+export function AiPageBar({
+  moduleTitle,
+  liveData,
+  sideAgentPrompt,
+  autoAnalyze = false,
+  analyzeKey,
+}: AiPageBarProps) {
   const { i18n } = useTranslation();
   const { triggerAiAgent } = useAppState();
   const lang = (i18n.language || 'en') as LanguageCode;
@@ -26,6 +39,21 @@ export function AiPageBar({ moduleTitle, liveData, sideAgentPrompt }: AiPageBarP
       stopActiveTts();
     };
   }, []);
+
+  useEffect(() => {
+    if (!autoAnalyze) return;
+    let active = true;
+    setLoading(true);
+    void runPageAiBrief(moduleTitle, liveData, lang).then((res) => {
+      if (!active) return;
+      setBrief(res);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoAnalyze, analyzeKey, lang]);
 
   const handleAnalyze = async () => {
     if (loading) return;
@@ -54,7 +82,9 @@ export function AiPageBar({ moduleTitle, liveData, sideAgentPrompt }: AiPageBarP
             </p>
             {!brief && (
               <p className="text-[11px] text-text-secondary">
-                Run live Gemini AI analysis on the current screen numbers
+                {loading
+                  ? 'Running live Gemini AI analysis on current data...'
+                  : 'Run live Gemini AI analysis on the current screen numbers'}
               </p>
             )}
           </div>
@@ -68,7 +98,7 @@ export function AiPageBar({ moduleTitle, liveData, sideAgentPrompt }: AiPageBarP
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-accent disabled:opacity-60 transition-colors"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>{loading ? 'Analyzing live data...' : brief ? 'Re-Analyze' : 'Analyze with AI'}</span>
+            <span>{loading ? 'Analyzing...' : brief ? 'Re-Analyze' : 'Analyze with AI'}</span>
           </button>
 
           <button
@@ -83,7 +113,35 @@ export function AiPageBar({ moduleTitle, liveData, sideAgentPrompt }: AiPageBarP
       </div>
 
       {brief && (
-        <div className="rounded-lg border border-border bg-white p-3 space-y-1.5 text-[12px]">
+        <div className="rounded-lg border border-border bg-white p-3 space-y-2 text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                brief.engine === 'gemini'
+                  ? 'bg-accent-soft text-on-accent-soft'
+                  : 'bg-warning-soft text-on-warning-soft'
+              }`}
+            >
+              {brief.engine === 'gemini'
+                ? `Live AI · ${brief.modelUsed || 'gemini'} (Key #${brief.keyUsed || 1})${
+                    brief.usedLiveInternet ? ' · Live Web + Weather' : ''
+                  }`
+                : isGeminiConfigured()
+                ? 'Calculated Fallback (AI API Busy — Click Re-Analyze)'
+                : 'Offline Fallback (Add Gemini Key in Settings)'}
+            </span>
+
+            {brief.engine !== 'gemini' && !isGeminiConfigured() && (
+              <Link
+                to="/settings"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
+              >
+                <KeyRound className="h-3 w-3" />
+                <span>Add Gemini Keys →</span>
+              </Link>
+            )}
+          </div>
+
           <div className="flex items-start justify-between gap-2">
             <p className="leading-relaxed text-on-surface">{brief.summary}</p>
             <button

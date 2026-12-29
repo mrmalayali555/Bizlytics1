@@ -2,7 +2,7 @@ import annualData from '@mock-data/annual-analytics-365d.json';
 import inventoryData from '@mock-data/inventory-overview.json';
 import type { InventoryProductItem } from '@contracts/types';
 
-export type FestivalSeasonId = 'diwali' | 'onam' | 'christmas' | 'vishu' | 'all_year';
+export type FestivalSeasonId = 'auto' | 'diwali' | 'onam' | 'christmas' | 'vishu' | 'all_year';
 
 export interface FestivalSeasonConfig {
   id: FestivalSeasonId;
@@ -14,7 +14,34 @@ export interface FestivalSeasonConfig {
   actionTip: string;
 }
 
+export function detectAutoCurrentSeasonId(now = new Date()): Exclude<FestivalSeasonId, 'auto'> {
+  const m = now.getMonth() + 1; // 1..12
+  if (m === 8 || m === 9) return 'onam';
+  if (m === 10 || m === 11) return 'diwali';
+  if (m === 12 || m === 1) return 'christmas';
+  if (m === 3 || m === 4 || m === 5) return 'vishu';
+  return 'all_year';
+}
+
 export const FESTIVAL_SEASONS: Record<FestivalSeasonId, FestivalSeasonConfig> = {
+  auto: {
+    id: 'auto',
+    name: 'Auto Live Season & Internet Discovery',
+    timingLabel: 'Real-Time IST Date + Internet Weather & Holidays',
+    headline: 'Automatically checks current date, live Kochi weather, and upcoming Kerala/Indian festivals to rank all 90 store SKUs.',
+    focusCategories: {
+      'Snacks & Packaged Foods': 1.48,
+      Beverages: 1.46,
+      'Milk & Dairy Products': 1.44,
+      'Rice, Flour & Staples': 1.32,
+      'Fruits & Vegetables': 1.28,
+      'Frozen & Refrigerated': 1.35,
+      'Personal Care': 1.18,
+      'Household Essentials': 1.15,
+    },
+    keywordBoosts: ['milk', 'bread', 'cake', 'sweet', 'tea', 'coffee', 'rice', 'coconut', 'sugar', 'chips', 'juice', 'rusk', 'paneer'],
+    actionTip: 'Auto-synced to live calendar & internet weather: prioritize dairy, bakery, festive sweets/snacks, and beverages.',
+  },
   diwali: {
     id: 'diwali',
     name: 'Diwali Sweets & Festive Season',
@@ -125,7 +152,8 @@ export function evaluateAllProductsForSeason(
   items: InventoryProductItem[],
   seasonId: FestivalSeasonId
 ): SeasonalProductRecommendation[] {
-  const cfg = FESTIVAL_SEASONS[seasonId];
+  const resolvedId = seasonId === 'auto' ? detectAutoCurrentSeasonId() : seasonId;
+  const cfg = seasonId === 'auto' ? { ...FESTIVAL_SEASONS.auto, focusCategories: FESTIVAL_SEASONS[resolvedId].focusCategories } : FESTIVAL_SEASONS[seasonId];
 
   return items
     .map((item) => {

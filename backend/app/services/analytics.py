@@ -583,7 +583,13 @@ def _top_recommendation(recs: list[dict[str, Any]], action_id: str) -> dict[str,
 # ---------------------------------------------------------------------------
 
 def _period_days(period: str) -> int:
-    return {"7d": 7, "30d": 30, "90d": 90}.get(period, 30)
+    return {"7d": 7, "30d": 30, "90d": 90, "365d": 365}.get(period, 30)
+
+
+def _period_scale(period: str, is_synthetic: bool, window_len: int, span: int) -> float:
+    if is_synthetic:
+        return {"7d": 0.24, "30d": 1.0, "90d": 2.95, "365d": 12.0}.get(period, 1.0)
+    return window_len / max(1, span)
 
 
 def _profit_summary(ledger: list[DailyLedger]) -> dict[str, Any]:
@@ -747,10 +753,7 @@ def build_overview(db: Session, period: str) -> dict[str, Any]:
 
     products = _products(db, dataset.dataset_id)
     span = _dataset_span_days(dataset, ledger)
-    if dataset.is_synthetic_demo:
-        scale = 1.0 if period == "30d" else (0.24 if period == "7d" else 2.95)
-    else:
-        scale = len(window) / max(1, span)
+    scale = _period_scale(period, bool(dataset.is_synthetic_demo), len(window), span)
     base["top_categories"] = _category_performance(products, scale)
     top_products = sorted(products, key=lambda p: float(p.gross_profit_inr or 0), reverse=True)[:8]
     base["best_performing_products"] = [
@@ -1389,10 +1392,7 @@ def build_profit(db: Session, period: str = "30d") -> dict[str, Any]:
     summary["slow_moving_capital_inr"] = int(slow_capital)
 
     span = _dataset_span_days(dataset, ledger)
-    if dataset.is_synthetic_demo:
-        scale = 1.0 if period == "30d" else (0.24 if period == "7d" else 2.95)
-    else:
-        scale = len(window) / max(1, span)
+    scale = _period_scale(period, bool(dataset.is_synthetic_demo), len(window), span)
 
     category_profits = _category_performance(products, scale)
     perf = [_product_performance(p, scale) for p in products]

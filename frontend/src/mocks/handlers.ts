@@ -32,6 +32,7 @@ const mockState = {
   consentAccepted: true,
   activeDataset: clone(meJson.active_dataset),
   advisor: clone(advisorRecommendationsJson) as AdvisorRecommendationsResponse,
+  qualityReports: {} as Record<string, typeof datasetsQualityJson>,
 };
 
 const MOCK_PROVIDERS: AdvisorProvider[] = [
@@ -60,7 +61,8 @@ function parseCsvUpload(csvText: string, filename: string) {
     .filter(Boolean);
   if (lines.length === 0) return null;
   const headers = lines[0].split(',').map((h) => h.replace(/^"|"$/g, '').trim());
-  const sampleRows = lines.slice(1, 4).map((line) => {
+  const dataLines = lines.slice(1);
+  const sampleRows = dataLines.slice(0, 3).map((line) => {
     const vals = line.split(',').map((v) => v.replace(/^"|"$/g, '').trim());
     const row: Record<string, string> = {};
     headers.forEach((h, i) => {
@@ -71,7 +73,7 @@ function parseCsvUpload(csvText: string, filename: string) {
   const guess = (cands: string[], fb = '') =>
     headers.find((h) => cands.some((c) => h.toLowerCase().includes(c))) || fb;
 
-  const knownTokens = ['bill', 'date', 'product', 'sku', 'barcode', 'name', 'cat', 'unit', 'qty', 'cost', 'price', 'disc', 'ret', 'stock', 'sup', 'lead', 'batch', 'exp', 'cust'];
+  const knownTokens = ['bill', 'date', 'time', 'product', 'sku', 'barcode', 'name', 'cat', 'unit', 'qty', 'quantity', 'cost', 'price', 'disc', 'ret', 'stock', 'sup', 'lead', 'batch', 'exp', 'customer'];
   const unsupported = headers
     .filter((h) => !knownTokens.some((tok) => h.toLowerCase().includes(tok)))
     .map((col) => ({
@@ -79,13 +81,79 @@ function parseCsvUpload(csvText: string, filename: string) {
       reason: 'Extra POS column preserved safely in raw import; not used in numerical formulas.',
     }));
 
+  const datasetId = `ds_pos_${Date.now()}`;
+  const billIdx = headers.indexOf(guess(['bill'], ''));
+  const qtyIdx = headers.indexOf(guess(['qty', 'quantity'], ''));
+  const priceIdx = headers.indexOf(guess(['selling', 'price'], ''));
+  const costIdx = headers.indexOf(guess(['cost'], ''));
+
+  let missingRows = 0;
+  let invalidNums = 0;
+  let dupRows = 0;
+  const seenPairs = new Set<string>();
+  dataLines.forEach((line) => {
+    const vals = line.split(',').map((v) => v.replace(/^"|"$/g, '').trim());
+    if ([billIdx, qtyIdx, priceIdx].some((i) => i >= 0 && !vals[i])) {
+      missingRows += 1;
+    }
+    if ([qtyIdx, priceIdx, costIdx].some((i) => i >= 0 && vals[i] && (Number.isNaN(Number(vals[i])) || Number(vals[i]) < 0))) {
+      invalidNums += 1;
+    }
+    if (billIdx >= 0 && vals[billIdx]) {
+      const key = `${vals[billIdx]}::${vals[2] || ''}`;
+      if (seenPairs.has(key)) dupRows += 1;
+      seenPairs.add(key);
+    }
+  });
+
+  const score = Math.max(35, 100 - Math.min(55, missingRows * 4 + invalidNums * 5 + dupRows * 2));
+  const qStatus = score >= 80 ? ('good' as const) : score >= 60 ? ('warning' as const) : ('poor' as const);
+  const rowCount = Math.max(1, dataLines.length);
+
+  mockState.qualityReports[datasetId] = {
+    ...clone(datasetsQualityJson),
+    dataset_id: datasetId,
+    is_synthetic_demo: false,
+    overall_score: score,
+    status: qStatus,
+    summary_message: `Validated ${rowCount} uploaded rows (zero silent drops). Flagged ${missingRows} rows with missing required fields and ${invalidNums} rows with negative/invalid numbers.`,
+    row_count: rowCount,
+    preserved_records_count: rowCount,
+    product_count: Math.max(1, Math.min(90, rowCount)),
+    checks: [
+      {
+        check_id: 'chk_missing',
+        label: 'Required Fields (Bill ID, Quantity, Price)',
+        status: missingRows === 0 ? 'pass' : 'warn',
+        affected_rows: missingRows,
+        details: `${missingRows} rows with missing values (preserved safely for review).`,
+      },
+      {
+        check_id: 'chk_numeric',
+        label: 'Numeric Range Validation (Cost / Price / Qty)',
+        status: invalidNums === 0 ? 'pass' : 'warn',
+        affected_rows: invalidNums,
+        details: `${invalidNums} rows with negative or non-numeric numbers.`,
+      },
+      {
+        check_id: 'chk_dups',
+        label: 'Duplicate Bill + SKU Detection',
+        status: dupRows === 0 ? 'pass' : 'warn',
+        affected_rows: dupRows,
+        details: `${dupRows} duplicate bill/item pairs flagged.`,
+      },
+    ],
+    unsupported_fields: unsupported,
+    warnings: score < 80 ? ['Review missing or invalid values before relying on category margins.'] : [],
+  };
+
   return {
-    dataset_id: `ds_pos_${Date.now()}`,
+    dataset_id: datasetId,
     filename,
     source_type: filename.toLowerCase().endsWith('.xlsx') ? ('xlsx' as const) : ('csv' as const),
     is_synthetic_demo: false,
-    row_count: Math.max(1, lines.length - 1),
-    product_count: Math.max(1, Math.min(90, lines.length - 1)),
+    row_count: rowCount,
+    product_count: Math.max(1, Math.min(90, rowCount)),
     categories_detected: ['Rice, Flour & Staples', 'Milk & Dairy Products', 'Fruits & Vegetables'],
     detected_columns: headers,
     suggested_mapping: {
@@ -106,7 +174,7 @@ function parseCsvUpload(csvText: string, filename: string) {
       lead_time_days: guess(['lead'], ''),
       batch_no: guess(['batch'], ''),
       expiry_date: guess(['exp'], ''),
-      customer_id: guess(['cust'], ''),
+      customer_id: guess(['customer'], ''),
     },
     unsupported_fields: unsupported,
     sample_rows: sampleRows,
@@ -328,7 +396,11 @@ function makeHandlers(prefix: string) {
 
     http.get(`${prefix}/datasets/:id/quality-report`, async ({ params }) => {
       await delay(120);
-      return HttpResponse.json({ ...clone(datasetsQualityJson), dataset_id: String(params.id) }, { status: 200 });
+      const id = String(params.id);
+      if (mockState.qualityReports[id]) {
+        return HttpResponse.json(mockState.qualityReports[id], { status: 200 });
+      }
+      return HttpResponse.json({ ...clone(datasetsQualityJson), dataset_id: id }, { status: 200 });
     }),
 
     http.post(`${prefix}/datasets/:id/column-mapping`, async ({ params, request }) => {

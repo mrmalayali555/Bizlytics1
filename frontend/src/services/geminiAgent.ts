@@ -10,6 +10,10 @@ import {
   getLiveCustomers,
 } from './customerIntelligenceEngine';
 import { getFestivalStockSummary } from './seasonalIntelligence';
+import {
+  fetchLiveInternetSignals,
+  getCurrentIstDateContext,
+} from './internetSignals';
 import { translateWithSarvam } from './sarvam';
 
 export interface AgentChartSpec {
@@ -37,6 +41,8 @@ export interface AgentAnalysisReply {
   question: string;
   language: LanguageCode;
   engine: 'gemini' | 'analytics_fallback';
+  modelUsed?: string;
+  keyUsed?: number;
   answer: string;
   speak_text: string;
   recommended_action: string;
@@ -47,6 +53,8 @@ export interface AgentAnalysisReply {
 
 export interface CustomerAiAnalysisResult {
   engine: 'gemini' | 'analytics_fallback';
+  modelUsed?: string;
+  keyUsed?: number;
   headline: string;
   why_stopped_or_cadence_reason: string;
   last_purchase_breakdown: string;
@@ -60,6 +68,11 @@ export interface CustomerAiAnalysisResult {
 
 export interface PageAiBriefResult {
   engine: 'gemini' | 'analytics_fallback';
+  modelUsed?: string;
+  keyUsed?: number;
+  usedLiveInternet?: boolean;
+  detectedSeason?: string;
+  weatherNote?: string;
   summary: string;
   key_driver: string;
   recommended_action: string;
@@ -76,38 +89,116 @@ const LANG_NAMES: Record<LanguageCode, string> = {
   bn: 'Bengali',
 };
 
-export function getGeminiApiKey(): string {
+export function getGeminiApiKeys(): string[] {
+  let rtMulti = '';
+  let rtSingle = '';
   try {
-    const runtimeKey = (localStorage.getItem('bizlytics_gemini_key') || '').trim();
-    if (runtimeKey) return runtimeKey;
+    rtMulti = localStorage.getItem('bizlytics_gemini_keys') || '';
+    rtSingle = localStorage.getItem('bizlytics_gemini_key') || '';
   } catch {
     // ignore storage errors
   }
-  return ((import.meta.env.VITE_GEMINI_API_KEY as string | undefined) || '').trim();
+  const envMulti = (import.meta.env.VITE_GEMINI_API_KEYS as string | undefined) || '';
+  const envSingle1 = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) || '';
+  const envSingle2 = (import.meta.env.VITE_GEMINI_API_KEY_2 as string | undefined) || '';
+  const merged = [
+    ...rtMulti.split(','),
+    rtSingle,
+    ...envMulti.split(','),
+    envSingle1,
+    envSingle2,
+  ]
+    .map((k) => k.trim())
+    .filter(Boolean);
+  return Array.from(new Set(merged));
 }
 
-const GEMINI_MODEL_CANDIDATES = [
+export function getGeminiKeyCount(): number {
+  return getGeminiApiKeys().length;
+}
+
+export function isGeminiConfigured(): boolean {
+  return getGeminiApiKeys().length > 0;
+}
+
+const GEMINI_GENERATE_MODELS = [
   'gemini-3.1-flash-lite',
   'gemini-3-flash-preview',
   'gemini-flash-lite-latest',
   'gemini-2.5-pro',
 ];
 
-export function isGeminiConfigured(): boolean {
-  return getGeminiApiKey().length > 0;
+function parseJsonSafe<T>(rawText: string): T | null {
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1)) as T;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
 }
 
+// Track per-key if Google Search Grounding hit 429 quota so subsequent turns fail over instantaneously
+const searchToolExhaustedKeys = new Set<string>();
+
 /**
- * Shared Gemini structured-JSON caller with live model failover & single transient-503 retry.
+ * Shared multi-key Gemini caller:
+ * Fails over seamlessly across ALL configured API keys (Key 1 -> Key 2 -> ...):
+ *  - Optionally attempts Gemini 4 Hydrogen with `tools: [{ type: 'google_search' }]` if key has search quota
+ *  - Tries fast structured generateContent models (gemini-3.1-flash-lite, gemini-3-flash-preview, gemini-flash-lite-latest, gemini-2.5-pro)
+ *  - Falls through to Gemini 4 Hydrogen (interactions) without search tool when needed
  */
 async function callGeminiStructured<T>(
   promptText: string,
-  responseSchema: Record<string, unknown>
-): Promise<T | null> {
-  const geminiKey = getGeminiApiKey();
-  if (!geminiKey) return null;
+  responseSchema: Record<string, unknown>,
+  options?: { preferGoogleSearch?: boolean }
+): Promise<{ data: T; modelUsed: string; keyUsed: number; usedSearchTool: boolean } | null> {
+  const keys = getGeminiApiKeys();
+  if (keys.length === 0) {
+    // Try secure server-side Vercel Edge Function / FastAPI proxy when no client key is set
+    try {
+      const proxyRes = await fetch('/api/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
+      });
+      if (proxyRes.ok) {
+        const pJson = (await proxyRes.json()) as { text?: string; modelUsed?: string; keyUsed?: number };
+        if (pJson.text) {
+          const parsed = parseJsonSafe<T>(pJson.text);
+          if (parsed) {
+            return {
+              data: parsed,
+              modelUsed: pJson.modelUsed || 'server-proxy',
+              keyUsed: pJson.keyUsed || 1,
+              usedSearchTool: false,
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall back to deterministic store calculations
+    }
+    return null;
+  }
 
-  const requestBody = JSON.stringify({
+  const interactionsPrompt = `${promptText}\n\nIMPORTANT OUTPUT FORMAT: Respond ONLY with raw valid JSON matching this JSON schema (no markdown code fences):\n${JSON.stringify(
+    responseSchema
+  )}`;
+
+  const generateBody = JSON.stringify({
     contents: [{ parts: [{ text: promptText }] }],
     generationConfig: {
       responseMimeType: 'application/json',
@@ -115,20 +206,74 @@ async function callGeminiStructured<T>(
     },
   });
 
-  for (let pass = 0; pass < 2; pass++) {
-    try {
-      for (const model of GEMINI_MODEL_CANDIDATES) {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-            geminiKey
+  // Pass A: If live internet search grounding was explicitly requested, try keys that still have search quota
+  if (options?.preferGoogleSearch) {
+    for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+      const apiKey = keys[keyIdx];
+      if (searchToolExhaustedKeys.has(apiKey)) continue;
+      try {
+        const sRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
+            apiKey
           )}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: requestBody,
+            body: JSON.stringify({
+              model: 'models/gemini-4-hydrogen',
+              input: interactionsPrompt,
+              tools: [{ type: 'google_search' }],
+              generation_config: {
+                max_output_tokens: 4096,
+                thinking_level: 'low',
+              },
+            }),
           }
         );
 
+        if (sRes.status === 429 || sRes.status === 403) {
+          searchToolExhaustedKeys.add(apiKey);
+          continue;
+        }
+        if (sRes.ok) {
+          const iJson = (await sRes.json()) as {
+            steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+          };
+          const outStep = [...(iJson.steps || [])].reverse().find((s) => s.type === 'model_output');
+          const outText = outStep?.content?.find((c) => c.type === 'text' && c.text)?.text;
+          if (outText) {
+            const parsed = parseJsonSafe<T>(outText);
+            if (parsed) {
+              return {
+                data: parsed,
+                modelUsed: 'gemini-4-hydrogen+google_search',
+                keyUsed: keyIdx + 1,
+                usedSearchTool: true,
+              };
+            }
+          }
+        }
+      } catch {
+        // continue to next key
+      }
+    }
+  }
+
+  // Pass B: Fast strict-schema models across Key 1 -> Key 2 -> ...
+  for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+    const apiKey = keys[keyIdx];
+    try {
+      for (const model of GEMINI_GENERATE_MODELS) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            apiKey
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: generateBody,
+          }
+        );
         if (!res.ok) continue;
 
         const payload = (await res.json()) as {
@@ -137,15 +282,58 @@ async function callGeminiStructured<T>(
         const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!rawJson) continue;
 
-        return JSON.parse(rawJson) as T;
+        const parsed = parseJsonSafe<T>(rawJson);
+        if (parsed) {
+          return { data: parsed, modelUsed: model, keyUsed: keyIdx + 1, usedSearchTool: false };
+        }
       }
     } catch {
-      // Retry pass once if network flake
+      // try Interactions API below
     }
-    if (pass === 0) {
-      await new Promise((r) => setTimeout(r, 350));
+
+    // Pass C: Gemini 4 Hydrogen Interactions API without search tool on this key
+    try {
+      const iRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
+          apiKey
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'models/gemini-4-hydrogen',
+            input: interactionsPrompt,
+            generation_config: {
+              max_output_tokens: 4096,
+              thinking_level: 'low',
+            },
+          }),
+        }
+      );
+
+      if (iRes.ok) {
+        const iJson = (await iRes.json()) as {
+          steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+        };
+        const outStep = [...(iJson.steps || [])].reverse().find((s) => s.type === 'model_output');
+        const outText = outStep?.content?.find((c) => c.type === 'text' && c.text)?.text;
+        if (outText) {
+          const parsed = parseJsonSafe<T>(outText);
+          if (parsed) {
+            return {
+              data: parsed,
+              modelUsed: 'gemini-4-hydrogen',
+              keyUsed: keyIdx + 1,
+              usedSearchTool: false,
+            };
+          }
+        }
+      }
+    } catch {
+      // try next key
     }
   }
+
   return null;
 }
 
@@ -703,16 +891,39 @@ export async function runStoreAiAgent(
   language: LanguageCode
 ): Promise<AgentAnalysisReply> {
   const ctx = buildStoreAnalyticsContext();
+  const dateCtx = getCurrentIstDateContext();
   const fallback = buildDeterministicFallback(question, language);
 
+  // Pull live internet signals (Kochi weather + Wikipedia festival calendar) when query relates to festivals, seasons, dates, or trends
+  const qLower = question.toLowerCase();
+  const needsLiveContext =
+    qLower.includes('festival') ||
+    qLower.includes('season') ||
+    qLower.includes('diwali') ||
+    qLower.includes('devali') ||
+    qLower.includes('onam') ||
+    qLower.includes('pongal') ||
+    qLower.includes('vishu') ||
+    qLower.includes('christmas') ||
+    qLower.includes('new year') ||
+    qLower.includes('upcoming') ||
+    qLower.includes('today') ||
+    qLower.includes('weather') ||
+    qLower.includes('trend');
+
+  const internetSignals = needsLiveContext ? await fetchLiveInternetSignals(question) : null;
+
   const systemPrompt = `You are Bizlytics AI Business Agent helping an Indian supermarket owner.
+TODAY'S REAL DATE (IST): ${dateCtx.todayIso} (${dateCtx.dayOfWeek}, ${dateCtx.currentMonthName} ${dateCtx.year})
 CRITICAL RULES:
 1. Check all_catalog_stock_lookup carefully before answering stock availability questions. If the asked item (e.g. "mouse", electronics, non-grocery item) is NOT in all_catalog_stock_lookup, honestly say it is not stocked in this supermarket catalog.
-2. Answer strictly in ${LANG_NAMES[language] || 'English'} using plain everyday retail language (INR ₹) grounded ONLY in STORE ANALYTICS DATA.
-3. Include specific customer insights (purchase frequency, favorite products, 60d churn root-cause, Sunday regular -> Saturday WhatsApp coupon -> missed -> Next Saturday follow-up) when asked about customers.
-4. ONLY include a "chart" object when comparing multiple products/categories/customers/dates OR when the user asks for a graph/chart/trend. For yes/no stock questions ("is X available?"), single-item checks, or out-of-catalog questions, OMIT "chart" and "rows" completely!
-5. Keep "speak_text" under 2 short sentences so text-to-voice sounds natural.
+2. Answer strictly in ${LANG_NAMES[language] || 'English'} using plain everyday retail language (INR ₹) grounded ONLY in STORE ANALYTICS DATA and LIVE INTERNET CONTEXT.
+3. For festival/season questions, automatically evaluate today's real date + upcoming Indian/Kerala festivals (from LIVE INTERNET CONTEXT or your knowledge of ${dateCtx.currentMonthName}/${dateCtx.nextMonthName}) — never ask the user to manually look up or set festival dates!
+4. Include specific customer insights (purchase frequency, favorite products, 60d churn root-cause, Sunday regular -> Saturday WhatsApp coupon -> missed -> Next Saturday follow-up) when asked about customers.
+5. ONLY include a "chart" object when comparing multiple products/categories/customers/dates OR when the user asks for a graph/chart/trend. For yes/no stock questions ("is X available?"), single-item checks, or out-of-catalog questions, OMIT "chart" and "rows" completely!
+6. Keep "speak_text" under 2 short sentences so text-to-voice sounds natural.
 
+${internetSignals ? `LIVE INTERNET SIGNALS (Weather & Festivals):\n${JSON.stringify(internetSignals)}\n` : ''}
 STORE ANALYTICS DATA:
 ${JSON.stringify(ctx)}
 
@@ -764,15 +975,21 @@ USER QUESTION: ${question}`;
     required: ['answer', 'speak_text', 'recommended_action'],
   };
 
-  const parsed = await callGeminiStructured<Partial<AgentAnalysisReply>>(systemPrompt, schema);
-  if (parsed?.answer) {
+  const result = await callGeminiStructured<Partial<AgentAnalysisReply>>(systemPrompt, schema, {
+    preferGoogleSearch: needsLiveContext,
+  });
+  const parsed = result?.data;
+  if (result && parsed && typeof parsed.answer === 'string' && parsed.answer.trim().length > 0) {
+    const answerText = parsed.answer;
     return {
       id: `gem_${Date.now()}`,
       question,
       language,
       engine: 'gemini',
-      answer: parsed.answer,
-      speak_text: parsed.speak_text || parsed.answer,
+      modelUsed: result.modelUsed,
+      keyUsed: result.keyUsed,
+      answer: answerText,
+      speak_text: parsed.speak_text || answerText,
       recommended_action: parsed.recommended_action || fallback.recommended_action,
       route: parsed.route || undefined,
       chart: parsed.chart && parsed.chart.data?.length ? parsed.chart : undefined,
@@ -894,9 +1111,9 @@ ${JSON.stringify({
     ],
   };
 
-  const parsed = await callGeminiStructured<Omit<CustomerAiAnalysisResult, 'engine'>>(prompt, schema);
-  if (parsed?.why_stopped_or_cadence_reason) {
-    return { engine: 'gemini', ...parsed };
+  const result = await callGeminiStructured<Omit<CustomerAiAnalysisResult, 'engine'>>(prompt, schema);
+  if (result?.data?.why_stopped_or_cadence_reason) {
+    return { engine: 'gemini', modelUsed: result.modelUsed, keyUsed: result.keyUsed, ...result.data };
   }
   return deterministicFallback;
 }
@@ -954,16 +1171,30 @@ export async function runPageAiBrief(
   language: LanguageCode
 ): Promise<PageAiBriefResult> {
   const fallback = buildLivePageFallback(moduleName, liveMetrics);
+  const dateCtx = getCurrentIstDateContext();
+  const isCatalogOrForecast =
+    moduleName.toLowerCase().includes('catalog') ||
+    moduleName.toLowerCase().includes('forecast') ||
+    moduleName.toLowerCase().includes('sales');
 
-  const prompt = `You are Bizlytics AI Business Analyst reviewing the live "${moduleName}" screen for a Kerala supermarket owner in ${LANG_NAMES[language] || 'English'}.
-Using ONLY the JSON numbers below, write a crisp summary (max 2 sentences), identify 1 specific data driver, and give 1 concrete store action in plain language (₹).
+  const internetSignals = isCatalogOrForecast ? await fetchLiveInternetSignals(moduleName) : null;
 
+  const prompt = `You are Bizlytics AI Business Analyst reviewing the live "${moduleName}" screen for Malabar Fresh Mart (Kochi, Kerala) in ${LANG_NAMES[language] || 'English'}.
+TODAY'S REAL DATE (IST): ${dateCtx.todayIso} (${dateCtx.dayOfWeek}, ${dateCtx.currentMonthName} ${dateCtx.year})
+CRITICAL INSTRUCTIONS:
+- Analyze ONLY the real numbers in LIVE MODULE METRICS + LIVE INTERNET SIGNALS below.
+- Automatically identify which upcoming Kerala/Indian festivals, New Year/seasonal buying surges, or local weather conditions apply RIGHT NOW around ${dateCtx.todayIso} without asking the user to pick a festival!
+- Name specific products from the catalog and concrete actions (₹ or unit counts).
+
+${internetSignals ? `LIVE INTERNET SIGNALS (Weather & Festivals):\n${JSON.stringify(internetSignals)}\n` : ''}
 LIVE MODULE METRICS:
-${JSON.stringify(liveMetrics).slice(0, 6000)}`;
+${JSON.stringify(liveMetrics).slice(0, 7500)}`;
 
   const schema = {
     type: 'OBJECT',
     properties: {
+      detectedSeason: { type: 'STRING' },
+      weatherNote: { type: 'STRING' },
       summary: { type: 'STRING' },
       key_driver: { type: 'STRING' },
       recommended_action: { type: 'STRING' },
@@ -972,9 +1203,19 @@ ${JSON.stringify(liveMetrics).slice(0, 6000)}`;
     required: ['summary', 'key_driver', 'recommended_action', 'speak_text'],
   };
 
-  const parsed = await callGeminiStructured<Omit<PageAiBriefResult, 'engine'>>(prompt, schema);
-  if (parsed?.summary) {
-    return { engine: 'gemini', ...parsed };
+  const result = await callGeminiStructured<Omit<PageAiBriefResult, 'engine'>>(prompt, schema, {
+    preferGoogleSearch: isCatalogOrForecast,
+  });
+  if (result?.data?.summary) {
+    return {
+      engine: 'gemini',
+      modelUsed: result.modelUsed,
+      keyUsed: result.keyUsed,
+      usedLiveInternet: Boolean(internetSignals || result.usedSearchTool),
+      detectedSeason: result.data.detectedSeason || internetSignals?.upcomingInternetHolidays[0]?.title,
+      weatherNote: result.data.weatherNote || internetSignals?.kochiWeatherSummary,
+      ...result.data,
+    };
   }
   if (language !== 'en') {
     const [sTx, dTx, aTx] = await Promise.all([
