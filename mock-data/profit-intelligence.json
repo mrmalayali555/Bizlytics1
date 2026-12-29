@@ -1,0 +1,395 @@
+{
+  "generated_at_ist": "2026-12-29T11:20:00+05:30",
+  "period": "30d",
+  "currency": "INR",
+  "data_quality": {
+    "score": 91,
+    "status": "good",
+    "warning_message": null,
+    "is_synthetic_demo": true,
+    "data_source_label": "Synthetic Demonstration Dataset — Malabar Fresh Mart (Kochi, Kerala)"
+  },
+  "summary": {
+    "net_sales_inr": 4694834,
+    "cogs_inr": 3639560,
+    "gross_profit_inr": 1055274,
+    "gross_margin_pct": 22.5,
+    "discount_impact_inr": 95082,
+    "return_impact_inr": 36008,
+    "slow_moving_capital_inr": 36140
+  },
+  "category_profits": [
+    {
+      "category": "Rice, Flour & Staples",
+      "net_sales_inr": 1291769,
+      "gross_profit_inr": 210333,
+      "margin_pct": 16.3,
+      "units_sold": 6570,
+      "share_pct": 27.5
+    },
+    {
+      "category": "Milk & Dairy Products",
+      "net_sales_inr": 648479,
+      "gross_profit_inr": 113858,
+      "margin_pct": 17.6,
+      "units_sold": 11629,
+      "share_pct": 13.8
+    },
+    {
+      "category": "Household Essentials",
+      "net_sales_inr": 515497,
+      "gross_profit_inr": 133982,
+      "margin_pct": 26,
+      "units_sold": 4297,
+      "share_pct": 11
+    },
+    {
+      "category": "Fruits & Vegetables",
+      "net_sales_inr": 500355,
+      "gross_profit_inr": 147975,
+      "margin_pct": 29.6,
+      "units_sold": 11118,
+      "share_pct": 10.7
+    },
+    {
+      "category": "Beverages",
+      "net_sales_inr": 457779,
+      "gross_profit_inr": 119776,
+      "margin_pct": 26.2,
+      "units_sold": 4533,
+      "share_pct": 9.8
+    },
+    {
+      "category": "Snacks & Packaged Foods",
+      "net_sales_inr": 455026,
+      "gross_profit_inr": 114541,
+      "margin_pct": 25.2,
+      "units_sold": 6925,
+      "share_pct": 9.7
+    },
+    {
+      "category": "Frozen & Refrigerated",
+      "net_sales_inr": 432389,
+      "gross_profit_inr": 112577,
+      "margin_pct": 26,
+      "units_sold": 3353,
+      "share_pct": 9.2
+    },
+    {
+      "category": "Personal Care",
+      "net_sales_inr": 393540,
+      "gross_profit_inr": 102232,
+      "margin_pct": 26,
+      "units_sold": 3254,
+      "share_pct": 8.4
+    }
+  ],
+  "top_profit_products": [
+    {
+      "product_id": "PRD-055",
+      "sku": "890105005",
+      "name": "Mineral Drinking Water (1 L Case-12)",
+      "category": "Beverages",
+      "unit": "box",
+      "units_sold": 563,
+      "net_sales_inr": 115987,
+      "cogs_inr": 76005,
+      "gross_profit_inr": 39982,
+      "margin_pct": 34.5,
+      "margin_change_pct": 0.4,
+      "discount_given_inr": 1774,
+      "return_loss_inr": 469
+    },
+    {
+      "product_id": "PRD-002",
+      "sku": "890101002",
+      "name": "Jaya White Rice (10 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 444,
+      "net_sales_inr": 252632,
+      "cogs_inr": 217560,
+      "gross_profit_inr": 35072,
+      "margin_pct": 13.9,
+      "margin_change_pct": 0.2,
+      "discount_given_inr": 3863,
+      "return_loss_inr": 1025
+    },
+    {
+      "product_id": "PRD-001",
+      "sku": "890101001",
+      "name": "Palakkad Matta Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 695,
+      "net_sales_inr": 231807,
+      "cogs_inr": 198075,
+      "gross_profit_inr": 33732,
+      "margin_pct": 14.6,
+      "margin_change_pct": -0.4,
+      "discount_given_inr": 3546,
+      "return_loss_inr": 947
+    },
+    {
+      "product_id": "PRD-015",
+      "sku": "890102001",
+      "name": "Nendran Banana Kerala (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "units_sold": 1515,
+      "net_sales_inr": 99620,
+      "cogs_inr": 72720,
+      "gross_profit_inr": 26900,
+      "margin_pct": 27,
+      "margin_change_pct": 0.9,
+      "discount_given_inr": 1545,
+      "return_loss_inr": 1855
+    },
+    {
+      "product_id": "PRD-003",
+      "sku": "890101003",
+      "name": "Kera Cold-Pressed Coconut Oil (1 L)",
+      "category": "Rice, Flour & Staples",
+      "unit": "litre",
+      "units_sold": 819,
+      "net_sales_inr": 198609,
+      "cogs_inr": 171990,
+      "gross_profit_inr": 26619,
+      "margin_pct": 13.4,
+      "margin_change_pct": -1.8,
+      "discount_given_inr": 9396,
+      "return_loss_inr": 840
+    },
+    {
+      "product_id": "PRD-040",
+      "sku": "890104002",
+      "name": "Kerala Coconut Oil Banana Chips (250 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "units_sold": 884,
+      "net_sales_inr": 84982,
+      "cogs_inr": 60112,
+      "gross_profit_inr": 24870,
+      "margin_pct": 29.3,
+      "margin_change_pct": 1.8,
+      "discount_given_inr": 1301,
+      "return_loss_inr": 349
+    },
+    {
+      "product_id": "PRD-061",
+      "sku": "890106001",
+      "name": "Kerala Herbal Bath Soap (4-Pack)",
+      "category": "Personal Care",
+      "unit": "packet",
+      "units_sold": 695,
+      "net_sales_inr": 89989,
+      "cogs_inr": 66720,
+      "gross_profit_inr": 23269,
+      "margin_pct": 25.9,
+      "margin_change_pct": 0.9,
+      "discount_given_inr": 1381,
+      "return_loss_inr": 370
+    },
+    {
+      "product_id": "PRD-004",
+      "sku": "890101004",
+      "name": "Whole Wheat Chakki Atta (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 563,
+      "net_sales_inr": 132559,
+      "cogs_inr": 109785,
+      "gross_profit_inr": 22774,
+      "margin_pct": 17.2,
+      "margin_change_pct": 0.5,
+      "discount_given_inr": 2028,
+      "return_loss_inr": 533
+    }
+  ],
+  "declining_margin_products": [
+    {
+      "product_id": "PRD-025",
+      "sku": "890102011",
+      "name": "Imported Red Avocado (piece)",
+      "category": "Fruits & Vegetables",
+      "unit": "piece",
+      "units_sold": 4,
+      "net_sales_inr": 580,
+      "cogs_inr": 460,
+      "gross_profit_inr": 120,
+      "margin_pct": 20.7,
+      "margin_change_pct": -4.2,
+      "discount_given_inr": 28,
+      "return_loss_inr": 12
+    },
+    {
+      "product_id": "PRD-017",
+      "sku": "890102003",
+      "name": "Country Tomato Fresh (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "units_sold": 1389,
+      "net_sales_inr": 59868,
+      "cogs_inr": 44448,
+      "gross_profit_inr": 15420,
+      "margin_pct": 25.8,
+      "margin_change_pct": -3.1,
+      "discount_given_inr": 2879,
+      "return_loss_inr": 1147
+    },
+    {
+      "product_id": "PRD-035",
+      "sku": "890103009",
+      "name": "Probiotic Greek Yogurt Cup (100 g)",
+      "category": "Milk & Dairy Products",
+      "unit": "piece",
+      "units_sold": 34,
+      "net_sales_inr": 1764,
+      "cogs_inr": 1428,
+      "gross_profit_inr": 336,
+      "margin_pct": 19,
+      "margin_change_pct": -2.9,
+      "discount_given_inr": 72,
+      "return_loss_inr": 34
+    },
+    {
+      "product_id": "PRD-056",
+      "sku": "890105006",
+      "name": "Cold Brew Coffee Bottle (250 ml)",
+      "category": "Beverages",
+      "unit": "ml",
+      "units_sold": 46,
+      "net_sales_inr": 3710,
+      "cogs_inr": 2852,
+      "gross_profit_inr": 858,
+      "margin_pct": 23.1,
+      "margin_change_pct": -2.5,
+      "discount_given_inr": 184,
+      "return_loss_inr": 16
+    },
+    {
+      "product_id": "PRD-008",
+      "sku": "890101008",
+      "name": "Basmati Gold Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 221,
+      "net_sales_inr": 125056,
+      "cogs_inr": 106080,
+      "gross_profit_inr": 18976,
+      "margin_pct": 15.2,
+      "margin_change_pct": -2.4,
+      "discount_given_inr": 5914,
+      "return_loss_inr": 525
+    },
+    {
+      "product_id": "PRD-072",
+      "sku": "890107002",
+      "name": "Front-Load Laundry Detergent (1 kg)",
+      "category": "Household Essentials",
+      "unit": "kg",
+      "units_sold": 474,
+      "net_sales_inr": 96922,
+      "cogs_inr": 79632,
+      "gross_profit_inr": 17290,
+      "margin_pct": 17.8,
+      "margin_change_pct": -2.2,
+      "discount_given_inr": 4583,
+      "return_loss_inr": 405
+    }
+  ],
+  "slow_moving_capital": [
+    {
+      "product_id": "PRD-012",
+      "name": "Organic Quinoa Imported (500 g)",
+      "category": "Rice, Flour & Staples",
+      "current_stock": 28,
+      "days_since_last_sale": 68,
+      "tied_up_capital_inr": 6580,
+      "suggested_clearance_action": "Place near checkout counter with 15% weekend combo discount."
+    },
+    {
+      "product_id": "PRD-013",
+      "name": "Gluten-Free Almond Flour (500 g)",
+      "category": "Rice, Flour & Staples",
+      "current_stock": 19,
+      "days_since_last_sale": 95,
+      "tied_up_capital_inr": 8740,
+      "suggested_clearance_action": "Run 25% clearance bundle with top-selling staples and halt future POs."
+    },
+    {
+      "product_id": "PRD-049",
+      "name": "Imported Truffle Pretzel Box (150 g)",
+      "category": "Snacks & Packaged Foods",
+      "current_stock": 22,
+      "days_since_last_sale": 104,
+      "tied_up_capital_inr": 4620,
+      "suggested_clearance_action": "Run 25% clearance bundle with top-selling staples and halt future POs."
+    },
+    {
+      "product_id": "PRD-060",
+      "name": "Hibiscus Herbal Tea Tin (100 g)",
+      "category": "Beverages",
+      "current_stock": 24,
+      "days_since_last_sale": 98,
+      "tied_up_capital_inr": 3960,
+      "suggested_clearance_action": "Run 25% clearance bundle with top-selling staples and halt future POs."
+    },
+    {
+      "product_id": "PRD-067",
+      "name": "Charcoal Peel-Off Face Mask (100 g)",
+      "category": "Personal Care",
+      "current_stock": 26,
+      "days_since_last_sale": 84,
+      "tied_up_capital_inr": 4680,
+      "suggested_clearance_action": "Place near checkout counter with 15% weekend combo discount."
+    },
+    {
+      "product_id": "PRD-078",
+      "name": "Copper & Brass Polish Tin (200 g)",
+      "category": "Household Essentials",
+      "current_stock": 30,
+      "days_since_last_sale": 112,
+      "tied_up_capital_inr": 4050,
+      "suggested_clearance_action": "Run 25% clearance bundle with top-selling staples and halt future POs."
+    },
+    {
+      "product_id": "PRD-087",
+      "name": "Cold-Pressed Almond Milk (1 L)",
+      "category": "Frozen & Refrigerated",
+      "current_stock": 18,
+      "days_since_last_sale": 76,
+      "tied_up_capital_inr": 3510,
+      "suggested_clearance_action": "Place near checkout counter with 15% weekend combo discount."
+    }
+  ],
+  "top_recommendation": {
+    "action_id": "rec_margin_protection",
+    "title": "Curb unapproved discounting on declining-margin items",
+    "category": "Profit Intelligence",
+    "observed": "6 items saw margin drops up to 4.2% due to promo discounts and fresh produce returns.",
+    "supporting_data": [
+      {
+        "label": "30-day discount impact",
+        "value": "₹95,082",
+        "source_module": "Profit Intelligence"
+      },
+      {
+        "label": "30-day return/spoilage impact",
+        "value": "₹36,008",
+        "source_module": "Profit Intelligence"
+      },
+      {
+        "label": "Current gross margin",
+        "value": "22.5%",
+        "source_module": "Profit Intelligence"
+      }
+    ],
+    "why_it_matters": "High bill volume hides margin erosion when discounts are applied on low-margin staples like Coconut Oil and Basmati Rice.",
+    "recommended_action": "Restrict flat discounts on staples & dairy; shift promotions to high-margin Bread + Milk or Tea + Snacks combos.",
+    "expected_impact": "Saves ~₹33,279/month in gross profit.",
+    "expected_impact_inr": 33279,
+    "route": "/profit",
+    "status": "open"
+  }
+}

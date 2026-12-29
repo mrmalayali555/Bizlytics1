@@ -1,0 +1,1746 @@
+openapi: 3.0.3
+info:
+  title: Bizlytics — Kerala Supermarket Analytics API
+  version: 2.0.0
+  description: >
+    Shared REST API contract for Bizlytics, an AI-enabled business analytics
+    platform for small and medium Indian grocery supermarkets (designed around
+    a Kerala supermarket). All monetary amounts are integer INR rupees. All dates
+    use ISO 8601 in India Standard Time (+05:30).
+servers:
+  - url: http://localhost:8000/v1
+    description: Local FastAPI backend (set via VITE_API_URL)
+
+tags:
+  - name: Auth
+  - name: Datasets
+  - name: Overview
+  - name: Inventory
+  - name: Forecast
+  - name: Customers
+  - name: Profit
+  - name: Advisor
+  - name: Compliance
+
+security:
+  - BearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in supermarket owner or manager and issue JWT
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me:
+    get:
+      tags: [Auth]
+      summary: Get active user, supermarket config, consent, and dataset metadata
+      operationId: getMe
+      responses:
+        '200':
+          description: Profile and supermarket settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /consent:
+    post:
+      tags: [Compliance]
+      summary: Record DPDP Act 2023 processing consent
+      operationId: recordConsent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentRequest'
+      responses:
+        '200':
+          description: Consent saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentStatus'
+
+  /data:
+    delete:
+      tags: [Compliance]
+      summary: Permanently delete uploaded supermarket data and derived metrics
+      operationId: deleteData
+      responses:
+        '200':
+          description: Data erased
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataDeletionResponse'
+
+  /datasets/upload:
+    post:
+      tags: [Datasets]
+      summary: Upload supermarket CSV/Excel file or load synthetic Kerala supermarket demo data
+      operationId: uploadDataset
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                use_demo:
+                  type: boolean
+          application/json:
+            schema:
+              type: object
+              required: [use_demo]
+              properties:
+                use_demo:
+                  type: boolean
+      responses:
+        '201':
+          description: Dataset parsed with detected columns and unsupported-field notes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetUploadResponse'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /datasets/{id}/quality-report:
+    get:
+      tags: [Datasets]
+      summary: Inspect validation results, missing fields, unsupported columns, and synthetic label
+      operationId: getDatasetQualityReport
+      parameters:
+        - $ref: '#/components/parameters/DatasetIdPath'
+      responses:
+        '200':
+          description: Data quality diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetQualityReport'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /datasets/{id}/column-mapping:
+    post:
+      tags: [Datasets]
+      summary: Save corrected column mappings for the supermarket dataset
+      operationId: submitColumnMapping
+      parameters:
+        - $ref: '#/components/parameters/DatasetIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ColumnMappingRequest'
+      responses:
+        '200':
+          description: Mapping applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ColumnMappingResponse'
+
+  /overview/summary:
+    get:
+      tags: [Overview]
+      summary: Get Business Overview KPIs, daily/weekly revenue charts, top categories and products
+      operationId: getOverviewSummary
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [7d, 30d, 90d]
+            default: 30d
+      responses:
+        '200':
+          description: Supermarket business overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverviewSummaryResponse'
+
+  /inventory/overview:
+    get:
+      tags: [Inventory]
+      summary: Get calculated stock cover, reorder points, expiry batches, and dead stock
+      operationId: getInventoryOverview
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, low_stock, stockout_risk, expiring, expired, slow_moving, dead_stock]
+            default: all
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Smart inventory management view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryOverviewResponse'
+
+  /forecast/demand:
+    get:
+      tags: [Forecast]
+      summary: Get 7-day or 30-day demand forecast with category breakdown, weekday patterns, and accuracy
+      operationId: getDemandForecast
+      parameters:
+        - name: horizon
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [7d, 30d]
+            default: 7d
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            default: all
+      responses:
+        '200':
+          description: Demand forecast
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemandForecastResponse'
+
+  /forecast/product/{productId}:
+    get:
+      tags: [Forecast]
+      summary: Get product-level demand forecast with historical vs predicted series and limitations
+      operationId: getProductForecast
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "PRD-DRY-001"
+        - name: horizon
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [7d, 30d]
+            default: 7d
+      responses:
+        '200':
+          description: Product-level forecast
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductForecastResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /customers/intelligence:
+    get:
+      tags: [Customers]
+      summary: Get repeat/new/inactive buyers, RFM segments, high-value customers, and market-basket pairs
+      operationId: getCustomerIntelligence
+      responses:
+        '200':
+          description: Customer intelligence & market-basket analysis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerIntelligenceResponse'
+
+  /profit/intelligence:
+    get:
+      tags: [Profit]
+      summary: Get net sales, COGS, gross profit, margin %, discount/return impact, and declining margins
+      operationId: getProfitIntelligence
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [7d, 30d, 90d]
+            default: 30d
+      responses:
+        '200':
+          description: Profit intelligence metrics and charts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfitIntelligenceResponse'
+
+  /advisor/recommendations:
+    get:
+      tags: [Advisor]
+      summary: Get structured 5-part AI Business Advisor recommendations and decision history
+      operationId: getAdvisorRecommendations
+      responses:
+        '200':
+          description: Structured recommendations grounded in calculated metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdvisorRecommendationsResponse'
+
+  /advisor/ask:
+    post:
+      tags: [Advisor]
+      summary: Ask the AI Business Advisor a natural-language question grounded in calculated analytics
+      operationId: askAdvisor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdvisorAskRequest'
+      responses:
+        '200':
+          description: Grounded advisor answer + 5-part structured recommendation + supporting metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdvisorAskResponse'
+
+  /advisor/actions/{id}/respond:
+    post:
+      tags: [Advisor]
+      summary: Record business owner decision (accept | modify | dismiss) on a recommendation
+      operationId: respondToAdvisorAction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRespondRequest'
+      responses:
+        '200':
+          description: Decision recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionDecisionRecord'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    DatasetIdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    PageQuery:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnprocessableEntity:
+      description: Invalid dataset format
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    LanguageCode:
+      type: string
+      enum: [en, ml, hi, ta, te, mr, bn]
+      default: en
+
+    UnitOfMeasurement:
+      type: string
+      enum: [kg, g, litre, ml, piece, packet, box]
+
+    QualityStatus:
+      type: string
+      enum: [good, warning, poor]
+
+    ActionDecision:
+      type: string
+      enum: [accept, modify, dismiss]
+
+    ActionStatus:
+      type: string
+      enum: [open, accepted, modified, dismissed]
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id, timestamp_ist]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+            timestamp_ist:
+              type: string
+              format: date-time
+
+    DataQualityBanner:
+      type: object
+      required: [score, status, warning_message, is_synthetic_demo, data_source_label]
+      properties:
+        score:
+          type: integer
+        status:
+          $ref: '#/components/schemas/QualityStatus'
+        warning_message:
+          type: string
+          nullable: true
+        is_synthetic_demo:
+          type: boolean
+        data_source_label:
+          type: string
+
+    PaginationMeta:
+      type: object
+      required: [page, limit, total, total_pages, has_next]
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        total_pages:
+          type: integer
+        has_next:
+          type: boolean
+
+    LoginRequest:
+      type: object
+      required: [phone_or_email, otp_or_password]
+      properties:
+        phone_or_email:
+          type: string
+        otp_or_password:
+          type: string
+
+    UserProfile:
+      type: object
+      required: [user_id, name, phone_or_email, role, preferred_language]
+      properties:
+        user_id:
+          type: string
+        name:
+          type: string
+        phone_or_email:
+          type: string
+        role:
+          type: string
+          enum: [owner, manager, accountant]
+        preferred_language:
+          $ref: '#/components/schemas/LanguageCode'
+
+    LoginResponse:
+      type: object
+      required: [access_token, token_type, expires_in_seconds, user]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in_seconds:
+          type: integer
+        user:
+          $ref: '#/components/schemas/UserProfile'
+
+    SupermarketProfile:
+      type: object
+      required: [store_id, store_name, location, state, store_size, currency, sku_count, categories]
+      properties:
+        store_id:
+          type: string
+        store_name:
+          type: string
+        location:
+          type: string
+        state:
+          type: string
+        store_size:
+          type: string
+          enum: [small, medium]
+        currency:
+          type: string
+          enum: [INR]
+        sku_count:
+          type: integer
+        categories:
+          type: array
+          items:
+            type: string
+
+    ConsentRequest:
+      type: object
+      required: [purpose_version, accepted, purposes]
+      properties:
+        purpose_version:
+          type: string
+        accepted:
+          type: boolean
+        purposes:
+          type: array
+          items:
+            type: string
+        language:
+          $ref: '#/components/schemas/LanguageCode'
+
+    ConsentStatus:
+      type: object
+      required: [consent_id, accepted, purpose_version, purposes, recorded_at_ist]
+      properties:
+        consent_id:
+          type: string
+        accepted:
+          type: boolean
+        purpose_version:
+          type: string
+        purposes:
+          type: array
+          items:
+            type: string
+        recorded_at_ist:
+          type: string
+          format: date-time
+
+    DatasetSummary:
+      type: object
+      required: [dataset_id, filename, source_type, is_synthetic_demo, row_count, product_count, quality_score, quality_status, uploaded_at_ist]
+      properties:
+        dataset_id:
+          type: string
+        filename:
+          type: string
+        source_type:
+          type: string
+          enum: [csv, xlsx, demo]
+        is_synthetic_demo:
+          type: boolean
+        row_count:
+          type: integer
+        product_count:
+          type: integer
+        quality_score:
+          type: integer
+        quality_status:
+          $ref: '#/components/schemas/QualityStatus'
+        uploaded_at_ist:
+          type: string
+          format: date-time
+
+    MeResponse:
+      type: object
+      required: [user, supermarket, consent, active_dataset]
+      properties:
+        user:
+          $ref: '#/components/schemas/UserProfile'
+        supermarket:
+          $ref: '#/components/schemas/SupermarketProfile'
+        consent:
+          $ref: '#/components/schemas/ConsentStatus'
+          nullable: true
+        active_dataset:
+          $ref: '#/components/schemas/DatasetSummary'
+          nullable: true
+
+    DataDeletionResponse:
+      type: object
+      required: [deletion_id, status, deleted_records_count, deleted_at_ist, dpdp_notice]
+      properties:
+        deletion_id:
+          type: string
+        status:
+          type: string
+          enum: [deleted]
+        deleted_records_count:
+          type: integer
+        deleted_at_ist:
+          type: string
+          format: date-time
+        dpdp_notice:
+          type: string
+
+    UnsupportedFieldInfo:
+      type: object
+      required: [column_name, reason]
+      properties:
+        column_name:
+          type: string
+        reason:
+          type: string
+
+    DatasetUploadResponse:
+      type: object
+      required:
+        - dataset_id
+        - filename
+        - source_type
+        - is_synthetic_demo
+        - row_count
+        - product_count
+        - categories_detected
+        - detected_columns
+        - suggested_mapping
+        - unsupported_fields
+        - sample_rows
+        - uploaded_at_ist
+      properties:
+        dataset_id:
+          type: string
+        filename:
+          type: string
+        source_type:
+          type: string
+          enum: [csv, xlsx, demo]
+        is_synthetic_demo:
+          type: boolean
+        row_count:
+          type: integer
+        product_count:
+          type: integer
+        categories_detected:
+          type: array
+          items:
+            type: string
+        detected_columns:
+          type: array
+          items:
+            type: string
+        suggested_mapping:
+          type: object
+          additionalProperties:
+            type: string
+        unsupported_fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnsupportedFieldInfo'
+        sample_rows:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: string
+        uploaded_at_ist:
+          type: string
+          format: date-time
+
+    QualityCheckItem:
+      type: object
+      required: [check_id, label, status, affected_rows, details]
+      properties:
+        check_id:
+          type: string
+        label:
+          type: string
+        status:
+          type: string
+          enum: [pass, warn, fail]
+        affected_rows:
+          type: integer
+        details:
+          type: string
+
+    DatasetQualityReport:
+      type: object
+      required:
+        - dataset_id
+        - is_synthetic_demo
+        - overall_score
+        - status
+        - summary_message
+        - row_count
+        - preserved_records_count
+        - product_count
+        - date_range
+        - checks
+        - unsupported_fields
+        - warnings
+      properties:
+        dataset_id:
+          type: string
+        is_synthetic_demo:
+          type: boolean
+        overall_score:
+          type: integer
+        status:
+          $ref: '#/components/schemas/QualityStatus'
+        summary_message:
+          type: string
+        row_count:
+          type: integer
+        preserved_records_count:
+          type: integer
+        product_count:
+          type: integer
+        date_range:
+          type: object
+          required: [start_date, end_date]
+          properties:
+            start_date:
+              type: string
+              format: date
+            end_date:
+              type: string
+              format: date
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/QualityCheckItem'
+        unsupported_fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnsupportedFieldInfo'
+        warnings:
+          type: array
+          items:
+            type: string
+
+    ColumnMappingRequest:
+      type: object
+      required: [mappings]
+      properties:
+        mappings:
+          type: object
+          additionalProperties:
+            type: string
+
+    ColumnMappingResponse:
+      type: object
+      required: [dataset_id, status, quality_score, quality_status, mapped_fields_count, updated_at_ist]
+      properties:
+        dataset_id:
+          type: string
+        status:
+          type: string
+          enum: [ready]
+        quality_score:
+          type: integer
+        quality_status:
+          $ref: '#/components/schemas/QualityStatus'
+        mapped_fields_count:
+          type: integer
+        updated_at_ist:
+          type: string
+          format: date-time
+
+    RevenueSeriesPoint:
+      type: object
+      required: [date_or_week, label, net_sales_inr, gross_profit_inr, bills_count]
+      properties:
+        date_or_week:
+          type: string
+        label:
+          type: string
+        net_sales_inr:
+          type: integer
+        gross_profit_inr:
+          type: integer
+        bills_count:
+          type: integer
+
+    CategoryPerformanceItem:
+      type: object
+      required: [category, net_sales_inr, gross_profit_inr, margin_pct, units_sold, share_pct]
+      properties:
+        category:
+          type: string
+        net_sales_inr:
+          type: integer
+        gross_profit_inr:
+          type: integer
+        margin_pct:
+          type: number
+        units_sold:
+          type: integer
+        share_pct:
+          type: number
+
+    TopProductPerformance:
+      type: object
+      required: [product_id, sku, name, category, unit, units_sold, net_sales_inr, gross_profit_inr, margin_pct]
+      properties:
+        product_id:
+          type: string
+        sku:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        unit:
+          $ref: '#/components/schemas/UnitOfMeasurement'
+        units_sold:
+          type: integer
+        net_sales_inr:
+          type: integer
+        gross_profit_inr:
+          type: integer
+        margin_pct:
+          type: number
+
+    OverviewSummaryResponse:
+      type: object
+      required:
+        - generated_at_ist
+        - period
+        - store_name
+        - currency
+        - data_quality
+        - kpis
+        - daily_revenue_series
+        - weekly_revenue_series
+        - top_categories
+        - best_performing_products
+        - top_recommendation
+      properties:
+        generated_at_ist:
+          type: string
+          format: date-time
+        period:
+          type: string
+          enum: [7d, 30d, 90d]
+        store_name:
+          type: string
+        currency:
+          type: string
+          enum: [INR]
+        data_quality:
+          $ref: '#/components/schemas/DataQualityBanner'
+        kpis:
+          type: object
+          required:
+            - todays_sales_inr
+            - period_sales_inr
+            - gross_profit_inr
+            - gross_margin_pct
+            - bills_count
+            - avg_bill_value_inr
+            - sales_vs_previous_period_pct
+            - profit_vs_previous_period_pct
+          properties:
+            todays_sales_inr:
+              type: integer
+            period_sales_inr:
+              type: integer
+            gross_profit_inr:
+              type: integer
+            gross_margin_pct:
+              type: number
+            bills_count:
+              type: integer
+            avg_bill_value_inr:
+              type: integer
+            sales_vs_previous_period_pct:
+              type: number
+            profit_vs_previous_period_pct:
+              type: number
+        daily_revenue_series:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevenueSeriesPoint'
+        weekly_revenue_series:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevenueSeriesPoint'
+        top_categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryPerformanceItem'
+        best_performing_products:
+          type: array
+          items:
+            $ref: '#/components/schemas/TopProductPerformance'
+        top_recommendation:
+          $ref: '#/components/schemas/StructuredRecommendation'
+
+    ProductBatchInfo:
+      type: object
+      required: [batch_id, batch_no, product_id, product_name, category, quantity, unit, expiry_date, days_to_expiry, stock_value_inr, status]
+      properties:
+        batch_id:
+          type: string
+        batch_no:
+          type: string
+        product_id:
+          type: string
+        product_name:
+          type: string
+        category:
+          type: string
+        quantity:
+          type: number
+        unit:
+          $ref: '#/components/schemas/UnitOfMeasurement'
+        expiry_date:
+          type: string
+          format: date
+        days_to_expiry:
+          type: integer
+        stock_value_inr:
+          type: integer
+        status:
+          type: string
+          enum: [expired, expiring_soon, fresh]
+
+    InventoryProductItem:
+      type: object
+      required:
+        - product_id
+        - sku
+        - name
+        - category
+        - unit
+        - current_stock
+        - minimum_stock
+        - stock_in_transit
+        - avg_daily_demand
+        - days_of_cover
+        - supplier_name
+        - supplier_lead_time_days
+        - safety_stock
+        - reorder_point
+        - suggested_purchase_qty
+        - purchase_cost_inr
+        - selling_price_inr
+        - stock_valuation_inr
+        - expiry_tracking
+        - nearest_expiry_date
+        - days_since_last_sale
+        - status
+      properties:
+        product_id:
+          type: string
+        sku:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        unit:
+          $ref: '#/components/schemas/UnitOfMeasurement'
+        current_stock:
+          type: number
+        minimum_stock:
+          type: number
+        stock_in_transit:
+          type: number
+        avg_daily_demand:
+          type: number
+        days_of_cover:
+          type: number
+        supplier_name:
+          type: string
+        supplier_lead_time_days:
+          type: integer
+        safety_stock:
+          type: number
+        reorder_point:
+          type: number
+        suggested_purchase_qty:
+          type: integer
+        purchase_cost_inr:
+          type: integer
+        selling_price_inr:
+          type: integer
+        stock_valuation_inr:
+          type: integer
+        expiry_tracking:
+          type: boolean
+        nearest_expiry_date:
+          type: string
+          format: date
+          nullable: true
+        days_since_last_sale:
+          type: integer
+        status:
+          type: string
+          enum: [healthy, low_stock, stockout_risk, slow_moving, dead_stock]
+
+    CategoryInventorySummary:
+      type: object
+      required: [category, stock_valuation_inr, at_risk_value_inr, low_stock_count, expiring_count]
+      properties:
+        category:
+          type: string
+        stock_valuation_inr:
+          type: integer
+        at_risk_value_inr:
+          type: integer
+        low_stock_count:
+          type: integer
+        expiring_count:
+          type: integer
+
+    ExpiryBucketSummary:
+      type: object
+      required: [bucket, label, batch_count, value_inr]
+      properties:
+        bucket:
+          type: string
+          enum: [expired, 0-3d, 4-7d, 8-14d]
+        label:
+          type: string
+        batch_count:
+          type: integer
+        value_inr:
+          type: integer
+
+    InventoryOverviewResponse:
+      type: object
+      required:
+        - generated_at_ist
+        - currency
+        - data_quality
+        - summary
+        - category_breakdown
+        - expiry_buckets
+        - pagination
+        - items
+        - expiring_batches
+        - top_recommendation
+      properties:
+        generated_at_ist:
+          type: string
+          format: date-time
+        currency:
+          type: string
+          enum: [INR]
+        data_quality:
+          $ref: '#/components/schemas/DataQualityBanner'
+        summary:
+          type: object
+          required:
+            - total_products
+            - total_stock_units
+            - total_stock_valuation_inr
+            - low_stock_count
+            - stockout_risk_count
+            - approaching_expiry_count
+            - expired_count
+            - slow_moving_count
+            - dead_stock_count
+            - dead_stock_value_inr
+            - recommended_po_total_inr
+          properties:
+            total_products:
+              type: integer
+            total_stock_units:
+              type: integer
+            total_stock_valuation_inr:
+              type: integer
+            low_stock_count:
+              type: integer
+            stockout_risk_count:
+              type: integer
+            approaching_expiry_count:
+              type: integer
+            expired_count:
+              type: integer
+            slow_moving_count:
+              type: integer
+            dead_stock_count:
+              type: integer
+            dead_stock_value_inr:
+              type: integer
+            recommended_po_total_inr:
+              type: integer
+        category_breakdown:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryInventorySummary'
+        expiry_buckets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpiryBucketSummary'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryProductItem'
+        expiring_batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductBatchInfo'
+        top_recommendation:
+          $ref: '#/components/schemas/StructuredRecommendation'
+
+    ForecastSeriesPoint:
+      type: object
+      required: [date, label, actual_inr, predicted_inr, lower_bound_inr, upper_bound_inr]
+      properties:
+        date:
+          type: string
+          format: date
+        label:
+          type: string
+        actual_inr:
+          type: integer
+          nullable: true
+        predicted_inr:
+          type: integer
+          nullable: true
+        lower_bound_inr:
+          type: integer
+          nullable: true
+        upper_bound_inr:
+          type: integer
+          nullable: true
+
+    CategoryForecastSummary:
+      type: object
+      required: [category, historical_avg_daily_inr, forecast_total_inr, change_pct]
+      properties:
+        category:
+          type: string
+        historical_avg_daily_inr:
+          type: integer
+        forecast_total_inr:
+          type: integer
+        change_pct:
+          type: number
+
+    WeekdayPatternPoint:
+      type: object
+      required: [weekday, avg_sales_inr, avg_bills]
+      properties:
+        weekday:
+          type: string
+        avg_sales_inr:
+          type: integer
+        avg_bills:
+          type: integer
+
+    ForecastProductOption:
+      type: object
+      required: [product_id, name, category, unit, current_stock, avg_daily_demand]
+      properties:
+        product_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        unit:
+          $ref: '#/components/schemas/UnitOfMeasurement'
+        current_stock:
+          type: number
+        avg_daily_demand:
+          type: number
+
+    ForecastAccuracyMeta:
+      type: object
+      required: [model_name, history_days_used, mape_pct, mae_inr, confidence_level_pct, confidence_label, limitations]
+      properties:
+        model_name:
+          type: string
+        history_days_used:
+          type: integer
+        mape_pct:
+          type: number
+        mae_inr:
+          type: integer
+        confidence_level_pct:
+          type: integer
+        confidence_label:
+          type: string
+        limitations:
+          type: array
+          items:
+            type: string
+
+    DemandForecastResponse:
+      type: object
+      required:
+        - generated_at_ist
+        - horizon
+        - category
+        - currency
+        - data_quality
+        - total_forecast_inr
+        - accuracy
+        - series
+        - category_forecasts
+        - weekday_pattern
+        - product_options
+        - top_recommendation
+      properties:
+        generated_at_ist:
+          type: string
+          format: date-time
+        horizon:
+          type: string
+          enum: [7d, 30d]
+        category:
+          type: string
+        currency:
+          type: string
+          enum: [INR]
+        data_quality:
+          $ref: '#/components/schemas/DataQualityBanner'
+        total_forecast_inr:
+          type: integer
+        accuracy:
+          $ref: '#/components/schemas/ForecastAccuracyMeta'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/ForecastSeriesPoint'
+        category_forecasts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryForecastSummary'
+        weekday_pattern:
+          type: array
+          items:
+            $ref: '#/components/schemas/WeekdayPatternPoint'
+        product_options:
+          type: array
+          items:
+            $ref: '#/components/schemas/ForecastProductOption'
+        top_recommendation:
+          $ref: '#/components/schemas/StructuredRecommendation'
+
+    ProductForecastPoint:
+      type: object
+      required: [date, label, actual_units, predicted_units, lower_bound_units, upper_bound_units]
+      properties:
+        date:
+          type: string
+          format: date
+        label:
+          type: string
+        actual_units:
+          type: number
+          nullable: true
+        predicted_units:
+          type: number
+          nullable: true
+        lower_bound_units:
+          type: number
+          nullable: true
+        upper_bound_units:
+          type: number
+          nullable: true
+
+    ProductForecastResponse:
+      type: object
+      required:
+        - generated_at_ist
+        - product_id
+        - name
+        - category
+        - unit
+        - current_stock
+        - days_of_cover
+        - reorder_point
+        - suggested_purchase_qty
+        - accuracy
+        - series
+        - top_recommendation
+      properties:
+        generated_at_ist:
+          type: string
+          format: date-time
+        product_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        unit:
+          $ref: '#/components/schemas/UnitOfMeasurement'
+        current_stock:
+          type: number
+        days_of_cover:
+          type: number
+        reorder_point:
+          type: number
+        suggested_purchase_qty:
+          type: integer
+        accuracy:
+          $ref: '#/components/schemas/ForecastAccuracyMeta'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductForecastPoint'
+        top_recommendation:
+          $ref: '#/components/schemas/StructuredRecommendation'
+
+    RfmSegment:
+      type: object
+      required: [segment_id, name, customer_count, share_pct, revenue_inr, avg_bill_value_inr, avg_frequency_30d, description]
+      properties:
+        segment_id:
+          type: string
+        name:
+          type: string
+        customer_count:
+          type: integer
+        share_pct:
+          type: number
+        revenue_inr:
+          type: integer
+        avg_bill_value_inr:
+          type: integer
+        avg_frequency_30d:
+          type: number
+        description:
+          type: string
+
+    HighValueCustomer:
+      type: object
+      required: [customer_id, name, phone_e164, segment, visits_90d, total_spend_inr, avg_bill_inr, days_since_last_visit, favorite_category]
+      properties:
+        customer_id:
+          type: string
+        name:
+          type: string
+        phone_e164:
+          type: string
+        segment:
+          type: string
+        visits_90d:
+          type: integer
+        total_spend_inr:
+          type: integer
+        avg_bill_inr:
+          type: integer
+        days_since_last_visit:
+          type: integer
+        favorite_category:
+          type: string
+
+    MarketBasketPair:
+      type: object
+      required: [pair_id, item_a, item_b, co_occurrence_bills, support_pct, confidence_pct, lift, merchandising_tip]
+      properties:
+        pair_id:
+          type: string
+        item_a:
+          type: string
+        item_b:
+          type: string
+        co_occurrence_bills:
+          type: integer
+        support_pct:
+          type: number
+        confidence_pct:
+          type: number
+        lift:
+          type: number
+        merchandising_tip:
+          type: string
+
+    CustomerIntelligenceResponse:
+      type: object
+      required:
+        - generated_at_ist
+        - currency
+        - data_quality
+        - customer_data_available
+        - customer_coverage_pct
+        - summary
+        - segments
+        - high_value_customers
+        - frequent_items
+        - basket_associations
+        - top_recommendation
+      properties:
+        generated_at_ist:
+          type: string
+          format: date-time
+        currency:
+          type: string
+          enum: [INR]
+        data_quality:
+          $ref: '#/components/schemas/DataQualityBanner'
+        customer_data_available:
+          type: boolean
+        customer_coverage_pct:
+          type: number
+        summary:
+          type: object
+          required: [total_identified_customers, repeat_customers, new_customers, inactive_customers, avg_purchase_frequency_30d, avg_purchase_value_inr]
+          properties:
+            total_identified_customers:
+              type: integer
+            repeat_customers:
+              type: integer
+            new_customers:
+              type: integer
+            inactive_customers:
+              type: integer
+            avg_purchase_frequency_30d:
+              type: number
+            avg_purchase_value_inr:
+              type: integer
+        segments:
+          type: array
+          items:
+            $ref: '#/components/schemas/RfmSegment'
+        high_value_customers:
+          type: array
+          items:
+            $ref: '#/components/schemas/HighValueCustomer'
+        frequent_items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TopProductPerformance'
+        basket_associations:
+          type: array
+          items:
+            $ref: '#/components/schemas/MarketBasketPair'
+        top_recommendation:
+          $ref: '#/components/schemas/StructuredRecommendation'
+
+    ProductProfitItem:
+      type: object
+      required: [product_id, name, category, net_sales_inr, cogs_inr, gross_profit_inr, margin_pct, margin_change_pct, discount_given_inr, return_loss_inr]
+      properties:
+        product_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        net_sales_inr:
+          type: integer
+        cogs_inr:
+          type: integer
+        gross_profit_inr:
+          type: integer
+        margin_pct:
+          type: number
+        margin_change_pct:
+          type: number
+        discount_given_inr:
+          type: integer
+        return_loss_inr:
+          type: integer
+
+    SlowCapitalItem:
+      type: object
+      required: [product_id, name, category, current_stock, days_since_last_sale, tied_up_capital_inr, suggested_clearance_action]
+      properties:
+        product_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        current_stock:
+          type: number
+        days_since_last_sale:
+          type: integer
+        tied_up_capital_inr:
+          type: integer
+        suggested_clearance_action:
+          type: string
+
+    ProfitIntelligenceResponse:
+      type: object
+      required:
+        - generated_at_ist
+        - period
+        - currency
+        - data_quality
+        - summary
+        - category_profits
+        - top_profit_products
+        - declining_margin_products
+        - slow_moving_capital
+        - top_recommendation
+      properties:
+        generated_at_ist:
+          type: string
+          format: date-time
+        period:
+          type: string
+          enum: [7d, 30d, 90d]
+        currency:
+          type: string
+          enum: [INR]
+        data_quality:
+          $ref: '#/components/schemas/DataQualityBanner'
+        summary:
+          type: object
+          required:
+            - net_sales_inr
+            - cogs_inr
+            - gross_profit_inr
+            - gross_margin_pct
+            - discount_impact_inr
+            - return_impact_inr
+            - slow_moving_capital_inr
+          properties:
+            net_sales_inr:
+              type: integer
+            cogs_inr:
+              type: integer
+            gross_profit_inr:
+              type: integer
+            gross_margin_pct:
+              type: number
+            discount_impact_inr:
+              type: integer
+            return_impact_inr:
+              type: integer
+            slow_moving_capital_inr:
+              type: integer
+        category_profits:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryPerformanceItem'
+        top_profit_products:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductProfitItem'
+        declining_margin_products:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductProfitItem'
+        slow_moving_capital:
+          type: array
+          items:
+            $ref: '#/components/schemas/SlowCapitalItem'
+        top_recommendation:
+          $ref: '#/components/schemas/StructuredRecommendation'
+
+    SupportingMetric:
+      type: object
+      required: [label, value, source_module]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        source_module:
+          type: string
+
+    StructuredRecommendation:
+      type: object
+      required:
+        - action_id
+        - title
+        - category
+        - observed
+        - supporting_data
+        - why_it_matters
+        - recommended_action
+        - expected_impact
+        - expected_impact_inr
+        - route
+        - status
+      properties:
+        action_id:
+          type: string
+        title:
+          type: string
+        category:
+          type: string
+        observed:
+          type: string
+        supporting_data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportingMetric'
+        why_it_matters:
+          type: string
+        recommended_action:
+          type: string
+        expected_impact:
+          type: string
+        expected_impact_inr:
+          type: integer
+          nullable: true
+        route:
+          type: string
+        status:
+          $ref: '#/components/schemas/ActionStatus'
+
+    ActionRespondRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          $ref: '#/components/schemas/ActionDecision'
+        note:
+          type: string
+
+    ActionDecisionRecord:
+      type: object
+      required: [decision_id, action_id, title, decision, status, note, recorded_at_ist, expected_impact_inr]
+      properties:
+        decision_id:
+          type: string
+        action_id:
+          type: string
+        title:
+          type: string
+        decision:
+          $ref: '#/components/schemas/ActionDecision'
+        status:
+          $ref: '#/components/schemas/ActionStatus'
+        note:
+          type: string
+          nullable: true
+        recorded_at_ist:
+          type: string
+          format: date-time
+        expected_impact_inr:
+          type: integer
+          nullable: true
+
+    AdvisorRecommendationsResponse:
+      type: object
+      required: [generated_at_ist, ai_engine, is_fallback, data_quality, recommendations, decision_log]
+      properties:
+        generated_at_ist:
+          type: string
+          format: date-time
+        ai_engine:
+          type: string
+          enum: [gemini, analytics_fallback]
+        is_fallback:
+          type: boolean
+        data_quality:
+          $ref: '#/components/schemas/DataQualityBanner'
+        recommendations:
+          type: array
+          items:
+            $ref: '#/components/schemas/StructuredRecommendation'
+        decision_log:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActionDecisionRecord'
+
+    AdvisorAskRequest:
+      type: object
+      required: [question, language]
+      properties:
+        question:
+          type: string
+        language:
+          $ref: '#/components/schemas/LanguageCode'
+
+    AdvisorAskResponse:
+      type: object
+      required:
+        - query_id
+        - question
+        - language
+        - ai_engine
+        - is_fallback
+        - answer
+        - recommendation
+        - suggested_questions
+        - answered_at_ist
+      properties:
+        query_id:
+          type: string
+        question:
+          type: string
+        language:
+          $ref: '#/components/schemas/LanguageCode'
+        ai_engine:
+          type: string
+          enum: [gemini, analytics_fallback]
+        is_fallback:
+          type: boolean
+        answer:
+          type: string
+        recommendation:
+          $ref: '#/components/schemas/StructuredRecommendation'
+        suggested_questions:
+          type: array
+          items:
+            type: string
+        answered_at_ist:
+          type: string
+          format: date-time

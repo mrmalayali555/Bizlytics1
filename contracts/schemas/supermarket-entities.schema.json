@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bizlytics.local/contracts/schemas/supermarket-entities.schema.json",
+  "title": "Bizlytics Kerala Supermarket Domain Entities",
+  "$defs": {
+    "InventoryProductItem": {
+      "type": "object",
+      "required": [
+        "product_id",
+        "sku",
+        "name",
+        "category",
+        "unit",
+        "current_stock",
+        "minimum_stock",
+        "stock_in_transit",
+        "avg_daily_demand",
+        "days_of_cover",
+        "supplier_name",
+        "supplier_lead_time_days",
+        "safety_stock",
+        "reorder_point",
+        "suggested_purchase_qty",
+        "purchase_cost_inr",
+        "selling_price_inr",
+        "stock_valuation_inr",
+        "expiry_tracking",
+        "days_since_last_sale",
+        "status"
+      ]
+    },
+    "ProductBatchInfo": {
+      "type": "object",
+      "required": [
+        "batch_id",
+        "batch_no",
+        "product_id",
+        "product_name",
+        "category",
+        "quantity",
+        "unit",
+        "expiry_date",
+        "days_to_expiry",
+        "stock_value_inr",
+        "status"
+      ]
+    },
+    "StructuredRecommendation": {
+      "type": "object",
+      "required": [
+        "action_id",
+        "title",
+        "category",
+        "observed",
+        "supporting_data",
+        "why_it_matters",
+        "recommended_action",
+        "expected_impact",
+        "route",
+        "status"
+      ]
+    },
+    "MarketBasketPair": {
+      "type": "object",
+      "required": [
+        "pair_id",
+        "item_a",
+        "item_b",
+        "co_occurrence_bills",
+        "support_pct",
+        "confidence_pct",
+        "lift",
+        "merchandising_tip"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "consent_id": "cns_dpdp_20261229",
+  "accepted": true,
+  "purpose_version": "2026.1",
+  "purposes": [
+    "supermarket_sales_and_profit_analytics",
+    "inventory_expiry_and_demand_forecasting",
+    "ai_business_advisor_grounding"
+  ],
+  "recorded_at_ist": "2026-12-29T11:20:00+05:30"
+}

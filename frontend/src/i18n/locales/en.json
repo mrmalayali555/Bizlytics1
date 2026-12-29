@@ -1,0 +1,84 @@
+{
+  "app": {
+    "name": "Bizlytics",
+    "tagline": "Turn supermarket data into smarter business decisions"
+  },
+  "nav": {
+    "overview": "Overview",
+    "inventory": "Inventory & Expiry",
+    "forecast": "Demand Forecast",
+    "profit": "Profit Intelligence",
+    "customers": "Customers & Basket",
+    "advisor": "AI Advisor",
+    "upload": "Data Upload",
+    "settings": "Settings"
+  },
+  "common": {
+    "syntheticBadge": "Synthetic Demo Data",
+    "retry": "Retry",
+    "loading": "Calculating supermarket analytics...",
+    "emptyTitle": "No supermarket data loaded",
+    "emptyDesc": "Upload your POS CSV/Excel file or load the synthetic Kerala supermarket demo dataset.",
+    "loadDemo": "Load Synthetic Demo Data",
+    "errorTitle": "Could not load analytics",
+    "errorDesc": "Please check your connection and retry.",
+    "lowQualityTitle": "Data Quality Notice",
+    "fixMapping": "Review Mapping",
+    "accept": "Accept",
+    "modify": "Modify",
+    "dismiss": "Dismiss",
+    "cancel": "Cancel",
+    "save": "Save",
+    "mockMode": "Mock API",
+    "liveMode": "Live API"
+  },
+  "login": {
+    "title": "Sign in to Bizlytics",
+    "subtitle": "Turn your supermarket bills, stock, and batch expiries into clear daily decisions.",
+    "phoneLabel": "Phone or Email",
+    "otpLabel": "PIN / OTP",
+    "consentTitle": "DPDP Act 2023 Data Processing Notice",
+    "consentPurpose": "Purpose: Analyze your supermarket sales, stock, batch expiry dates, and customer bills strictly to generate forecasts, profit metrics, and grounded AI recommendations.",
+    "consentCheck1": "I consent to process my store sales and inventory data in Bizlytics.",
+    "consentCheck2": "I understand I can permanently delete all uploaded store data anytime in Settings.",
+    "deleteLink": "How data deletion works",
+    "submit": "Sign In & Continue",
+    "demoNote": "Demo credentials pre-filled for Malabar Fresh Mart (Edappally, Kochi)."
+  },
+  "overview": {
+    "title": "Business Overview",
+    "subtitle": "Sales, gross profit, category leaders, and daily revenue trends"
+  },
+  "inventory": {
+    "title": "Smart Inventory & Expiry",
+    "subtitle": "Calculated Days of Cover, Reorder Points, and batch expiry alerts"
+  },
+  "forecast": {
+    "title": "Demand Forecasting",
+    "subtitle": "7-day & 30-day sales predictions with accuracy metrics and limitations"
+  },
+  "profit": {
+    "title": "Profit Intelligence",
+    "subtitle": "Net sales vs COGS, category margins, discount impact, and slow capital"
+  },
+  "customers": {
+    "title": "Customer Intelligence",
+    "subtitle": "Repeat shoppers, RFM segments, and Market-Basket product pairs"
+  },
+  "advisor": {
+    "title": "AI Business Advisor",
+    "subtitle": "Answers and 5-part recommendations grounded strictly in your store numbers",
+    "placeholder": "Ask: What should I reorder tomorrow? Or which items expire soon?",
+    "askBtn": "Ask Advisor",
+    "voiceBtn": "Voice"
+  },
+  "upload": {
+    "title": "Data Upload & Quality",
+    "subtitle": "Import POS CSV/Excel exports, verify column mappings, or load synthetic demo data"
+  },
+  "settings": {
+    "title": "Settings & Privacy",
+    "languageTitle": "Language (Default: English)",
+    "deleteTitle": "Delete My Business Data (DPDP Act 2023)"
+  }
+}

@@ -1,0 +1,1388 @@
+{
+  "generated_at_ist": "2026-12-29T11:20:00+05:30",
+  "horizon": "7d",
+  "category": "all",
+  "currency": "INR",
+  "data_quality": {
+    "score": 91,
+    "status": "good",
+    "warning_message": null,
+    "is_synthetic_demo": true,
+    "data_source_label": "Synthetic Demonstration Dataset — Malabar Fresh Mart (Kochi, Kerala)"
+  },
+  "total_forecast_inr": 1162570,
+  "accuracy": {
+    "model_name": "Seasonal Holt-Winters + Day-of-Week Index (Python Statsmodels)",
+    "history_days_used": 90,
+    "mape_pct": 6.8,
+    "mae_inr": 6420,
+    "confidence_level_pct": 85,
+    "confidence_label": "Moderate-High (90-day daily POS history)",
+    "limitations": [
+      "90 days of history captures weekly shopping cycles well, but cannot measure full 12-month Onam/Vishu festival seasonality.",
+      "External price shocks (e.g., sudden tomato or onion wholesale spikes) widen uncertainty beyond 14 days."
+    ]
+  },
+  "series": [
+    {
+      "date": "2026-12-16",
+      "label": "16 Dec",
+      "actual_inr": 148617,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-17",
+      "label": "17 Dec",
+      "actual_inr": 177205,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-18",
+      "label": "18 Dec",
+      "actual_inr": 198162,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-19",
+      "label": "19 Dec",
+      "actual_inr": 190086,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-20",
+      "label": "20 Dec",
+      "actual_inr": 148644,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-21",
+      "label": "21 Dec",
+      "actual_inr": 144367,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-22",
+      "label": "22 Dec",
+      "actual_inr": 148617,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-23",
+      "label": "23 Dec",
+      "actual_inr": 154637,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-24",
+      "label": "24 Dec",
+      "actual_inr": 182753,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-25",
+      "label": "25 Dec",
+      "actual_inr": 201265,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-26",
+      "label": "26 Dec",
+      "actual_inr": 190845,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-27",
+      "label": "27 Dec",
+      "actual_inr": 148510,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-28",
+      "label": "28 Dec",
+      "actual_inr": 139997,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-29",
+      "label": "29 Dec",
+      "actual_inr": 144367,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-30",
+      "label": "30 Dec",
+      "actual_inr": null,
+      "predicted_inr": 153383,
+      "lower_bound_inr": 140652,
+      "upper_bound_inr": 166114
+    },
+    {
+      "date": "2026-12-31",
+      "label": "31 Dec",
+      "actual_inr": null,
+      "predicted_inr": 180521,
+      "lower_bound_inr": 164996,
+      "upper_bound_inr": 196046
+    },
+    {
+      "date": "2027-01-01",
+      "label": "1 Jan",
+      "actual_inr": null,
+      "predicted_inr": 199827,
+      "lower_bound_inr": 182042,
+      "upper_bound_inr": 217612
+    },
+    {
+      "date": "2027-01-02",
+      "label": "2 Jan",
+      "actual_inr": null,
+      "predicted_inr": 190419,
+      "lower_bound_inr": 172900,
+      "upper_bound_inr": 207938
+    },
+    {
+      "date": "2027-01-03",
+      "label": "3 Jan",
+      "actual_inr": null,
+      "predicted_inr": 148299,
+      "lower_bound_inr": 134211,
+      "upper_bound_inr": 162387
+    },
+    {
+      "date": "2027-01-04",
+      "label": "4 Jan",
+      "actual_inr": null,
+      "predicted_inr": 142201,
+      "lower_bound_inr": 128265,
+      "upper_bound_inr": 156137
+    },
+    {
+      "date": "2027-01-05",
+      "label": "5 Jan",
+      "actual_inr": null,
+      "predicted_inr": 147920,
+      "lower_bound_inr": 132980,
+      "upper_bound_inr": 162860
+    }
+  ],
+  "series_30d": [
+    {
+      "date": "2026-12-16",
+      "label": "16 Dec",
+      "actual_inr": 148617,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-17",
+      "label": "17 Dec",
+      "actual_inr": 177205,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-18",
+      "label": "18 Dec",
+      "actual_inr": 198162,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-19",
+      "label": "19 Dec",
+      "actual_inr": 190086,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-20",
+      "label": "20 Dec",
+      "actual_inr": 148644,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-21",
+      "label": "21 Dec",
+      "actual_inr": 144367,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-22",
+      "label": "22 Dec",
+      "actual_inr": 148617,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-23",
+      "label": "23 Dec",
+      "actual_inr": 154637,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-24",
+      "label": "24 Dec",
+      "actual_inr": 182753,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-25",
+      "label": "25 Dec",
+      "actual_inr": 201265,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-26",
+      "label": "26 Dec",
+      "actual_inr": 190845,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-27",
+      "label": "27 Dec",
+      "actual_inr": 148510,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-28",
+      "label": "28 Dec",
+      "actual_inr": 139997,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-29",
+      "label": "29 Dec",
+      "actual_inr": 144367,
+      "predicted_inr": null,
+      "lower_bound_inr": null,
+      "upper_bound_inr": null
+    },
+    {
+      "date": "2026-12-30",
+      "label": "30 Dec",
+      "actual_inr": null,
+      "predicted_inr": 153383,
+      "lower_bound_inr": 140652,
+      "upper_bound_inr": 166114
+    },
+    {
+      "date": "2026-12-31",
+      "label": "31 Dec",
+      "actual_inr": null,
+      "predicted_inr": 180521,
+      "lower_bound_inr": 164996,
+      "upper_bound_inr": 196046
+    },
+    {
+      "date": "2027-01-01",
+      "label": "1 Jan",
+      "actual_inr": null,
+      "predicted_inr": 199827,
+      "lower_bound_inr": 182042,
+      "upper_bound_inr": 217612
+    },
+    {
+      "date": "2027-01-02",
+      "label": "2 Jan",
+      "actual_inr": null,
+      "predicted_inr": 190419,
+      "lower_bound_inr": 172900,
+      "upper_bound_inr": 207938
+    },
+    {
+      "date": "2027-01-03",
+      "label": "3 Jan",
+      "actual_inr": null,
+      "predicted_inr": 148299,
+      "lower_bound_inr": 134211,
+      "upper_bound_inr": 162387
+    },
+    {
+      "date": "2027-01-04",
+      "label": "4 Jan",
+      "actual_inr": null,
+      "predicted_inr": 142201,
+      "lower_bound_inr": 128265,
+      "upper_bound_inr": 156137
+    },
+    {
+      "date": "2027-01-05",
+      "label": "5 Jan",
+      "actual_inr": null,
+      "predicted_inr": 147920,
+      "lower_bound_inr": 132980,
+      "upper_bound_inr": 162860
+    },
+    {
+      "date": "2027-01-06",
+      "label": "6 Jan",
+      "actual_inr": null,
+      "predicted_inr": 154456,
+      "lower_bound_inr": 138393,
+      "upper_bound_inr": 170519
+    },
+    {
+      "date": "2027-01-07",
+      "label": "7 Jan",
+      "actual_inr": null,
+      "predicted_inr": 181782,
+      "lower_bound_inr": 162331,
+      "upper_bound_inr": 201233
+    },
+    {
+      "date": "2027-01-08",
+      "label": "8 Jan",
+      "actual_inr": null,
+      "predicted_inr": 201222,
+      "lower_bound_inr": 179088,
+      "upper_bound_inr": 223356
+    },
+    {
+      "date": "2027-01-09",
+      "label": "9 Jan",
+      "actual_inr": null,
+      "predicted_inr": 191747,
+      "lower_bound_inr": 170080,
+      "upper_bound_inr": 213414
+    },
+    {
+      "date": "2027-01-10",
+      "label": "10 Jan",
+      "actual_inr": null,
+      "predicted_inr": 149332,
+      "lower_bound_inr": 132009,
+      "upper_bound_inr": 166655
+    },
+    {
+      "date": "2027-01-11",
+      "label": "11 Jan",
+      "actual_inr": null,
+      "predicted_inr": 143191,
+      "lower_bound_inr": 126151,
+      "upper_bound_inr": 160231
+    },
+    {
+      "date": "2027-01-12",
+      "label": "12 Jan",
+      "actual_inr": null,
+      "predicted_inr": 148948,
+      "lower_bound_inr": 130776,
+      "upper_bound_inr": 167120
+    },
+    {
+      "date": "2027-01-13",
+      "label": "13 Jan",
+      "actual_inr": null,
+      "predicted_inr": 155528,
+      "lower_bound_inr": 136087,
+      "upper_bound_inr": 174969
+    },
+    {
+      "date": "2027-01-14",
+      "label": "14 Jan",
+      "actual_inr": null,
+      "predicted_inr": 183043,
+      "lower_bound_inr": 159613,
+      "upper_bound_inr": 206473
+    },
+    {
+      "date": "2027-01-15",
+      "label": "15 Jan",
+      "actual_inr": null,
+      "predicted_inr": 202617,
+      "lower_bound_inr": 176074,
+      "upper_bound_inr": 229160
+    },
+    {
+      "date": "2027-01-16",
+      "label": "16 Jan",
+      "actual_inr": null,
+      "predicted_inr": 193074,
+      "lower_bound_inr": 167202,
+      "upper_bound_inr": 218946
+    },
+    {
+      "date": "2027-01-17",
+      "label": "17 Jan",
+      "actual_inr": null,
+      "predicted_inr": 150365,
+      "lower_bound_inr": 129765,
+      "upper_bound_inr": 170965
+    },
+    {
+      "date": "2027-01-18",
+      "label": "18 Jan",
+      "actual_inr": null,
+      "predicted_inr": 144180,
+      "lower_bound_inr": 123995,
+      "upper_bound_inr": 164365
+    },
+    {
+      "date": "2027-01-19",
+      "label": "19 Jan",
+      "actual_inr": null,
+      "predicted_inr": 149976,
+      "lower_bound_inr": 128529,
+      "upper_bound_inr": 171423
+    },
+    {
+      "date": "2027-01-20",
+      "label": "20 Jan",
+      "actual_inr": null,
+      "predicted_inr": 156601,
+      "lower_bound_inr": 133737,
+      "upper_bound_inr": 179465
+    },
+    {
+      "date": "2027-01-21",
+      "label": "21 Jan",
+      "actual_inr": null,
+      "predicted_inr": 184304,
+      "lower_bound_inr": 156843,
+      "upper_bound_inr": 211765
+    },
+    {
+      "date": "2027-01-22",
+      "label": "22 Jan",
+      "actual_inr": null,
+      "predicted_inr": 204011,
+      "lower_bound_inr": 173001,
+      "upper_bound_inr": 235021
+    },
+    {
+      "date": "2027-01-23",
+      "label": "23 Jan",
+      "actual_inr": null,
+      "predicted_inr": 194402,
+      "lower_bound_inr": 164270,
+      "upper_bound_inr": 224534
+    },
+    {
+      "date": "2027-01-24",
+      "label": "24 Jan",
+      "actual_inr": null,
+      "predicted_inr": 151398,
+      "lower_bound_inr": 127477,
+      "upper_bound_inr": 175319
+    },
+    {
+      "date": "2027-01-25",
+      "label": "25 Jan",
+      "actual_inr": null,
+      "predicted_inr": 145170,
+      "lower_bound_inr": 121798,
+      "upper_bound_inr": 168542
+    },
+    {
+      "date": "2027-01-26",
+      "label": "26 Jan",
+      "actual_inr": null,
+      "predicted_inr": 151005,
+      "lower_bound_inr": 126240,
+      "upper_bound_inr": 175770
+    },
+    {
+      "date": "2027-01-27",
+      "label": "27 Jan",
+      "actual_inr": null,
+      "predicted_inr": 157674,
+      "lower_bound_inr": 131342,
+      "upper_bound_inr": 184006
+    },
+    {
+      "date": "2027-01-28",
+      "label": "28 Jan",
+      "actual_inr": null,
+      "predicted_inr": 185565,
+      "lower_bound_inr": 154019,
+      "upper_bound_inr": 217111
+    }
+  ],
+  "category_forecasts": [
+    {
+      "category": "Rice, Flour & Staples",
+      "historical_avg_daily_inr": 43059,
+      "forecast_total_inr": 313469,
+      "change_pct": 4
+    },
+    {
+      "category": "Milk & Dairy Products",
+      "historical_avg_daily_inr": 21616,
+      "forecast_total_inr": 157364,
+      "change_pct": 4
+    },
+    {
+      "category": "Household Essentials",
+      "historical_avg_daily_inr": 17183,
+      "forecast_total_inr": 125094,
+      "change_pct": 4
+    },
+    {
+      "category": "Fruits & Vegetables",
+      "historical_avg_daily_inr": 16679,
+      "forecast_total_inr": 121419,
+      "change_pct": 4
+    },
+    {
+      "category": "Beverages",
+      "historical_avg_daily_inr": 15259,
+      "forecast_total_inr": 111088,
+      "change_pct": 4
+    },
+    {
+      "category": "Snacks & Packaged Foods",
+      "historical_avg_daily_inr": 15168,
+      "forecast_total_inr": 110420,
+      "change_pct": 4
+    },
+    {
+      "category": "Frozen & Refrigerated",
+      "historical_avg_daily_inr": 14413,
+      "forecast_total_inr": 104926,
+      "change_pct": 4
+    },
+    {
+      "category": "Personal Care",
+      "historical_avg_daily_inr": 13118,
+      "forecast_total_inr": 95499,
+      "change_pct": 4
+    }
+  ],
+  "weekday_pattern": [
+    {
+      "weekday": "Mon",
+      "avg_sales_inr": 132323,
+      "avg_bills": 245
+    },
+    {
+      "weekday": "Tue",
+      "avg_sales_inr": 137508,
+      "avg_bills": 255
+    },
+    {
+      "weekday": "Wed",
+      "avg_sales_inr": 143441,
+      "avg_bills": 266
+    },
+    {
+      "weekday": "Thu",
+      "avg_sales_inr": 168652,
+      "avg_bills": 312
+    },
+    {
+      "weekday": "Fri",
+      "avg_sales_inr": 186502,
+      "avg_bills": 345
+    },
+    {
+      "weekday": "Sat",
+      "avg_sales_inr": 177544,
+      "avg_bills": 289
+    },
+    {
+      "weekday": "Sun",
+      "avg_sales_inr": 138134,
+      "avg_bills": 225
+    }
+  ],
+  "product_options": [
+    {
+      "product_id": "PRD-001",
+      "name": "Palakkad Matta Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 68,
+      "avg_daily_demand": 22
+    },
+    {
+      "product_id": "PRD-002",
+      "name": "Jaya White Rice (10 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 140,
+      "avg_daily_demand": 14
+    },
+    {
+      "product_id": "PRD-003",
+      "name": "Kera Cold-Pressed Coconut Oil (1 L)",
+      "category": "Rice, Flour & Staples",
+      "unit": "litre",
+      "current_stock": 42,
+      "avg_daily_demand": 26
+    },
+    {
+      "product_id": "PRD-004",
+      "name": "Whole Wheat Chakki Atta (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 92,
+      "avg_daily_demand": 18
+    },
+    {
+      "product_id": "PRD-005",
+      "name": "Toor Dal Unpolished (1 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "kg",
+      "current_stock": 85,
+      "avg_daily_demand": 16
+    },
+    {
+      "product_id": "PRD-006",
+      "name": "Puttu Podi Roasted Rice Flour (1 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 38,
+      "avg_daily_demand": 24
+    },
+    {
+      "product_id": "PRD-007",
+      "name": "Appam & Idiyappam Flour (1 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 76,
+      "avg_daily_demand": 19
+    },
+    {
+      "product_id": "PRD-008",
+      "name": "Basmati Gold Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 46,
+      "avg_daily_demand": 7
+    },
+    {
+      "product_id": "PRD-009",
+      "name": "Crystal Cane Sugar (1 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "kg",
+      "current_stock": 150,
+      "avg_daily_demand": 34
+    },
+    {
+      "product_id": "PRD-010",
+      "name": "Moong Dal Split (1 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "kg",
+      "current_stock": 58,
+      "avg_daily_demand": 11
+    },
+    {
+      "product_id": "PRD-011",
+      "name": "Black Mustard & Fenugreek Pack (200 g)",
+      "category": "Rice, Flour & Staples",
+      "unit": "g",
+      "current_stock": 64,
+      "avg_daily_demand": 9
+    },
+    {
+      "product_id": "PRD-012",
+      "name": "Organic Quinoa Imported (500 g)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 28,
+      "avg_daily_demand": 0.2
+    },
+    {
+      "product_id": "PRD-013",
+      "name": "Gluten-Free Almond Flour (500 g)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 19,
+      "avg_daily_demand": 0.1
+    },
+    {
+      "product_id": "PRD-014",
+      "name": "Black Pepper Whole Idukki (250 g)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "current_stock": 44,
+      "avg_daily_demand": 8
+    },
+    {
+      "product_id": "PRD-015",
+      "name": "Nendran Banana Kerala (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "current_stock": 35,
+      "avg_daily_demand": 48
+    },
+    {
+      "product_id": "PRD-016",
+      "name": "Red Onion Nashik (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "current_stock": 120,
+      "avg_daily_demand": 56
+    },
+    {
+      "product_id": "PRD-017",
+      "name": "Country Tomato Fresh (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "current_stock": 28,
+      "avg_daily_demand": 44
+    },
+    {
+      "product_id": "PRD-018",
+      "name": "Fresh Grated Coconut Pack (250 g)",
+      "category": "Fruits & Vegetables",
+      "unit": "packet",
+      "current_stock": 24,
+      "avg_daily_demand": 32
+    },
+    {
+      "product_id": "PRD-019",
+      "name": "Curry Leaves & Coriander Bunch",
+      "category": "Fruits & Vegetables",
+      "unit": "piece",
+      "current_stock": 22,
+      "avg_daily_demand": 40
+    },
+    {
+      "product_id": "PRD-020",
+      "name": "Drumstick & Sambar Veg Mix (500 g)",
+      "category": "Fruits & Vegetables",
+      "unit": "packet",
+      "current_stock": 26,
+      "avg_daily_demand": 18
+    },
+    {
+      "product_id": "PRD-021",
+      "name": "Potato Table Grade (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "current_stock": 95,
+      "avg_daily_demand": 38
+    },
+    {
+      "product_id": "PRD-022",
+      "name": "Robusta Green Banana (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "current_stock": 34,
+      "avg_daily_demand": 25
+    },
+    {
+      "product_id": "PRD-023",
+      "name": "Ooty Carrot Fresh (500 g)",
+      "category": "Fruits & Vegetables",
+      "unit": "packet",
+      "current_stock": 28,
+      "avg_daily_demand": 20
+    },
+    {
+      "product_id": "PRD-024",
+      "name": "Fresh Ginger Kerala (250 g)",
+      "category": "Fruits & Vegetables",
+      "unit": "g",
+      "current_stock": 30,
+      "avg_daily_demand": 16
+    },
+    {
+      "product_id": "PRD-025",
+      "name": "Imported Red Avocado (piece)",
+      "category": "Fruits & Vegetables",
+      "unit": "piece",
+      "current_stock": 16,
+      "avg_daily_demand": 0.4
+    },
+    {
+      "product_id": "PRD-026",
+      "name": "Garlic Peeled Pack (200 g)",
+      "category": "Fruits & Vegetables",
+      "unit": "packet",
+      "current_stock": 32,
+      "avg_daily_demand": 15
+    },
+    {
+      "product_id": "PRD-027",
+      "name": "Milma Rich Milk (500 ml)",
+      "category": "Milk & Dairy Products",
+      "unit": "ml",
+      "current_stock": 65,
+      "avg_daily_demand": 145
+    },
+    {
+      "product_id": "PRD-028",
+      "name": "Milma Set Curd (400 g)",
+      "category": "Milk & Dairy Products",
+      "unit": "packet",
+      "current_stock": 34,
+      "avg_daily_demand": 62
+    },
+    {
+      "product_id": "PRD-029",
+      "name": "Fresh Malai Paneer (200 g)",
+      "category": "Milk & Dairy Products",
+      "unit": "packet",
+      "current_stock": 14,
+      "avg_daily_demand": 22
+    },
+    {
+      "product_id": "PRD-030",
+      "name": "Milma Pure Cow Ghee (500 ml)",
+      "category": "Milk & Dairy Products",
+      "unit": "ml",
+      "current_stock": 46,
+      "avg_daily_demand": 10
+    },
+    {
+      "product_id": "PRD-031",
+      "name": "Salted Table Butter (100 g)",
+      "category": "Milk & Dairy Products",
+      "unit": "packet",
+      "current_stock": 52,
+      "avg_daily_demand": 24
+    },
+    {
+      "product_id": "PRD-032",
+      "name": "Idli & Dosa Fresh Batter (1 kg)",
+      "category": "Milk & Dairy Products",
+      "unit": "packet",
+      "current_stock": 18,
+      "avg_daily_demand": 36
+    },
+    {
+      "product_id": "PRD-033",
+      "name": "Flavoured Buttermilk Spiced (200 ml)",
+      "category": "Milk & Dairy Products",
+      "unit": "ml",
+      "current_stock": 42,
+      "avg_daily_demand": 28
+    },
+    {
+      "product_id": "PRD-034",
+      "name": "Cheese Slices Pack (200 g)",
+      "category": "Milk & Dairy Products",
+      "unit": "packet",
+      "current_stock": 26,
+      "avg_daily_demand": 9
+    },
+    {
+      "product_id": "PRD-035",
+      "name": "Probiotic Greek Yogurt Cup (100 g)",
+      "category": "Milk & Dairy Products",
+      "unit": "piece",
+      "current_stock": 24,
+      "avg_daily_demand": 1.2
+    },
+    {
+      "product_id": "PRD-036",
+      "name": "UHT Toned Milk Tetra Pack (1 L)",
+      "category": "Milk & Dairy Products",
+      "unit": "litre",
+      "current_stock": 64,
+      "avg_daily_demand": 18
+    },
+    {
+      "product_id": "PRD-037",
+      "name": "Fresh Cream Cooking Pack (250 ml)",
+      "category": "Milk & Dairy Products",
+      "unit": "ml",
+      "current_stock": 21,
+      "avg_daily_demand": 7
+    },
+    {
+      "product_id": "PRD-038",
+      "name": "Milma Paneer Cubes Family (500 g)",
+      "category": "Milk & Dairy Products",
+      "unit": "packet",
+      "current_stock": 18,
+      "avg_daily_demand": 6
+    },
+    {
+      "product_id": "PRD-039",
+      "name": "Whole Wheat Sandwich Bread (400 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 22,
+      "avg_daily_demand": 52
+    },
+    {
+      "product_id": "PRD-040",
+      "name": "Kerala Coconut Oil Banana Chips (250 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 74,
+      "avg_daily_demand": 28
+    },
+    {
+      "product_id": "PRD-041",
+      "name": "Instant Masala Noodles 4-Pack",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 125,
+      "avg_daily_demand": 38
+    },
+    {
+      "product_id": "PRD-042",
+      "name": "Cream Cracker & Digestive Biscuits",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 110,
+      "avg_daily_demand": 30
+    },
+    {
+      "product_id": "PRD-043",
+      "name": "Bakery Milk Rusk Pack (300 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 48,
+      "avg_daily_demand": 16
+    },
+    {
+      "product_id": "PRD-044",
+      "name": "Roasted Cashew Salted Tin (200 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "box",
+      "current_stock": 24,
+      "avg_daily_demand": 5
+    },
+    {
+      "product_id": "PRD-045",
+      "name": "Poha & Aval Flakes (500 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 54,
+      "avg_daily_demand": 14
+    },
+    {
+      "product_id": "PRD-046",
+      "name": "Tomato Ketchup Squeeze Bottle (500 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "piece",
+      "current_stock": 42,
+      "avg_daily_demand": 9
+    },
+    {
+      "product_id": "PRD-047",
+      "name": "Unniyappam Mix Instant (500 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 36,
+      "avg_daily_demand": 7
+    },
+    {
+      "product_id": "PRD-048",
+      "name": "Jackfruit Vacuum Chips (150 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "packet",
+      "current_stock": 32,
+      "avg_daily_demand": 8
+    },
+    {
+      "product_id": "PRD-049",
+      "name": "Imported Truffle Pretzel Box (150 g)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "box",
+      "current_stock": 22,
+      "avg_daily_demand": 0.1
+    },
+    {
+      "product_id": "PRD-050",
+      "name": "Peanut Chikki Bars (10-Pack)",
+      "category": "Snacks & Packaged Foods",
+      "unit": "box",
+      "current_stock": 44,
+      "avg_daily_demand": 12
+    },
+    {
+      "product_id": "PRD-051",
+      "name": "Kannan Devan Strong Tea Dust (250 g)",
+      "category": "Beverages",
+      "unit": "packet",
+      "current_stock": 42,
+      "avg_daily_demand": 34
+    },
+    {
+      "product_id": "PRD-052",
+      "name": "Malabar Filter Coffee Blend (200 g)",
+      "category": "Beverages",
+      "unit": "packet",
+      "current_stock": 58,
+      "avg_daily_demand": 15
+    },
+    {
+      "product_id": "PRD-053",
+      "name": "Tender Coconut Water Pack (200 ml)",
+      "category": "Beverages",
+      "unit": "ml",
+      "current_stock": 32,
+      "avg_daily_demand": 24
+    },
+    {
+      "product_id": "PRD-054",
+      "name": "Mango Nectar Family Pack (1 L)",
+      "category": "Beverages",
+      "unit": "litre",
+      "current_stock": 52,
+      "avg_daily_demand": 14
+    },
+    {
+      "product_id": "PRD-055",
+      "name": "Mineral Drinking Water (1 L Case-12)",
+      "category": "Beverages",
+      "unit": "box",
+      "current_stock": 68,
+      "avg_daily_demand": 18
+    },
+    {
+      "product_id": "PRD-056",
+      "name": "Cold Brew Coffee Bottle (250 ml)",
+      "category": "Beverages",
+      "unit": "ml",
+      "current_stock": 26,
+      "avg_daily_demand": 1.5
+    },
+    {
+      "product_id": "PRD-057",
+      "name": "Ginger Lemon Health Drink (500 ml)",
+      "category": "Beverages",
+      "unit": "ml",
+      "current_stock": 30,
+      "avg_daily_demand": 6
+    },
+    {
+      "product_id": "PRD-058",
+      "name": "Malt Cocoa Health Refill (500 g)",
+      "category": "Beverages",
+      "unit": "packet",
+      "current_stock": 38,
+      "avg_daily_demand": 9
+    },
+    {
+      "product_id": "PRD-059",
+      "name": "Sparkling Lime Soda (600 ml)",
+      "category": "Beverages",
+      "unit": "ml",
+      "current_stock": 72,
+      "avg_daily_demand": 22
+    },
+    {
+      "product_id": "PRD-060",
+      "name": "Hibiscus Herbal Tea Tin (100 g)",
+      "category": "Beverages",
+      "unit": "box",
+      "current_stock": 24,
+      "avg_daily_demand": 0.1
+    },
+    {
+      "product_id": "PRD-061",
+      "name": "Kerala Herbal Bath Soap (4-Pack)",
+      "category": "Personal Care",
+      "unit": "packet",
+      "current_stock": 88,
+      "avg_daily_demand": 22
+    },
+    {
+      "product_id": "PRD-062",
+      "name": "Pure Coconut Hair Oil (200 ml)",
+      "category": "Personal Care",
+      "unit": "ml",
+      "current_stock": 62,
+      "avg_daily_demand": 16
+    },
+    {
+      "product_id": "PRD-063",
+      "name": "Herbal Family Toothpaste (150 g)",
+      "category": "Personal Care",
+      "unit": "piece",
+      "current_stock": 72,
+      "avg_daily_demand": 18
+    },
+    {
+      "product_id": "PRD-064",
+      "name": "Anti-Dandruff Shampoo Bottle (340 ml)",
+      "category": "Personal Care",
+      "unit": "ml",
+      "current_stock": 36,
+      "avg_daily_demand": 8
+    },
+    {
+      "product_id": "PRD-065",
+      "name": "Liquid Handwash Refill Pouch (750 ml)",
+      "category": "Personal Care",
+      "unit": "ml",
+      "current_stock": 48,
+      "avg_daily_demand": 12
+    },
+    {
+      "product_id": "PRD-066",
+      "name": "Baby Gentle Lotion (200 ml)",
+      "category": "Personal Care",
+      "unit": "ml",
+      "current_stock": 28,
+      "avg_daily_demand": 5
+    },
+    {
+      "product_id": "PRD-067",
+      "name": "Charcoal Peel-Off Face Mask (100 g)",
+      "category": "Personal Care",
+      "unit": "piece",
+      "current_stock": 26,
+      "avg_daily_demand": 0.2
+    },
+    {
+      "product_id": "PRD-068",
+      "name": "Aloe Vera Skin Gel Jar (150 g)",
+      "category": "Personal Care",
+      "unit": "piece",
+      "current_stock": 34,
+      "avg_daily_demand": 7
+    },
+    {
+      "product_id": "PRD-069",
+      "name": "Shaving Foam Sensitive (200 g)",
+      "category": "Personal Care",
+      "unit": "piece",
+      "current_stock": 22,
+      "avg_daily_demand": 4
+    },
+    {
+      "product_id": "PRD-070",
+      "name": "Cotton Buds & Wipes Combo",
+      "category": "Personal Care",
+      "unit": "packet",
+      "current_stock": 46,
+      "avg_daily_demand": 11
+    },
+    {
+      "product_id": "PRD-071",
+      "name": "Lemon Dishwash Gel Bottle (750 ml)",
+      "category": "Household Essentials",
+      "unit": "ml",
+      "current_stock": 64,
+      "avg_daily_demand": 18
+    },
+    {
+      "product_id": "PRD-072",
+      "name": "Front-Load Laundry Detergent (1 kg)",
+      "category": "Household Essentials",
+      "unit": "kg",
+      "current_stock": 28,
+      "avg_daily_demand": 15
+    },
+    {
+      "product_id": "PRD-073",
+      "name": "Pine Disinfectant Floor Cleaner (1 L)",
+      "category": "Household Essentials",
+      "unit": "litre",
+      "current_stock": 58,
+      "avg_daily_demand": 16
+    },
+    {
+      "product_id": "PRD-074",
+      "name": "Garbage Bio-Degradable Bags (30-Pack)",
+      "category": "Household Essentials",
+      "unit": "packet",
+      "current_stock": 76,
+      "avg_daily_demand": 20
+    },
+    {
+      "product_id": "PRD-075",
+      "name": "Mosquito Liquid Vaporiser Twin Pack",
+      "category": "Household Essentials",
+      "unit": "box",
+      "current_stock": 44,
+      "avg_daily_demand": 13
+    },
+    {
+      "product_id": "PRD-076",
+      "name": "Scrub Pad Heavy Duty (3-Pack)",
+      "category": "Household Essentials",
+      "unit": "packet",
+      "current_stock": 92,
+      "avg_daily_demand": 22
+    },
+    {
+      "product_id": "PRD-077",
+      "name": "Toilet Bowl Cleaner (500 ml)",
+      "category": "Household Essentials",
+      "unit": "ml",
+      "current_stock": 52,
+      "avg_daily_demand": 14
+    },
+    {
+      "product_id": "PRD-078",
+      "name": "Copper & Brass Polish Tin (200 g)",
+      "category": "Household Essentials",
+      "unit": "box",
+      "current_stock": 30,
+      "avg_daily_demand": 0.1
+    },
+    {
+      "product_id": "PRD-079",
+      "name": "Fabric Conditioner Blue (850 ml)",
+      "category": "Household Essentials",
+      "unit": "ml",
+      "current_stock": 32,
+      "avg_daily_demand": 7
+    },
+    {
+      "product_id": "PRD-080",
+      "name": "Kitchen Paper Towel Rolls (2-Pack)",
+      "category": "Household Essentials",
+      "unit": "packet",
+      "current_stock": 40,
+      "avg_daily_demand": 11
+    },
+    {
+      "product_id": "PRD-081",
+      "name": "Malabar Malabar Parotta Pack (5 pcs)",
+      "category": "Frozen & Refrigerated",
+      "unit": "packet",
+      "current_stock": 36,
+      "avg_daily_demand": 26
+    },
+    {
+      "product_id": "PRD-082",
+      "name": "Frozen Green Peas (500 g)",
+      "category": "Frozen & Refrigerated",
+      "unit": "packet",
+      "current_stock": 48,
+      "avg_daily_demand": 14
+    },
+    {
+      "product_id": "PRD-083",
+      "name": "Vanilla & Mango Family Ice Cream (700 ml)",
+      "category": "Frozen & Refrigerated",
+      "unit": "box",
+      "current_stock": 22,
+      "avg_daily_demand": 10
+    },
+    {
+      "product_id": "PRD-084",
+      "name": "Crispy Veg Nuggets (400 g)",
+      "category": "Frozen & Refrigerated",
+      "unit": "packet",
+      "current_stock": 34,
+      "avg_daily_demand": 9
+    },
+    {
+      "product_id": "PRD-085",
+      "name": "Frozen Sweet Corn Kernels (500 g)",
+      "category": "Frozen & Refrigerated",
+      "unit": "packet",
+      "current_stock": 40,
+      "avg_daily_demand": 11
+    },
+    {
+      "product_id": "PRD-086",
+      "name": "Chicken Tikka Ready-to-Cook (400 g)",
+      "category": "Frozen & Refrigerated",
+      "unit": "packet",
+      "current_stock": 16,
+      "avg_daily_demand": 8
+    },
+    {
+      "product_id": "PRD-087",
+      "name": "Cold-Pressed Almond Milk (1 L)",
+      "category": "Frozen & Refrigerated",
+      "unit": "litre",
+      "current_stock": 18,
+      "avg_daily_demand": 0.2
+    },
+    {
+      "product_id": "PRD-088",
+      "name": "Frozen French Fries Classic (750 g)",
+      "category": "Frozen & Refrigerated",
+      "unit": "packet",
+      "current_stock": 42,
+      "avg_daily_demand": 12
+    },
+    {
+      "product_id": "PRD-089",
+      "name": "Chilled Tender Coconut Jelly Cup (4-Pack)",
+      "category": "Frozen & Refrigerated",
+      "unit": "box",
+      "current_stock": 19,
+      "avg_daily_demand": 10
+    },
+    {
+      "product_id": "PRD-090",
+      "name": "Frozen Fish Fingers Coastal (300 g)",
+      "category": "Frozen & Refrigerated",
+      "unit": "packet",
+      "current_stock": 20,
+      "avg_daily_demand": 6
+    }
+  ],
+  "top_recommendation": {
+    "action_id": "rec_reorder_staples_dairy",
+    "title": "Reorder 25 stockout-risk items immediately",
+    "category": "Smart Inventory",
+    "observed": "25 fast-moving products (including Palakkad Matta Rice (5 kg) and Kera Cold-Pressed Coconut Oil (1 L)) have Days of Cover equal to or below their supplier lead time.",
+    "supporting_data": [
+      {
+        "label": "Stockout-risk SKUs",
+        "value": "25 products",
+        "source_module": "Inventory"
+      },
+      {
+        "label": "Low-stock SKUs",
+        "value": "44 products",
+        "source_module": "Inventory"
+      },
+      {
+        "label": "Calculated PO budget",
+        "value": "₹7,57,974",
+        "source_module": "Inventory"
+      }
+    ],
+    "why_it_matters": "Stockouts on daily staples like Rice, Milk, Coconut Oil, and Tomatoes cause shoppers to shift their entire basket to rival supermarkets.",
+    "recommended_action": "Issue purchase orders today for the 25 critical items using calculated Reorder Point quantities.",
+    "expected_impact": "Protects daily staple & dairy revenue across ~57,125 INR/day of demand.",
+    "expected_impact_inr": 94780,
+    "route": "/inventory",
+    "status": "open"
+  }
+}

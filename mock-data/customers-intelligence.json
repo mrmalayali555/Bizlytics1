@@ -1,0 +1,289 @@
+{
+  "generated_at_ist": "2026-12-29T11:20:00+05:30",
+  "currency": "INR",
+  "data_quality": {
+    "score": 91,
+    "status": "good",
+    "warning_message": null,
+    "is_synthetic_demo": true,
+    "data_source_label": "Synthetic Demonstration Dataset — Malabar Fresh Mart (Kochi, Kerala)"
+  },
+  "customer_data_available": true,
+  "customer_coverage_pct": 64,
+  "summary": {
+    "total_identified_customers": 612,
+    "repeat_customers": 418,
+    "new_customers": 112,
+    "inactive_customers": 82,
+    "avg_purchase_frequency_30d": 4.2,
+    "avg_purchase_value_inr": 565
+  },
+  "segments": [
+    {
+      "segment_id": "seg_weekly_families",
+      "name": "Regular Weekly Families",
+      "customer_count": 164,
+      "share_pct": 26.8,
+      "revenue_inr": 1185000,
+      "avg_bill_value_inr": 780,
+      "avg_frequency_30d": 6.4,
+      "description": "Shop 1–2 times weekly for Rice, Coconut Oil, Milk, and Vegetables."
+    },
+    {
+      "segment_id": "seg_daily_fresh",
+      "name": "Daily Fresh & Dairy Shoppers",
+      "customer_count": 254,
+      "share_pct": 41.5,
+      "revenue_inr": 960000,
+      "avg_bill_value_inr": 295,
+      "avg_frequency_30d": 11.2,
+      "description": "Walk in every 2–3 days for Milma Milk, Curd, Bread, and Bananas."
+    },
+    {
+      "segment_id": "seg_new",
+      "name": "New Walk-In Loyalty Members",
+      "customer_count": 112,
+      "share_pct": 18.3,
+      "revenue_inr": 215000,
+      "avg_bill_value_inr": 490,
+      "avg_frequency_30d": 1.8,
+      "description": "Joined loyalty phone list in the last 30 days."
+    },
+    {
+      "segment_id": "seg_inactive",
+      "name": "Inactive (30+ Days Away)",
+      "customer_count": 82,
+      "share_pct": 13.4,
+      "revenue_inr": 98000,
+      "avg_bill_value_inr": 520,
+      "avg_frequency_30d": 0.4,
+      "description": "Regular households who have not visited in 30+ days."
+    }
+  ],
+  "high_value_customers": [
+    {
+      "customer_id": "CUST-101",
+      "name": "Lakshmi Nair",
+      "phone_e164": "+919847022110",
+      "segment": "Regular Weekly Families",
+      "visits_90d": 26,
+      "total_spend_inr": 28400,
+      "avg_bill_inr": 1092,
+      "days_since_last_visit": 2,
+      "favorite_category": "Rice, Flour & Staples"
+    },
+    {
+      "customer_id": "CUST-102",
+      "name": "Thomas Kurian",
+      "phone_e164": "+919847033221",
+      "segment": "Regular Weekly Families",
+      "visits_90d": 22,
+      "total_spend_inr": 24900,
+      "avg_bill_inr": 1131,
+      "days_since_last_visit": 4,
+      "favorite_category": "Milk & Dairy Products"
+    },
+    {
+      "customer_id": "CUST-103",
+      "name": "Fathima Beevi",
+      "phone_e164": "+919847044332",
+      "segment": "Regular Weekly Families",
+      "visits_90d": 24,
+      "total_spend_inr": 23600,
+      "avg_bill_inr": 983,
+      "days_since_last_visit": 3,
+      "favorite_category": "Fruits & Vegetables"
+    },
+    {
+      "customer_id": "CUST-104",
+      "name": "Sreekumar Pillai",
+      "phone_e164": "+919847055443",
+      "segment": "Inactive (30+ Days Away)",
+      "visits_90d": 9,
+      "total_spend_inr": 14200,
+      "avg_bill_inr": 1577,
+      "days_since_last_visit": 34,
+      "favorite_category": "Rice, Flour & Staples"
+    },
+    {
+      "customer_id": "CUST-105",
+      "name": "Meera Menon",
+      "phone_e164": "+919847066554",
+      "segment": "Daily Fresh & Dairy Shoppers",
+      "visits_90d": 38,
+      "total_spend_inr": 19800,
+      "avg_bill_inr": 521,
+      "days_since_last_visit": 1,
+      "favorite_category": "Milk & Dairy Products"
+    },
+    {
+      "customer_id": "CUST-106",
+      "name": "Joseph Mathew",
+      "phone_e164": "+919847077665",
+      "segment": "Inactive (30+ Days Away)",
+      "visits_90d": 8,
+      "total_spend_inr": 12100,
+      "avg_bill_inr": 1512,
+      "days_since_last_visit": 39,
+      "favorite_category": "Household Essentials"
+    }
+  ],
+  "frequent_items": [
+    {
+      "product_id": "PRD-002",
+      "sku": "890101002",
+      "name": "Jaya White Rice (10 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 444,
+      "net_sales_inr": 252632,
+      "cogs_inr": 217560,
+      "gross_profit_inr": 35072,
+      "margin_pct": 13.9,
+      "margin_change_pct": 0.2,
+      "discount_given_inr": 3863,
+      "return_loss_inr": 1025
+    },
+    {
+      "product_id": "PRD-001",
+      "sku": "890101001",
+      "name": "Palakkad Matta Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 695,
+      "net_sales_inr": 231807,
+      "cogs_inr": 198075,
+      "gross_profit_inr": 33732,
+      "margin_pct": 14.6,
+      "margin_change_pct": -0.4,
+      "discount_given_inr": 3546,
+      "return_loss_inr": 947
+    },
+    {
+      "product_id": "PRD-003",
+      "sku": "890101003",
+      "name": "Kera Cold-Pressed Coconut Oil (1 L)",
+      "category": "Rice, Flour & Staples",
+      "unit": "litre",
+      "units_sold": 819,
+      "net_sales_inr": 198609,
+      "cogs_inr": 171990,
+      "gross_profit_inr": 26619,
+      "margin_pct": 13.4,
+      "margin_change_pct": -1.8,
+      "discount_given_inr": 9396,
+      "return_loss_inr": 840
+    },
+    {
+      "product_id": "PRD-004",
+      "sku": "890101004",
+      "name": "Whole Wheat Chakki Atta (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 563,
+      "net_sales_inr": 132559,
+      "cogs_inr": 109785,
+      "gross_profit_inr": 22774,
+      "margin_pct": 17.2,
+      "margin_change_pct": 0.5,
+      "discount_given_inr": 2028,
+      "return_loss_inr": 533
+    },
+    {
+      "product_id": "PRD-008",
+      "sku": "890101008",
+      "name": "Basmati Gold Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 221,
+      "net_sales_inr": 125056,
+      "cogs_inr": 106080,
+      "gross_profit_inr": 18976,
+      "margin_pct": 15.2,
+      "margin_change_pct": -2.4,
+      "discount_given_inr": 5914,
+      "return_loss_inr": 525
+    },
+    {
+      "product_id": "PRD-027",
+      "sku": "890103001",
+      "name": "Milma Rich Milk (500 ml)",
+      "category": "Milk & Dairy Products",
+      "unit": "ml",
+      "units_sold": 4581,
+      "net_sales_inr": 124030,
+      "cogs_inr": 109944,
+      "gross_profit_inr": 14086,
+      "margin_pct": 11.4,
+      "margin_change_pct": 0.1,
+      "discount_given_inr": 1926,
+      "return_loss_inr": 2312
+    }
+  ],
+  "basket_associations": [
+    {
+      "pair_id": "mb_bread_milk",
+      "item_a": "Whole Wheat Sandwich Bread (400 g)",
+      "item_b": "Milma Rich Milk (500 ml)",
+      "co_occurrence_bills": 842,
+      "support_pct": 14.2,
+      "confidence_pct": 68,
+      "lift": 2.4,
+      "merchandising_tip": "Place sliced bread shelf directly beside the Milma dairy chiller."
+    },
+    {
+      "pair_id": "mb_matta_coconutoil",
+      "item_a": "Palakkad Matta Rice (5 kg)",
+      "item_b": "Kera Cold-Pressed Coconut Oil (1 L)",
+      "co_occurrence_bills": 615,
+      "support_pct": 10.4,
+      "confidence_pct": 54,
+      "lift": 2.1,
+      "merchandising_tip": "Display 1L Coconut Oil end-cap next to 5kg Matta Rice pallets."
+    },
+    {
+      "pair_id": "mb_tea_milk",
+      "item_a": "Kannan Devan Strong Tea Dust (250 g)",
+      "item_b": "Crystal Cane Sugar (1 kg)",
+      "co_occurrence_bills": 498,
+      "support_pct": 8.4,
+      "confidence_pct": 51.5,
+      "lift": 1.9,
+      "merchandising_tip": "Bundle Tea Dust + 1kg Sugar for morning tea shoppers."
+    },
+    {
+      "pair_id": "mb_batter_coconut",
+      "item_a": "Idli & Dosa Fresh Batter (1 kg)",
+      "item_b": "Fresh Grated Coconut Pack (250 g)",
+      "co_occurrence_bills": 432,
+      "support_pct": 7.3,
+      "confidence_pct": 48.2,
+      "lift": 2.2,
+      "merchandising_tip": "Keep Fresh Grated Coconut packs in the same chill rack above Idli Batter."
+    }
+  ],
+  "top_recommendation": {
+    "action_id": "rec_basket_cross_sell",
+    "title": "Co-locate Bread & Milma Milk and run Coconut Oil + Matta Rice combo",
+    "category": "Customer Intelligence",
+    "observed": "68% of Bread Loaf bills also contain Milma Rich Milk (lift 2.4x), and 54% of Matta Rice bills include Coconut Oil.",
+    "supporting_data": [
+      {
+        "label": "Bread + Milk co-occurrence",
+        "value": "68.0% confidence (2.4x lift)",
+        "source_module": "Market Basket"
+      },
+      {
+        "label": "Weekend peak traffic",
+        "value": "Saturday +24% vs Tue",
+        "source_module": "Demand Forecast"
+      }
+    ],
+    "why_it_matters": "Strategic shelf adjacency lifts average bill value without heavy discounting.",
+    "recommended_action": "Place sandwich bread rack beside the Milma dairy chiller and offer ₹10 combo off on Matta Rice + Puttu Podi on Fri–Sun.",
+    "expected_impact": "Not estimable reliably until 14 days of A/B shelf tracking are recorded.",
+    "expected_impact_inr": null,
+    "route": "/customers",
+    "status": "open"
+  }
+}

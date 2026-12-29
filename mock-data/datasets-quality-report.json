@@ -1,0 +1,54 @@
+{
+  "dataset_id": "ds_malabar_supermarket_90d",
+  "is_synthetic_demo": true,
+  "overall_score": 91,
+  "status": "good",
+  "summary_message": "Synthetic Kerala Supermarket dataset validated: 16,840 bill items across 90 days preserved with zero silent drops. Customer IDs exist on 64% of bills.",
+  "row_count": 16840,
+  "preserved_records_count": 16840,
+  "product_count": 90,
+  "date_range": {
+    "start_date": "2026-10-01",
+    "end_date": "2026-12-29"
+  },
+  "checks": [
+    {
+      "check_id": "chk_ist_dates",
+      "label": "IST Sale Date & Time Parsing",
+      "status": "pass",
+      "affected_rows": 0,
+      "details": "All 16,840 POS bill lines parsed in Asia/Kolkata (+05:30)."
+    },
+    {
+      "check_id": "chk_cost_price",
+      "label": "Purchase Cost & Selling Price Present",
+      "status": "pass",
+      "affected_rows": 0,
+      "details": "All 96 products have valid purchase cost and MRP/selling price in INR."
+    },
+    {
+      "check_id": "chk_batches",
+      "label": "Batch-Level Expiry Coverage (Perishables)",
+      "status": "pass",
+      "affected_rows": 0,
+      "details": "Dairy, produce, bakery, and frozen products mapped with batch expiry dates."
+    },
+    {
+      "check_id": "chk_cust_id",
+      "label": "Customer Loyalty ID Coverage",
+      "status": "warn",
+      "affected_rows": 6062,
+      "details": "36% of walk-in cash bills lack customer phone/ID; RFM uses the 64% identified bills only."
+    }
+  ],
+  "unsupported_fields": [
+    {
+      "column_name": "pos_terminal_note",
+      "reason": "Cashier memo text is not mapped to analytics metrics (archived safely without dropping rows)."
+    }
+  ],
+  "warnings": [
+    "Synthetic demo dataset: generated to demonstrate realistic Kerala supermarket operations.",
+    "Customer ID is missing on 36% of walk-in bills; customer insights exclude anonymous walk-in bills rather than guessing."
+  ]
+}

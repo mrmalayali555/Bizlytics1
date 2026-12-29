@@ -1,0 +1,92 @@
+{
+  "dataset_id": "ds_malabar_supermarket_90d",
+  "filename": "malabar_fresh_mart_90d_synthetic.csv",
+  "source_type": "demo",
+  "is_synthetic_demo": true,
+  "row_count": 16840,
+  "product_count": 90,
+  "categories_detected": [
+    "Rice, Flour & Staples",
+    "Fruits & Vegetables",
+    "Milk & Dairy Products",
+    "Snacks & Packaged Foods",
+    "Beverages",
+    "Personal Care",
+    "Household Essentials",
+    "Frozen & Refrigerated"
+  ],
+  "detected_columns": [
+    "bill_id",
+    "sale_datetime_ist",
+    "product_id",
+    "barcode_sku",
+    "product_name",
+    "category",
+    "unit",
+    "qty",
+    "purchase_cost_inr",
+    "selling_price_inr",
+    "discount_inr",
+    "return_qty",
+    "current_stock",
+    "supplier_name",
+    "lead_time_days",
+    "batch_no",
+    "expiry_date",
+    "customer_id",
+    "pos_terminal_note"
+  ],
+  "suggested_mapping": {
+    "bill_id": "bill_id",
+    "sale_datetime": "sale_datetime_ist",
+    "product_id": "product_id",
+    "sku": "barcode_sku",
+    "product_name": "product_name",
+    "category": "category",
+    "unit": "unit",
+    "quantity": "qty",
+    "purchase_cost_inr": "purchase_cost_inr",
+    "unit_selling_price_inr": "selling_price_inr",
+    "discount_inr": "discount_inr",
+    "return_quantity": "return_qty",
+    "current_stock": "current_stock",
+    "supplier": "supplier_name",
+    "lead_time_days": "lead_time_days",
+    "batch_no": "batch_no",
+    "expiry_date": "expiry_date",
+    "customer_id": "customer_id"
+  },
+  "unsupported_fields": [
+    {
+      "column_name": "pos_terminal_note",
+      "reason": "Free-text cashier register memo preserved in raw log; not used in numerical KPIs."
+    }
+  ],
+  "sample_rows": [
+    {
+      "bill_id": "BILL-2026-9811",
+      "sale_datetime_ist": "2026-12-29T10:12:00+05:30",
+      "product_id": "PRD-001",
+      "product_name": "Palakkad Matta Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "qty": "2",
+      "selling_price_inr": "340",
+      "current_stock": "68",
+      "expiry_date": ""
+    },
+    {
+      "bill_id": "BILL-2026-9812",
+      "sale_datetime_ist": "2026-12-29T10:18:00+05:30",
+      "product_id": "PRD-027",
+      "product_name": "Milma Rich Milk (500 ml)",
+      "category": "Milk & Dairy Products",
+      "unit": "ml",
+      "qty": "3",
+      "selling_price_inr": "28",
+      "current_stock": "65",
+      "expiry_date": "2026-12-30"
+    }
+  ],
+  "uploaded_at_ist": "2026-12-29T11:20:00+05:30"
+}

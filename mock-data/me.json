@@ -1,0 +1,50 @@
+{
+  "user": {
+    "user_id": "usr_malabar_01",
+    "name": "Anand Menon",
+    "phone_or_email": "+919847011220",
+    "role": "owner",
+    "preferred_language": "en"
+  },
+  "supermarket": {
+    "store_id": "str_kochi_01",
+    "store_name": "Malabar Fresh Mart",
+    "location": "Edappally, Kochi",
+    "state": "Kerala",
+    "store_size": "medium",
+    "currency": "INR",
+    "sku_count": 90,
+    "categories": [
+      "Rice, Flour & Staples",
+      "Fruits & Vegetables",
+      "Milk & Dairy Products",
+      "Snacks & Packaged Foods",
+      "Beverages",
+      "Personal Care",
+      "Household Essentials",
+      "Frozen & Refrigerated"
+    ]
+  },
+  "consent": {
+    "consent_id": "cns_dpdp_20261229",
+    "accepted": true,
+    "purpose_version": "2026.1",
+    "purposes": [
+      "supermarket_sales_and_profit_analytics",
+      "inventory_expiry_and_demand_forecasting",
+      "ai_business_advisor_grounding"
+    ],
+    "recorded_at_ist": "2026-12-29T09:15:00+05:30"
+  },
+  "active_dataset": {
+    "dataset_id": "ds_malabar_supermarket_90d",
+    "filename": "malabar_fresh_mart_90d_synthetic.csv",
+    "source_type": "demo",
+    "is_synthetic_demo": true,
+    "row_count": 16840,
+    "product_count": 90,
+    "quality_score": 91,
+    "quality_status": "good",
+    "uploaded_at_ist": "2026-12-29T09:20:00+05:30"
+  }
+}

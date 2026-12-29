@@ -1,0 +1,12 @@
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.malabar_fresh_mart_demo.sig",
+  "token_type": "Bearer",
+  "expires_in_seconds": 86400,
+  "user": {
+    "user_id": "usr_malabar_01",
+    "name": "Anand Menon",
+    "phone_or_email": "+919847011220",
+    "role": "owner",
+    "preferred_language": "en"
+  }
+}

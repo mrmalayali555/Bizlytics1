@@ -1,0 +1,8 @@
+{
+  "dataset_id": "ds_malabar_supermarket_90d",
+  "status": "ready",
+  "quality_score": 91,
+  "quality_status": "good",
+  "mapped_fields_count": 18,
+  "updated_at_ist": "2026-12-29T11:20:00+05:30"
+}

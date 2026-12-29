@@ -1,0 +1,25 @@
+bill_id,sale_datetime_ist,product_id,barcode_sku,product_name,category,unit,qty,purchase_cost_inr,selling_price_inr,discount_inr,return_qty,current_stock,supplier_name,lead_time_days,batch_no,expiry_date,customer_id
+BILL-2026-9800,2026-12-01T10:15:00+05:30,PRD-001,890101001,"Palakkad Matta Rice (5 kg)","Rice, Flour & Staples",packet,3,285,340,0,0,68,"Palakkad Agro Mills",4,BAT-100,,CUST-101
+BILL-2026-9801,2026-12-02T10:15:00+05:30,PRD-002,890101002,"Jaya White Rice (10 kg)","Rice, Flour & Staples",packet,3,490,580,0,0,140,"Palakkad Agro Mills",4,BAT-101,,CUST-102
+BILL-2026-9802,2026-12-03T10:15:00+05:30,PRD-003,890101003,"Kera Cold-Pressed Coconut Oil (1 L)","Rice, Flour & Staples",litre,3,210,255,0,0,42,"Thrissur Oil Co-op",3,BAT-102,,CUST-103
+BILL-2026-9803,2026-12-04T10:15:00+05:30,PRD-004,890101004,"Whole Wheat Chakki Atta (5 kg)","Rice, Flour & Staples",packet,3,195,240,0,0,92,"Kochi Grain Traders",3,BAT-103,,CUST-104
+BILL-2026-9804,2026-12-05T10:15:00+05:30,PRD-005,890101005,"Toor Dal Unpolished (1 kg)","Rice, Flour & Staples",kg,3,132,165,0,0,85,"Kochi Grain Traders",4,BAT-104,,CUST-105
+BILL-2026-9805,2026-12-06T10:15:00+05:30,PRD-006,890101006,"Puttu Podi Roasted Rice Flour (1 kg)","Rice, Flour & Staples",packet,3,56,74,0,0,38,"Palakkad Agro Mills",3,BAT-105,,CUST-106
+BILL-2026-9806,2026-12-07T10:15:00+05:30,PRD-007,890101007,"Appam & Idiyappam Flour (1 kg)","Rice, Flour & Staples",packet,3,54,72,0,0,76,"Palakkad Agro Mills",3,BAT-106,,CUST-101
+BILL-2026-9807,2026-12-08T10:15:00+05:30,PRD-008,890101008,"Basmati Gold Rice (5 kg)","Rice, Flour & Staples",packet,3,480,595,0,0,46,"Kochi Grain Traders",5,BAT-107,,CUST-102
+BILL-2026-9808,2026-12-09T10:15:00+05:30,PRD-009,890101009,"Crystal Cane Sugar (1 kg)","Rice, Flour & Staples",kg,3,42,50,0,0,150,"Kochi Grain Traders",2,BAT-108,,CUST-103
+BILL-2026-9809,2026-12-10T10:15:00+05:30,PRD-010,890101010,"Moong Dal Split (1 kg)","Rice, Flour & Staples",kg,3,108,138,0,0,58,"Kochi Grain Traders",4,BAT-109,,CUST-104
+BILL-2026-9810,2026-12-11T10:15:00+05:30,PRD-011,890101011,"Black Mustard & Fenugreek Pack (200 g)","Rice, Flour & Staples",g,3,32,48,0,0,64,"Idukki Spice Hub",4,BAT-110,,CUST-105
+BILL-2026-9811,2026-12-12T10:15:00+05:30,PRD-012,890101012,"Organic Quinoa Imported (500 g)","Rice, Flour & Staples",packet,3,235,310,0,0,28,"Metro Specialty Foods",7,BAT-111,,CUST-106
+BILL-2026-9812,2026-12-13T10:15:00+05:30,PRD-013,890101013,"Gluten-Free Almond Flour (500 g)","Rice, Flour & Staples",packet,3,460,560,0,0,19,"Metro Specialty Foods",7,BAT-112,,CUST-101
+BILL-2026-9813,2026-12-14T10:15:00+05:30,PRD-014,890101014,"Black Pepper Whole Idukki (250 g)","Rice, Flour & Staples",packet,3,175,235,0,0,44,"Idukki Spice Hub",4,BAT-113,,CUST-102
+BILL-2026-9814,2026-12-15T10:15:00+05:30,PRD-015,890102001,"Nendran Banana Kerala (1 kg)","Fruits & Vegetables",kg,3,48,68,0,0,35,"Ernakulam Fresh Agro",1,BAT-114,,CUST-103
+BILL-2026-9815,2026-12-16T10:15:00+05:30,PRD-016,890102002,"Red Onion Nashik (1 kg)","Fruits & Vegetables",kg,3,34,48,0,0,120,"Ernakulam Fresh Agro",1,BAT-115,,CUST-104
+BILL-2026-9816,2026-12-17T10:15:00+05:30,PRD-017,890102003,"Country Tomato Fresh (1 kg)","Fruits & Vegetables",kg,3,32,46,0,0,28,"Ernakulam Fresh Agro",1,BAT-116,2026-12-29,CUST-105
+BILL-2026-9817,2026-12-18T10:15:00+05:30,PRD-018,890102004,"Fresh Grated Coconut Pack (250 g)","Fruits & Vegetables",packet,3,28,42,0,0,24,"Thrissur Oil Co-op",1,BAT-117,2027-01-01,CUST-106
+BILL-2026-9818,2026-12-19T10:15:00+05:30,PRD-019,890102005,"Curry Leaves & Coriander Bunch","Fruits & Vegetables",piece,3,10,20,0,0,22,"Ernakulam Fresh Agro",1,BAT-118,,CUST-101
+BILL-2026-9819,2026-12-20T10:15:00+05:30,PRD-020,890102006,"Drumstick & Sambar Veg Mix (500 g)","Fruits & Vegetables",packet,3,38,58,0,0,26,"Ernakulam Fresh Agro",1,BAT-119,,CUST-102
+BILL-2026-9820,2026-12-21T10:15:00+05:30,PRD-021,890102007,"Potato Table Grade (1 kg)","Fruits & Vegetables",kg,3,28,40,0,0,95,"Ernakulam Fresh Agro",2,BAT-120,,CUST-103
+BILL-2026-9821,2026-12-22T10:15:00+05:30,PRD-022,890102008,"Robusta Green Banana (1 kg)","Fruits & Vegetables",kg,3,30,44,0,0,34,"Ernakulam Fresh Agro",1,BAT-121,,CUST-104
+BILL-2026-9822,2026-12-23T10:15:00+05:30,PRD-023,890102009,"Ooty Carrot Fresh (500 g)","Fruits & Vegetables",packet,3,26,40,0,0,28,"Ernakulam Fresh Agro",2,BAT-122,,CUST-105
+BILL-2026-9823,2026-12-24T10:15:00+05:30,PRD-024,890102010,"Fresh Ginger Kerala (250 g)","Fruits & Vegetables",g,3,34,52,0,0,30,"Idukki Spice Hub",2,BAT-123,,CUST-106

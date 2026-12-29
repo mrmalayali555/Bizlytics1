@@ -1,0 +1,156 @@
+{
+  "generated_at_ist": "2026-12-29T11:20:00+05:30",
+  "ai_engine": "analytics_fallback",
+  "is_fallback": true,
+  "data_quality": {
+    "score": 91,
+    "status": "good",
+    "warning_message": null,
+    "is_synthetic_demo": true,
+    "data_source_label": "Synthetic Demonstration Dataset — Malabar Fresh Mart (Kochi, Kerala)"
+  },
+  "recommendations": [
+    {
+      "action_id": "rec_reorder_staples_dairy",
+      "title": "Reorder 25 stockout-risk items immediately",
+      "category": "Smart Inventory",
+      "observed": "25 fast-moving products (including Palakkad Matta Rice (5 kg) and Kera Cold-Pressed Coconut Oil (1 L)) have Days of Cover equal to or below their supplier lead time.",
+      "supporting_data": [
+        {
+          "label": "Stockout-risk SKUs",
+          "value": "25 products",
+          "source_module": "Inventory"
+        },
+        {
+          "label": "Low-stock SKUs",
+          "value": "44 products",
+          "source_module": "Inventory"
+        },
+        {
+          "label": "Calculated PO budget",
+          "value": "₹7,57,974",
+          "source_module": "Inventory"
+        }
+      ],
+      "why_it_matters": "Stockouts on daily staples like Rice, Milk, Coconut Oil, and Tomatoes cause shoppers to shift their entire basket to rival supermarkets.",
+      "recommended_action": "Issue purchase orders today for the 25 critical items using calculated Reorder Point quantities.",
+      "expected_impact": "Protects daily staple & dairy revenue across ~57,125 INR/day of demand.",
+      "expected_impact_inr": 94780,
+      "route": "/inventory",
+      "status": "open"
+    },
+    {
+      "action_id": "rec_expiry_clearance",
+      "title": "Mark down 12 batches expiring within 14 days",
+      "category": "Expiry & Waste Prevention",
+      "observed": "2 batches have already expired and 12 dairy, bakery, and frozen batches expire within 14 days.",
+      "supporting_data": [
+        {
+          "label": "Expiring batch value at risk",
+          "value": "₹16,096",
+          "source_module": "Inventory Batches"
+        },
+        {
+          "label": "Expired batches to quarantine",
+          "value": "2 batches",
+          "source_module": "Inventory Batches"
+        }
+      ],
+      "why_it_matters": "Fresh & dairy products carry zero recovery once past expiry; a timely 20% markdown recovers cost before spoilage.",
+      "recommended_action": "Remove 2 expired batches from shelves immediately and apply a 20% \"Today Fresh Deal\" tag on batches expiring in 0–3 days.",
+      "expected_impact": "Recovers ~₹11,589 before expiry write-off.",
+      "expected_impact_inr": 11589,
+      "route": "/inventory?filter=expiring",
+      "status": "open"
+    },
+    {
+      "action_id": "rec_margin_protection",
+      "title": "Curb unapproved discounting on declining-margin items",
+      "category": "Profit Intelligence",
+      "observed": "6 items saw margin drops up to 4.2% due to promo discounts and fresh produce returns.",
+      "supporting_data": [
+        {
+          "label": "30-day discount impact",
+          "value": "₹95,082",
+          "source_module": "Profit Intelligence"
+        },
+        {
+          "label": "30-day return/spoilage impact",
+          "value": "₹36,008",
+          "source_module": "Profit Intelligence"
+        },
+        {
+          "label": "Current gross margin",
+          "value": "22.5%",
+          "source_module": "Profit Intelligence"
+        }
+      ],
+      "why_it_matters": "High bill volume hides margin erosion when discounts are applied on low-margin staples like Coconut Oil and Basmati Rice.",
+      "recommended_action": "Restrict flat discounts on staples & dairy; shift promotions to high-margin Bread + Milk or Tea + Snacks combos.",
+      "expected_impact": "Saves ~₹33,279/month in gross profit.",
+      "expected_impact_inr": 33279,
+      "route": "/profit",
+      "status": "open"
+    },
+    {
+      "action_id": "rec_slow_capital_release",
+      "title": "Release ₹36,140 tied up in slow & dead stock",
+      "category": "Working Capital",
+      "observed": "7 specialty items (Almond Flour, Truffle Pretzels, Almond Milk) have not moved in 45–112 days.",
+      "supporting_data": [
+        {
+          "label": "Slow & dead stock items",
+          "value": "7 SKUs",
+          "source_module": "Inventory"
+        },
+        {
+          "label": "Tied-up purchase capital",
+          "value": "₹36,140",
+          "source_module": "Profit Intelligence"
+        }
+      ],
+      "why_it_matters": "Cash locked in slow specialty goods prevents replenishing fast-turning Kerala staples like Matta Rice and Puttu Podi.",
+      "recommended_action": "Pause all reorders on these 8 SKUs and run a weekend 25% clearance shelf near billing.",
+      "expected_impact": "Frees ~₹28,189 back into working capital.",
+      "expected_impact_inr": 28189,
+      "route": "/inventory?filter=dead_stock",
+      "status": "open"
+    },
+    {
+      "action_id": "rec_basket_cross_sell",
+      "title": "Co-locate Bread & Milma Milk and run Coconut Oil + Matta Rice combo",
+      "category": "Customer Intelligence",
+      "observed": "68% of Bread Loaf bills also contain Milma Rich Milk (lift 2.4x), and 54% of Matta Rice bills include Coconut Oil.",
+      "supporting_data": [
+        {
+          "label": "Bread + Milk co-occurrence",
+          "value": "68.0% confidence (2.4x lift)",
+          "source_module": "Market Basket"
+        },
+        {
+          "label": "Weekend peak traffic",
+          "value": "Saturday +24% vs Tue",
+          "source_module": "Demand Forecast"
+        }
+      ],
+      "why_it_matters": "Strategic shelf adjacency lifts average bill value without heavy discounting.",
+      "recommended_action": "Place sandwich bread rack beside the Milma dairy chiller and offer ₹10 combo off on Matta Rice + Puttu Podi on Fri–Sun.",
+      "expected_impact": "Not estimable reliably until 14 days of A/B shelf tracking are recorded.",
+      "expected_impact_inr": null,
+      "route": "/customers",
+      "status": "open"
+    }
+  ],
+  "decision_log": [
+    {
+      "decision_id": "dec_001",
+      "action_id": "rec_prev_milk_buffer",
+      "title": "Increase Milma Rich Milk morning safety stock from 40 to 60 packs",
+      "decision": "accept",
+      "status": "accepted",
+      "note": "Adjusted with Milma morning van route at 5:30 AM.",
+      "recorded_at_ist": "2026-12-26T09:10:00+05:30",
+      "expected_impact_inr": 18500
+    }
+  ]
+}
