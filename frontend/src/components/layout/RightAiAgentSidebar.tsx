@@ -42,6 +42,7 @@ import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import {
   isSarvamConfigured,
   playTtsAudio,
+  probeSarvamServerProxy,
   SARVAM_LANG_MAP,
   stopActiveTts,
   transcribeWithSarvam,
@@ -382,7 +383,8 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
 
   // Capture one microphone utterance via Sarvam STT (or Web Speech fallback)
   const captureSpeechTurn = async (onTranscript: (text: string) => void, onFail: (msg: string) => void) => {
-    if (isSarvamConfigured() && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+    const canUseSarvamVoice = isSarvamConfigured() || (await probeSarvamServerProxy());
+    if (canUseSarvamVoice && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         streamRef.current = stream;

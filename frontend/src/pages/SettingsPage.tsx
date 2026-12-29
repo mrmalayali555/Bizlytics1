@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Globe, KeyRound, Shield, Store, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { DataDeletionResponse, LanguageCode } from '@contracts/types';
 import { useDeleteData, useMe } from '@/api/hooks';
 import { useAppState, type ScreenPreviewMode } from '@/context/AppStateContext';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import { getGeminiKeyCount, isGeminiConfigured } from '@/services/geminiAgent';
-import { isSarvamConfigured } from '@/services/sarvam';
+import { getGeminiKeyCount, isGeminiConfigured, probeGeminiServerProxy } from '@/services/geminiAgent';
+import { getSarvamKeyCount, isSarvamConfigured, probeSarvamServerProxy } from '@/services/sarvam';
 import { BottomDrawer, StateBoundary } from '@/components/ui';
 import { formatShortDate } from '@/utils/formatters';
 
@@ -18,6 +18,14 @@ export function SettingsPage() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [receipt, setReceipt] = useState<DataDeletionResponse | null>(null);
+  const [, setProxyRefreshTick] = useState(0);
+
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    void Promise.all([probeGeminiServerProxy(), probeSarvamServerProxy()]).then(() => {
+      setProxyRefreshTick((n) => n + 1);
+    });
+  }, []);
   const [geminiInput, setGeminiInput] = useState(() => {
     try {
       return localStorage.getItem('bizlytics_gemini_keys') || localStorage.getItem('bizlytics_gemini_key') || '';
@@ -115,7 +123,7 @@ export function SettingsPage() {
           </div>
           <p className="text-[12px] text-text-secondary">
             Gemini status: <strong className="text-on-surface">{isGeminiConfigured() ? `Configured ✓ (${getGeminiKeyCount()} keys)` : 'Not configured on this host'}</strong> ·{' '}
-            Sarvam Voice status: <strong className="text-on-surface">{isSarvamConfigured() ? 'Configured ✓' : 'Not configured on this host'}</strong>. Keys entered here stay strictly in your own browser storage.
+            Sarvam Voice status: <strong className="text-on-surface">{isSarvamConfigured() ? `Configured ✓ (${getSarvamKeyCount()} keys)` : 'Not configured on this host'}</strong>. Keys entered here stay strictly in your own browser storage.
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>

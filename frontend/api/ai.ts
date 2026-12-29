@@ -7,12 +7,8 @@ const MODELS = [
   'gemini-2.5-pro',
 ];
 
-export default async function handler(req: Request): Promise<Response> {
-  if (req.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405 });
-  }
-
-  const keys = [
+function getServerGeminiKeys(): string[] {
+  return [
     ...(process.env.GEMINI_API_KEYS || '').split(','),
     process.env.GEMINI_API_KEY || '',
     process.env.VITE_GEMINI_API_KEYS || '',
@@ -20,6 +16,21 @@ export default async function handler(req: Request): Promise<Response> {
   ]
     .map((k) => k.trim())
     .filter(Boolean);
+}
+
+export default async function handler(req: Request): Promise<Response> {
+  const keys = getServerGeminiKeys();
+
+  if (req.method === 'GET') {
+    return new Response(
+      JSON.stringify({ configured: keys.length > 0, keyCount: keys.length }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405 });
+  }
 
   if (keys.length === 0) {
     return new Response(

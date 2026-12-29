@@ -10,9 +10,9 @@ import {
   useRespondAdvisorAction,
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import { isGeminiConfigured, runStoreAiAgent } from '@/services/geminiAgent';
+import { isGeminiConfigured, probeGeminiServerProxy, runStoreAiAgent } from '@/services/geminiAgent';
 import { askProvider } from '@/services/aiProviderClient';
-import { isSarvamConfigured, playTtsAudio, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
+import { isSarvamConfigured, playTtsAudio, probeSarvamServerProxy, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
 import {
   AdvisorProviderSettings,
   RecommendationPanel,
@@ -89,7 +89,9 @@ export function AdvisorPage() {
       ...aiSettings.requestFields,
     });
 
-    const usesGemini = aiSettings.providerId === 'gemini' && isGeminiConfigured();
+    const usesGemini =
+      aiSettings.providerId === 'gemini' &&
+      (isGeminiConfigured() || (await probeGeminiServerProxy()));
     const hasProviderKey = usesGemini || Boolean(aiSettings.apiKey.trim());
 
     let finalAnswer = res.answer;
@@ -132,7 +134,7 @@ export function AdvisorPage() {
           ? 'Browser blocked the direct provider call (CORS or network). Start the FastAPI backend and set VITE_API_URL for reliable AI answers.'
           : raw;
       }
-    } else if (lang !== 'en' && sarvamReady) {
+    } else if (lang !== 'en' && (sarvamReady || (await probeSarvamServerProxy()))) {
       const tx = await translateWithSarvam(res.answer, lang, 'en');
       finalAnswer = tx.translatedText;
     }
@@ -158,7 +160,8 @@ export function AdvisorPage() {
       setListening(false);
       return;
     }
-    if (sarvamReady && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+    const canUseSarvamVoice = sarvamReady || (await probeSarvamServerProxy());
+    if (canUseSarvamVoice && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const rec = new MediaRecorder(stream);
