@@ -166,18 +166,18 @@ export function AppShell() {
             </button>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
+              <div className="hidden sm:flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
                 <span>BIZLYTICS</span>
                 <span>/</span>
                 <span className="text-on-surface truncate">{activeNav.label}</span>
               </div>
-              <h1 className="text-[17px] font-semibold text-on-surface truncate leading-tight">
+              <h1 className="text-[15px] sm:text-[17px] font-semibold text-on-surface truncate leading-tight">
                 {activeNav.title}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {previewMode !== 'normal' && (
               <button
                 type="button"
@@ -221,7 +221,7 @@ export function AppShell() {
             <Link
               to="/inventory?filter=stockout_risk"
               aria-label="Stockout and expiry alerts"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface-card text-on-surface-subtle hover:bg-surface-subtle"
+              className="hidden sm:inline-flex relative h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface-card text-on-surface-subtle hover:bg-surface-subtle"
             >
               <Bell className="h-[18px] w-[18px]" />
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-error" />

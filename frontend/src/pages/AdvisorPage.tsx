@@ -10,7 +10,7 @@ import {
   useRespondAdvisorAction,
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import { isGeminiConfigured, probeGeminiServerProxy, runStoreAiAgent } from '@/services/geminiAgent';
+import { buildDeterministicFallback, isGeminiConfigured, probeGeminiServerProxy, runStoreAiAgent } from '@/services/geminiAgent';
 import { askProvider } from '@/services/aiProviderClient';
 import { isSarvamConfigured, playTtsAudio, probeSarvamServerProxy, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
 import {
@@ -136,9 +136,20 @@ export function AdvisorPage() {
           ? 'Browser blocked the direct provider call (CORS or network). Start the FastAPI backend and set VITE_API_URL for reliable AI answers.'
           : raw;
       }
-    } else if (lang !== 'en' && (sarvamReady || (await probeSarvamServerProxy()))) {
-      const tx = await translateWithSarvam(res.answer, lang, 'en');
-      finalAnswer = tx.translatedText;
+    } else {
+      const det = buildDeterministicFallback(clean, lang);
+      finalAnswer = det.answer;
+      if (lang !== 'en' && (sarvamReady || (await probeSarvamServerProxy()))) {
+        finalAnswer = (await translateWithSarvam(det.answer, lang, 'en')).translatedText;
+      }
+      finalEngine = 'analytics_fallback';
+      finalFallback = null;
+      finalRecommendation = {
+        ...res.recommendation,
+        observed: finalAnswer,
+        recommended_action: det.recommended_action,
+        route: det.route || res.recommendation.route,
+      };
     }
 
     setThread((prev) => [

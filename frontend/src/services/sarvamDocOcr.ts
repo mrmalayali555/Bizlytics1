@@ -193,9 +193,9 @@ export function buildDemoSampleOcrResult(
   const todayIso = new Date().toISOString().slice(0, 10);
   const sampleItems = [
     { name: 'Palakkad Matta Rice (5 kg)', qty: 12, price: 335, pid: 'PRD-001', conf: 'high' as const },
-    { name: 'Kera Cold-Pressed Coconut Oil (1 L)', qty: 8, price: 245, pid: 'PRD-004', conf: 'high' as const },
+    { name: 'Kera Cold-Pressed Coconut Oil (1 L)', qty: 8, price: 245, pid: 'PRD-003', conf: 'high' as const },
     { name: 'Milma Rich Milk (500 ml)', qty: 30, price: 28, pid: 'PRD-027', conf: 'high' as const },
-    { name: 'Nendran Banana Ripe (kg - loose register)', qty: 14, price: 68, pid: 'PRD-017', conf: 'review_needed' as const },
+    { name: 'Nendran Banana Kerala (1 kg - loose register)', qty: 14, price: 68, pid: 'PRD-015', conf: 'review_needed' as const },
   ];
 
   const rows: OcrExtractedRow[] = sampleItems.map((s, idx) => {
