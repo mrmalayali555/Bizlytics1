@@ -35,8 +35,111 @@ export const OCR_LANGUAGE_OPTIONS: Array<{ code: LanguageCode; label: string; na
   { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা' },
 ];
 
+const INDIC_ALIAS_TO_SKU: Array<{ keywords: string[]; pid: string }> = [
+  { keywords: ['മട്ട അരി', 'അരി', 'चावल', 'अरिसी', 'அரிசி', 'బియ్యం', 'तांदूळ', 'চাল', 'matta', 'rice'], pid: 'PRD-001' },
+  { keywords: ['വെളിച്ചെണ്ണ', 'നല്ലെണ്ണ', 'तेल', 'नारियल', 'தேங்காய்', 'కొబ్బరి', 'नारळ', 'নারকেল', 'coconut oil', 'kera'], pid: 'PRD-003' },
+  { keywords: ['പാൽ', 'മിൽമ', 'दूध', 'பால்', 'పాలు', 'दुध', 'দুধ', 'milk', 'milma'], pid: 'PRD-027' },
+  { keywords: ['നേന്ത്രപ്പഴം', 'വാഴപ്പഴം', 'പഴം', 'केला', 'வாழை', 'అరటి', 'केळी', 'কলা', 'nendran', 'banana'], pid: 'PRD-015' },
+  { keywords: ['തക്കാളി', 'टमाटर', 'தக்காளி', 'టమోటా', 'टोमॅटो', 'টমেটো', 'tomato'], pid: 'PRD-018' },
+  { keywords: ['പഞ്ചസാര', 'चीनी', 'சர்க்கரை', 'చక్కెర', 'साखर', 'চিনি', 'sugar'], pid: 'PRD-007' },
+];
+
+export interface NotebookGuideTemplate {
+  heading: string;
+  headerLine: string;
+  rows: Array<{ item: string; qtyLabel: string; rate: number }>;
+  tipText: string;
+}
+
+export const REGIONAL_NOTEBOOK_TEMPLATES: Record<LanguageCode, NotebookGuideTemplate> = {
+  ml: {
+    heading: 'മലയാളം കട ബുക്ക് മാതൃക (Malayalam Counter Book)',
+    headerLine: '29-12-2026  |  മലബാർ ഫ്രഷ് മാർട്ട് — കൗണ്ടർ ബിൽ ബുക്ക്',
+    rows: [
+      { item: 'പാലക്കാട് മട്ട അരി (5 kg)', qtyLabel: '12 pkt', rate: 335 },
+      { item: 'കേര വെളിച്ചെണ്ണ (1 L)', qtyLabel: '8 L', rate: 245 },
+      { item: 'മിൽമ പാൽ (500 ml)', qtyLabel: '30 pkt', rate: 28 },
+      { item: 'നേന്ത്രപ്പഴം (നാടൻ)', qtyLabel: '14 kg', rate: 68 },
+    ],
+    tipText: 'വരികൾ നേരെയായി എഴുതുക: സാധനത്തിന്റെ പേര് → എണ്ണം → ഒരു പീസിന്റെ വില (₹).',
+  },
+  en: {
+    heading: 'English Counter Notebook Sample',
+    headerLine: '29-12-2026  |  Malabar Fresh Mart — Counter Register',
+    rows: [
+      { item: 'Palakkad Matta Rice (5 kg)', qtyLabel: '12 pkt', rate: 335 },
+      { item: 'Kera Cold-Pressed Coconut Oil (1 L)', qtyLabel: '8 L', rate: 245 },
+      { item: 'Milma Rich Milk (500 ml)', qtyLabel: '30 pkt', rate: 28 },
+      { item: 'Nendran Banana Kerala (1 kg)', qtyLabel: '14 kg', rate: 68 },
+    ],
+    tipText: 'Write one item per line left-to-right: Item Name -> Quantity -> Unit Price (₹).',
+  },
+  hi: {
+    heading: 'हिन्दी दुकान रजिस्टर नमूना (Hindi Register)',
+    headerLine: '29-12-2026  |  मलबार फ्रेश मार्ट — दैनिक बिक्री बुक',
+    rows: [
+      { item: 'पलक्कड़ मट्टा चावल (5 kg)', qtyLabel: '12 pkt', rate: 335 },
+      { item: 'केरा नारियल तेल (1 L)', qtyLabel: '8 L', rate: 245 },
+      { item: 'मिल्मा दूध (500 ml)', qtyLabel: '30 pkt', rate: 28 },
+      { item: 'नेंद्रन केला (1 kg)', qtyLabel: '14 kg', rate: 68 },
+    ],
+    tipText: 'हर लाइन में क्रम रखें: सामान का नाम → मात्रा → 1 पीस/किलो का दाम (₹)।',
+  },
+  ta: {
+    heading: 'தமிழ் கடை குறிப்பேடு மாதிரி (Tamil Notebook)',
+    headerLine: '29-12-2026  |  மலபார் ஃபிரெஷ் மார்ட் — விற்பனை புத்தகம்',
+    rows: [
+      { item: 'மட்ட அரிசி (5 kg)', qtyLabel: '12 pkt', rate: 335 },
+      { item: 'கேரா தேங்காய் எண்ணெய் (1 L)', qtyLabel: '8 L', rate: 245 },
+      { item: 'மில்மா பால் (500 ml)', qtyLabel: '30 pkt', rate: 28 },
+      { item: 'நேந்திரன் வாழைப்பழம் (1 kg)', qtyLabel: '14 kg', rate: 68 },
+    ],
+    tipText: 'ஒவ்வொரு வரியிலும் எழுதவும்: பொருள் பெயர் → அளவு → விலை (₹).',
+  },
+  te: {
+    heading: 'తెలుగు దుకాణపు పుస్తకం నమూనా (Telugu Book)',
+    headerLine: '29-12-2026  |  మలబార్ ఫ్రెష్ మార్ట్ — కౌంటర్ బుక్',
+    rows: [
+      { item: 'మట్ట బియ్యం (5 kg)', qtyLabel: '12 pkt', rate: 335 },
+      { item: 'కేరా కొబ్బరి నూనె (1 L)', qtyLabel: '8 L', rate: 245 },
+      { item: 'మిల్మా పాలు (500 ml)', qtyLabel: '30 pkt', rate: 28 },
+      { item: 'నేంద్రన్ అరటిపండు (1 kg)', qtyLabel: '14 kg', rate: 68 },
+    ],
+    tipText: 'ప్రతి వరుసలో రాయండి: వస్తువు పేరు → పరిమాణం → యూనిట్ ధర (₹).',
+  },
+  mr: {
+    heading: 'मराठी दुकान नोंदवही नमुना (Marathi Register)',
+    headerLine: '29-12-2026  |  मलबार फ्रेश मार्ट — विक्री नोंदवही',
+    rows: [
+      { item: 'मट्टा तांदूळ (5 kg)', qtyLabel: '12 pkt', rate: 335 },
+      { item: 'केरा खोबरेल तेल (1 L)', qtyLabel: '8 L', rate: 245 },
+      { item: 'मिल्मा दूध (500 ml)', qtyLabel: '30 pkt', rate: 28 },
+      { item: 'नेंद्रन केळी (1 kg)', qtyLabel: '14 kg', rate: 68 },
+    ],
+    tipText: 'प्रत्येक ओळीत क्रम ठेवा: वस्तूचे नाव → नग/वजन → एका नगाची किंमत (₹).',
+  },
+  bn: {
+    heading: 'বাংলা দোকানের খাতার নমুনা (Bengali Register)',
+    headerLine: '29-12-2026  |  মালাবার ফ্রেশ মার্ট — বিক্রয় খাতা',
+    rows: [
+      { item: 'মট্টা চাল (5 kg)', qtyLabel: '12 pkt', rate: 335 },
+      { item: 'কেরা নারকেল তেল (1 L)', qtyLabel: '8 L', rate: 245 },
+      { item: 'মিলমা দুধ (500 ml)', qtyLabel: '30 pkt', rate: 28 },
+      { item: 'নেন্দ্রান কলা (1 kg)', qtyLabel: '14 kg', rate: 68 },
+    ],
+    tipText: 'প্রতিটি লাইনে লিখুন: পণ্যের নাম → পরিমাণ → প্রতি ইউনিট দাম (₹)।',
+  },
+};
+
 function matchProductByName(name: string, catalog: InventoryProductItem[]): InventoryProductItem | undefined {
-  const clean = name.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  const lower = name.toLowerCase();
+  for (const alias of INDIC_ALIAS_TO_SKU) {
+    if (alias.keywords.some((kw) => lower.includes(kw))) {
+      const found = catalog.find((c) => c.product_id === alias.pid);
+      if (found) return found;
+    }
+  }
+  const clean = lower.replace(/[^a-z0-9\s]/g, ' ');
   const tokens = clean.split(/\s+/).filter((t) => t.length >= 3);
   if (tokens.length === 0) return undefined;
   let best: { item: InventoryProductItem; score: number } | null = null;
@@ -136,7 +239,7 @@ function parseRowsFromHtmlOrText(rawText: string, catalog: InventoryProductItem[
       const nums = cells
         .map((c) => Number(c.replace(/[^0-9.]/g, '')))
         .filter((n) => !Number.isNaN(n) && n > 0);
-      const textCell = cells.find((c) => /[a-zA-Z\u0D00-\u0D7F\u0900-\u097F]/.test(c) && !/^\d{4}-\d{2}-\d{2}$/.test(c));
+      const textCell = cells.find((c) => /[a-zA-Z\u0900-\u0DFF]/.test(c) && !/^\d{4}-\d{2}-\d{2}$/.test(c));
       if (!textCell || nums.length === 0) continue;
       const dateCell = cells.find((c) => /\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}/.test(c));
       const qty = nums.length >= 2 ? Math.max(1, Math.round(nums[0])) : 1;
@@ -154,15 +257,16 @@ function parseRowsFromHtmlOrText(rawText: string, catalog: InventoryProductItem[
     }
   }
 
-  // 2) Line-by-line fallback from plain extracted text
+  // 2) Line-by-line fallback supporting Indic scripts, tabs/pipes/commas, and optional numbering
   if (rows.length === 0) {
     const plain = rawText.replace(/<[^>]+>/g, '\n');
     const lines = plain
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
-    for (const line of lines) {
-      const m = line.match(/^([A-Za-z0-9\u0D00-\u0D7F\u0900-\u097F\s().-]{3,}?)\s+(\d+(?:\.\d+)?)\s*(?:pcs|pkt|packet|kg|l|litre|units?)?\s*[x*@]?\s*(?:₹|Rs\.?)?\s*(\d+(?:\.\d+)?)/i);
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/^\d+[.)]\s*/, '').replace(/[|,]+/g, ' ');
+      const m = line.match(/^([A-Za-z0-9\u0900-\u0DFF\s().-]{2,}?)\s+(\d+(?:\.\d+)?)\s*(?:pcs|pkt|packet|kg|g|l|litre|ml|box|units?)?\s*[x*@×-]?\s*(?:₹|Rs\.?|INR)?\s*(\d+(?:\.\d+)?)/i);
       if (m) {
         const name = m[1].trim();
         const qty = Math.max(1, Math.round(Number(m[2])));
@@ -184,6 +288,38 @@ function parseRowsFromHtmlOrText(rawText: string, catalog: InventoryProductItem[
   return rows;
 }
 
+export function parseCustomNotebookLines(
+  rawText: string,
+  languageCode: LanguageCode,
+  contentType: DocumentContentType,
+  catalog: InventoryProductItem[]
+): DocumentOcrResult {
+  const parsed = parseRowsFromHtmlOrText(rawText, catalog);
+  return {
+    mode: 'demonstration_mode',
+    languageCode,
+    contentType,
+    rawExtractedText: rawText,
+    rows:
+      parsed.length > 0
+        ? parsed
+        : [
+            {
+              id: `custom_ocr_${Date.now()}`,
+              date: new Date().toISOString().slice(0, 10),
+              product_name: rawText.trim().slice(0, 40) || 'Item',
+              qty: 1,
+              unit_price_inr: 100,
+              confidence: 'review_needed',
+            },
+          ],
+    notice:
+      parsed.length > 0
+        ? `Parsed ${parsed.length} row(s) from your pasted/typed register format into the editable review table.`
+        : 'Could not auto-detect Quantity + Price on each line — review and edit values in the table below before importing.',
+  };
+}
+
 export function buildDemoSampleOcrResult(
   languageCode: LanguageCode,
   contentType: DocumentContentType,
@@ -191,33 +327,28 @@ export function buildDemoSampleOcrResult(
   reasonNotice?: string
 ): DocumentOcrResult {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const sampleItems = [
-    { name: 'Palakkad Matta Rice (5 kg)', qty: 12, price: 335, pid: 'PRD-001', conf: 'high' as const },
-    { name: 'Kera Cold-Pressed Coconut Oil (1 L)', qty: 8, price: 245, pid: 'PRD-003', conf: 'high' as const },
-    { name: 'Milma Rich Milk (500 ml)', qty: 30, price: 28, pid: 'PRD-027', conf: 'high' as const },
-    { name: 'Nendran Banana Kerala (1 kg - loose register)', qty: 14, price: 68, pid: 'PRD-015', conf: 'review_needed' as const },
-  ];
+  const tpl = REGIONAL_NOTEBOOK_TEMPLATES[languageCode] || REGIONAL_NOTEBOOK_TEMPLATES.en;
+  const pidList = ['PRD-001', 'PRD-003', 'PRD-027', 'PRD-015'];
 
-  const rows: OcrExtractedRow[] = sampleItems.map((s, idx) => {
-    const matched = catalog.find((c) => c.product_id === s.pid) || matchProductByName(s.name, catalog);
+  const rows: OcrExtractedRow[] = tpl.rows.map((s, idx) => {
+    const qtyNum = Math.max(1, parseInt(s.qtyLabel, 10) || 1);
+    const pid = pidList[idx];
+    const matched = catalog.find((c) => c.product_id === pid) || matchProductByName(s.item, catalog);
     return {
       id: `demo_ocr_${idx + 1}_${Date.now()}`,
       date: todayIso,
-      product_name: s.name,
+      product_name: s.item,
       matched_product_id: matched?.product_id,
-      qty: s.qty,
-      unit_price_inr: s.price,
-      confidence: s.conf,
+      qty: qtyNum,
+      unit_price_inr: s.rate,
+      confidence: matched ? 'high' : 'review_needed',
     };
   });
 
   const rawText = [
     `[OCR DEMONSTRATION SAMPLE — ${contentType.toUpperCase()} / ${SARVAM_LANG_MAP[languageCode]}]`,
-    `Date: ${todayIso} | Malabar Fresh Mart Manual Counter Book`,
-    '1. Palakkad Matta Rice (5 kg)   12 pkt   ₹335',
-    '2. Kera Coconut Oil (1 L)       8 L      ₹245',
-    '3. Milma Rich Milk (500 ml)     30 pkt   ₹28',
-    '4. Nendran Banana Ripe          14 kg    ₹68',
+    tpl.headerLine,
+    ...tpl.rows.map((r, i) => `${i + 1}. ${r.item}   ${r.qtyLabel}   ₹${r.rate}`),
   ].join('\n');
 
   return {
@@ -228,7 +359,7 @@ export function buildDemoSampleOcrResult(
     rows,
     notice:
       reasonNotice ||
-      'OCR Demonstration Mode loaded sample handwritten shop register lines. Edit any quantity, price, or SKU match before confirming import.',
+      `OCR Demonstration Mode loaded ${tpl.heading} lines. Edit any quantity, price, or SKU match before confirming import.`,
   };
 }
 

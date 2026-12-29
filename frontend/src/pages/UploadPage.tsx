@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  BookOpen,
   AlertCircle,
   Camera,
   CheckCircle2,
@@ -24,6 +25,8 @@ import {
   buildDemoSampleOcrResult,
   extractPaperDocumentWithSarvam,
   OCR_LANGUAGE_OPTIONS,
+  parseCustomNotebookLines,
+  REGIONAL_NOTEBOOK_TEMPLATES,
   type DocumentContentType,
   type DocumentOcrResult,
   type OcrExtractedRow,
@@ -54,6 +57,8 @@ export function UploadPage() {
   const [ocrFilename, setOcrFilename] = useState<string>('');
   const [ocrRows, setOcrRows] = useState<OcrExtractedRow[]>([]);
   const [showRawText, setShowRawText] = useState(false);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [customLinesText, setCustomLinesText] = useState('');
   const [ocrConfirmedMsg, setOcrConfirmedMsg] = useState<string | null>(null);
 
   const qualityQ = useQualityReport(uploaded?.dataset_id || null);
@@ -111,6 +116,17 @@ export function UploadPage() {
     setOcrResult(demo);
     setOcrRows(demo.rows);
   };
+
+  const handleParseCustomLines = () => {
+    if (!customLinesText.trim()) return;
+    setOcrConfirmedMsg(null);
+    setOcrFilename('typed-register-lines.txt');
+    const parsed = parseCustomNotebookLines(customLinesText, ocrLang, contentType, catalog);
+    setOcrResult(parsed);
+    setOcrRows(parsed.rows);
+  };
+
+  const activeTemplate = REGIONAL_NOTEBOOK_TEMPLATES[ocrLang] || REGIONAL_NOTEBOOK_TEMPLATES.en;
 
   const updateRow = (id: string, patch: Partial<OcrExtractedRow>) => {
     setOcrRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -422,6 +438,112 @@ export function UploadPage() {
                     Inspect editable OCR review table before importing
                   </span>
                 </button>
+              </div>
+
+              {/* Shopkeeper Writing Guide & Ruled Paper Demo Order */}
+              <div className="rounded-xl border border-amber-300/70 bg-amber-50/45 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-amber-700" />
+                    <h3 className="text-[13px] font-bold text-on-surface">
+                      How to Write Your Paper Book So Bizlytics Reads It Easily ({activeTemplate.heading})
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                    <span className="rounded-full bg-white border border-amber-200 px-2 py-0.5 text-on-surface">
+                      1. Date (Top)
+                    </span>
+                    <span className="text-amber-700">→</span>
+                    <span className="rounded-full bg-white border border-amber-200 px-2 py-0.5 text-on-surface">
+                      2. Item Name
+                    </span>
+                    <span className="text-amber-700">→</span>
+                    <span className="rounded-full bg-white border border-amber-200 px-2 py-0.5 text-on-surface">
+                      3. Qty + Unit
+                    </span>
+                    <span className="text-amber-700">→</span>
+                    <span className="rounded-full bg-white border border-amber-200 px-2 py-0.5 text-on-surface">
+                      4. Rate (₹)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* Visual Ruled Paper Sample Page */}
+                  <div className="lg:col-span-7 rounded-lg border border-amber-300 bg-[#FFFDF7] shadow-sm overflow-hidden">
+                    <div className="border-b-2 border-rose-300/80 bg-amber-100/60 px-3.5 py-2 text-[11px] font-bold text-amber-950">
+                      {activeTemplate.headerLine}
+                    </div>
+                    <div className="divide-y divide-sky-200/70 px-3.5 py-1 text-[12px]">
+                      <div className="grid grid-cols-12 gap-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        <span className="col-span-1">#</span>
+                        <span className="col-span-6">Product / Item</span>
+                        <span className="col-span-2 text-right">Qty</span>
+                        <span className="col-span-3 text-right">Price (₹)</span>
+                      </div>
+                      {activeTemplate.rows.map((r, i) => (
+                        <div key={r.item} className="grid grid-cols-12 gap-2 py-2 text-slate-800 items-center">
+                          <span className="col-span-1 font-mono text-[11px] text-slate-400">{i + 1}.</span>
+                          <span className="col-span-6 font-medium">{r.item}</span>
+                          <span className="col-span-2 text-right font-mono text-[11px]">{r.qtyLabel}</span>
+                          <span className="col-span-3 text-right font-semibold tabular-nums">₹{r.rate}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Practical Instructions & Instant Demo / Custom Parser Actions */}
+                  <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-lg border border-amber-200 bg-white p-3.5 text-[12px]">
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-on-surface">Shopkeeper Quick Tips:</p>
+                      <p className="text-amber-900 font-medium">{activeTemplate.tipText}</p>
+                      <ul className="list-disc pl-4 space-y-1 text-[11px] text-text-secondary">
+                        <li>Write clearly on separate lines in any supported script ({OCR_LANGUAGE_OPTIONS.find((o) => o.code === ocrLang)?.nativeLabel}).</li>
+                        <li>Keep phone camera straight over the notebook page in good light.</li>
+                        <li>Review &amp; fix any line in the editable table below before confirming import.</li>
+                      </ul>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleLoadOcrDemo}
+                        className="rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-accent"
+                      >
+                        Try This Sample Page in Table →
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowPasteBox((v) => !v)}
+                        className="rounded-lg border border-border bg-surface px-3 py-1.5 text-[11px] font-semibold text-on-surface hover:bg-surface-subtle"
+                      >
+                        {showPasteBox ? 'Hide Line Tester' : 'Type / Paste Lines'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {showPasteBox && (
+                  <div className="rounded-lg border border-border bg-white p-3 space-y-2">
+                    <p className="text-[11px] font-semibold text-on-surface">
+                      Paste or type lines matching the format above (`Item Name  Qty  ₹Price`) to test instant extraction:
+                    </p>
+                    <textarea
+                      rows={3}
+                      value={customLinesText}
+                      onChange={(e) => setCustomLinesText(e.target.value)}
+                      placeholder={activeTemplate.rows.map((r, i) => `${i + 1}. ${r.item}  ${r.qtyLabel}  ₹${r.rate}`).join('\n')}
+                      className="w-full rounded-lg border border-border bg-surface p-2 text-[12px] font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleParseCustomLines}
+                      className="rounded-lg bg-teal px-3.5 py-1.5 text-[11px] font-semibold text-white"
+                    >
+                      Extract Rows into Review Table
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
 
