@@ -164,10 +164,11 @@ function InlineAgentChart({ chart }: { chart: AgentChartSpec }) {
               <Tooltip formatter={(val: unknown) => [formatVal(Number(val)), chart.y_label]} />
             </PieChart>
           ) : (
-            <BarChart data={chart.data} margin={{ top: 8, right: 10, left: 18, bottom: 8 }}>
+            <BarChart data={chart.data.slice(0, 6)} margin={{ top: 8, right: 16, left: 6, bottom: 8 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
               <XAxis
                 dataKey="name"
+                padding={{ left: 10, right: 14 }}
                 tick={{ fontSize: 9, fill: '#64748B' }}
                 interval={0}
                 angle={-15}
@@ -183,7 +184,7 @@ function InlineAgentChart({ chart }: { chart: AgentChartSpec }) {
                 }
               />
               <Tooltip formatter={(val: unknown) => [formatVal(Number(val)), chart.y_label]} />
-              <Bar dataKey="value" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="value" fill="#4F46E5" radius={[4, 4, 0, 0]} maxBarSize={24} />
             </BarChart>
           )}
         </ResponsiveContainer>
@@ -223,6 +224,8 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recorderCancelledRef = useRef(false);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const liveVoiceRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -243,7 +246,18 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   useEffect(() => {
     return () => {
       stopActiveTts();
-      mediaRecorderRef.current?.stop();
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        speechRecRef.current?.stop();
+      } catch {
+        // ignore
+      }
       streamRef.current?.getTracks().forEach((tr) => tr.stop());
     };
   }, []);
@@ -318,6 +332,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
         streamRef.current = stream;
         const recorder = new MediaRecorder(stream);
         const chunks: BlobPart[] = [];
+        recorderCancelledRef.current = false;
         mediaRecorderRef.current = recorder;
         setIsRecording(true);
 
@@ -328,6 +343,10 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           stream.getTracks().forEach((tr) => tr.stop());
           streamRef.current = null;
           setIsRecording(false);
+          if (recorderCancelledRef.current) {
+            setVoiceStatus(null);
+            return;
+          }
           setVoiceStatus('Transcribing voice...');
           const stt = await transcribeWithSarvam(new Blob(chunks, { type: 'audio/webm' }), langRef.current);
           setVoiceStatus(null);
@@ -370,9 +389,11 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     }
 
     const r = new Rec();
+    speechRecRef.current = r;
     r.lang = SARVAM_LANG_MAP[langRef.current] || 'en-IN';
     setIsRecording(true);
     r.onresult = (ev) => {
+      speechRecRef.current = null;
       const transcript = ev.results[0]?.[0]?.transcript || '';
       setIsRecording(false);
       if (transcript) {
@@ -382,11 +403,21 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
       }
     };
     r.onerror = () => {
+      speechRecRef.current = null;
       setIsRecording(false);
-      onFail('Mic permission blocked — type your question or tap + for quick prompts.');
+      onFail('Tap the orb to try again, or use a sample question below.');
     };
-    r.onend = () => setIsRecording(false);
-    r.start();
+    r.onend = () => {
+      speechRecRef.current = null;
+      setIsRecording(false);
+    };
+    try {
+      r.start();
+    } catch {
+      speechRecRef.current = null;
+      setIsRecording(false);
+      onFail('Mic unavailable — tap a sample question below or type.');
+    }
   };
 
   // Standard Mic Dictation button inside bottom pill (records & sends text/chart WITHOUT forced TTS unless user enables voice)
@@ -444,10 +475,31 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   const openLiveVoiceMode = () => {
     markLanguagePicked();
     setShowPromptMenu(false);
+    liveVoiceRef.current = true;
     setLiveVoiceOpen(true);
     setLiveTranscript('');
     setLiveReplyText(LANG_GREETINGS[lang]);
     setLivePhase('idle');
+    void runLiveVoiceTurn();
+  };
+
+  const stopActiveRecorder = () => {
+    recorderCancelledRef.current = true;
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      speechRecRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    streamRef.current?.getTracks().forEach((tr) => tr.stop());
+    streamRef.current = null;
+    setIsRecording(false);
   };
 
   const closeLiveVoiceMode = () => {
@@ -455,9 +507,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     setLiveVoiceOpen(false);
     setLivePhase('idle');
     setVoiceStatus(null);
-    mediaRecorderRef.current?.stop();
-    streamRef.current?.getTracks().forEach((tr) => tr.stop());
-    setIsRecording(false);
+    stopActiveRecorder();
     stopAudio();
   };
 
@@ -576,7 +626,12 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
               type="button"
               onClick={() => {
                 if (livePhase === 'listening') {
-                  mediaRecorderRef.current?.stop();
+                  if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+                    mediaRecorderRef.current.stop();
+                  } else {
+                    stopActiveRecorder();
+                    setLivePhase('idle');
+                  }
                 } else if (livePhase === 'speaking') {
                   stopAudio();
                   setLivePhase('idle');
@@ -633,13 +688,14 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
               {voiceStatus && <p className="text-[11px] font-medium text-warning">{voiceStatus}</p>}
             </div>
 
-            {livePhase === 'idle' && (
+            {(livePhase === 'idle' || livePhase === 'listening') && (
               <div className="flex flex-wrap justify-center gap-1.5 pt-1">
                 {quickPrompts.slice(0, 2).map((p) => (
                   <button
                     key={p.label}
                     type="button"
                     onClick={async () => {
+                      stopActiveRecorder();
                       setLiveTranscript(p.label);
                       setLivePhase('thinking');
                       const reply = await handleSend(p.query, false);

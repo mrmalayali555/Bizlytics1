@@ -291,8 +291,8 @@ function buildDeterministicFallback(question: string, lang: LanguageCode): Agent
  * Falls back cleanly to deterministic analytics + Sarvam translation if Gemini is unreachable.
  */
 const GEMINI_MODEL_CANDIDATES = [
-  'gemini-3-flash-preview',
   'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
   'gemini-flash-lite-latest',
 ];
 
