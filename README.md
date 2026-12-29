@@ -5,13 +5,18 @@ Theme: Empowering MSMEs through Data-Driven Intelligence
 
 ## Basic Details
 
-**Team Name:** [Enter Team Name]
+**Team Name:** Pseudo Coderzz
+
+**Team Leader:** Niranjana KS
 
 **Team Members:**
-- [Member 1 Name] - [College]
-- [Member 2 Name] - [College]
+- Niranjana KS *(Team Leader)*
+- Justin K James
+- Nikhil Dath
+- Ajay Krishna KS
 
-**Hosted Project Link (if available):** https://bizlytics1.vercel.app *(demo bypass enabled on `/overview` once deployed)*
+**Repository:** https://github.com/mrmalayali555/bizlytics2  
+**Hosted Project Link (if available):** https://bizlytics1.vercel.app *(demo bypass enabled on `/overview` once deployed from `bizlytics2`)*
 
 ## Project Description
 **Bizlytics** (*Turn supermarket data into smarter business decisions*) is an AI-powered business intelligence and decision-support platform built for Indian MSME supermarkets and retail stores. It supports both digital POS/CSV billing sheets and handwritten paper bills via OCR, turning raw transaction records into revenue KPIs, inventory reorder calculations, expiry alerts, 7-day sales decline diagnostics, demand forecasts, and grounded AI recommendations.
@@ -97,8 +102,7 @@ For Vercel server-side AI/Voice without exposing keys in client bundles, set `GE
 - Backend Analytics Unit Tests (`py -m pytest backend/tests/test_analytics.py -v`): 4/4 passed (`calculate_reorder_point`, `calculate_days_of_cover`, `simulate_what_if_scenario`, malformed CSV row preservation, business health scoring)
 
 ## Team Contributions
-- [Member 1 Name]: [Contribution]
-- [Member 2 Name]: [Contribution]
+- **Team Pseudo Coderzz (Niranjana KS, Justin K James, Nikhil Dath, Ajay Krishna KS):** Collaborative end-to-end work across retail analytics modeling, 365-day Kerala supermarket dataset calibration, React + TypeScript dashboards, FastAPI backend contracts, Sarvam Document OCR & voice integration, Gemini advisor workflows, and testing.
 
 ---
 Built for the KLWIC Business Analytics Hackathon.
