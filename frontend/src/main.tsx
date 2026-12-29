@@ -9,8 +9,6 @@ import '@/i18n';
 import './index.css';
 import App from './App';
 
-registerSW({ immediate: true });
-
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -28,12 +26,38 @@ async function enableMocking() {
       const regs = await navigator.serviceWorker.getRegistrations();
       await Promise.all(
         regs
-          .filter((r) => r.active?.scriptURL?.includes('mockServiceWorker.js') || r.installing?.scriptURL?.includes('mockServiceWorker.js'))
+          .filter(
+            (r) =>
+              r.active?.scriptURL?.includes('mockServiceWorker.js') ||
+              r.installing?.scriptURL?.includes('mockServiceWorker.js')
+          )
           .map((r) => r.unregister())
       );
     }
+    // Never auto-force window.location.reload() mid-session via autoUpdate
+    registerSW({
+      immediate: true,
+      onNeedReload() {
+        // Leave user in control instead of abruptly refreshing the active page
+      },
+    });
     return;
   }
+
+  // In mock/demo mode (e.g. Vercel without VITE_API_URL), MSW needs exclusive control of scope '/'.
+  // Unregister any previously installed PWA /sw.js worker so Workbox and MSW never fight over '/' and trigger reload loops.
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(
+      regs
+        .filter((r) => {
+          const url = r.active?.scriptURL || r.waiting?.scriptURL || r.installing?.scriptURL || '';
+          return Boolean(url) && !url.includes('mockServiceWorker.js');
+        })
+        .map((r) => r.unregister())
+    );
+  }
+
   const { worker } = await import('./mocks/browser');
   await worker.start({
     onUnhandledRequest: 'bypass',
