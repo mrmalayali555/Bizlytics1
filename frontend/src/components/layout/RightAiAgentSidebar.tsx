@@ -47,10 +47,12 @@ import {
   transcribeWithSarvam,
 } from '@/services/sarvam';
 import {
+  buildDeterministicFallback,
   runStoreAiAgent,
   type AgentAnalysisReply,
   type AgentChartSpec,
 } from '@/services/geminiAgent';
+import { askProvider } from '@/services/aiProviderClient';
 import { formatINR } from '@/utils/formatters';
 
 interface RightAiAgentSidebarProps {
@@ -324,7 +326,34 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     setIsThinking(true);
 
     try {
-      const reply = await runStoreAiAgent(q, langRef.current);
+      const providerId = (localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase();
+      const apiKey = (localStorage.getItem('bizlytics_ai_api_key') || '').trim();
+      const model = (localStorage.getItem('bizlytics_ai_model') || '').trim();
+      const baseUrl = (localStorage.getItem('bizlytics_ai_base_url') || '').trim();
+      const useCustomProvider =
+        Boolean(apiKey) && providerId !== '' && providerId !== 'gemini';
+
+      let reply: AgentAnalysisReply;
+      if (useCustomProvider) {
+        const base = buildDeterministicFallback(q, langRef.current);
+        let answer = base.answer;
+        try {
+          const out = await askProvider({
+            providerId,
+            apiKey,
+            model,
+            baseUrl,
+            question: q,
+            language: langRef.current,
+          });
+          answer = out.answer;
+        } catch {
+          // keep deterministic answer
+        }
+        reply = { ...base, answer, engine: 'analytics_fallback' };
+      } else {
+        reply = await runStoreAiAgent(q, langRef.current);
+      }
       setMessages((prev) => [...prev, reply]);
 
       if (forceVoiceOut || autoSpeak) {

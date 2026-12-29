@@ -167,9 +167,10 @@ async function callGeminiStructured<T>(
 ): Promise<{ data: T; modelUsed: string; keyUsed: number; usedSearchTool: boolean } | null> {
   const keys = getGeminiApiKeys();
   if (keys.length === 0) {
-    // Try secure server-side Vercel Edge Function / FastAPI proxy when no client key is set
-    try {
-      const proxyRes = await fetch('/api/ai', {
+    // Try secure server-side Vercel Edge Function / FastAPI proxy when no client key is set (production only)
+    if (import.meta.env.PROD) {
+      try {
+        const proxyRes = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
@@ -190,6 +191,7 @@ async function callGeminiStructured<T>(
       }
     } catch {
       // Fall back to deterministic store calculations
+    }
     }
     return null;
   }
@@ -455,7 +457,7 @@ const FILLER_TOKENS = new Set([
   'what', 'which', 'store', 'please', 'there', 'now',
 ]);
 
-function buildDeterministicFallback(question: string, lang: LanguageCode): AgentAnalysisReply {
+export function buildDeterministicFallback(question: string, lang: LanguageCode): AgentAnalysisReply {
   const ctx = buildStoreAnalyticsContext();
   const q = question.toLowerCase();
   const wantsChartExplicitly =
