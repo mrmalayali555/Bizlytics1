@@ -19,6 +19,7 @@ import { generateAdvisorNarrative, runGroundedBiChat } from '@/services/aiEngine
 import { downloadTextFile } from '@/services/chartEngine';
 import {
   AdvisorProviderSettings,
+  FormattedAiText,
   useAdvisorProviderSettings,
 } from '@/components/ui';
 import { DynamicChartRenderer } from '@/components/charts/DynamicChartRenderer';
@@ -413,7 +414,7 @@ export function AdvisorPage() {
                 <p className="text-[11px] font-bold uppercase text-on-success-soft">
                   Live AI Consultant Briefing · {briefResult.provider} ({briefResult.model})
                 </p>
-                <p className="leading-relaxed whitespace-pre-wrap">{briefResult.text}</p>
+                <FormattedAiText text={briefResult.text || ''} />
               </>
             ) : (
               <div className="space-y-1">
@@ -462,7 +463,7 @@ export function AdvisorPage() {
                     <strong>AI Error:</strong> {item.error}
                   </p>
                 )}
-                {item.aiAnswer && <p className="text-[13px] leading-relaxed text-on-surface whitespace-pre-wrap">{item.aiAnswer}</p>}
+                {item.aiAnswer && <FormattedAiText text={item.aiAnswer} />}
                 <p className="text-[12px] text-text-secondary">
                   <strong>Verified Calculation ({item.source} · {item.period}):</strong> {item.summary}
                 </p>

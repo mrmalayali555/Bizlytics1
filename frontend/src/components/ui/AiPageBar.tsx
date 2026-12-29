@@ -10,6 +10,7 @@ import {
   type PageAiBriefResult,
 } from '@/services/geminiAgent';
 import { playTtsAudio, stopActiveTts } from '@/services/sarvam';
+import { FormattedAiText } from './FormattedAiText';
 
 interface AiPageBarProps {
   moduleTitle: string;
@@ -143,7 +144,9 @@ export function AiPageBar({
           </div>
 
           <div className="flex items-start justify-between gap-2">
-            <p className="leading-relaxed text-on-surface">{brief.summary}</p>
+            <div className="min-w-0 flex-1">
+              <FormattedAiText text={brief.summary} compact />
+            </div>
             <button
               type="button"
               onClick={() => {

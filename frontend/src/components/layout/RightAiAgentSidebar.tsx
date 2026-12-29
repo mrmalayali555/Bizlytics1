@@ -44,6 +44,7 @@ import {
   transcribeWithSarvam,
 } from '@/services/sarvam';
 import { DynamicChartRenderer } from '@/components/charts/DynamicChartRenderer';
+import { FormattedAiText } from '@/components/ui';
 import { useTranslatedTextMap } from '@/hooks/useTranslatedCopy';
 
 interface RightAiAgentSidebarProps {
@@ -618,9 +619,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
 
                   {/* Real AI Explanation (ONLY shown when live AI actually responded!) */}
                   {msg.aiStatus === 'live_ai' && msg.aiAnswer && (
-                    <div className="text-[13px] leading-relaxed text-on-surface whitespace-pre-wrap">
-                      {msg.aiAnswer}
-                    </div>
+                    <FormattedAiText text={msg.aiAnswer} />
                   )}
 
                   {/* Verified Deterministic Calculation Block */}
@@ -740,7 +739,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                 </span>
               </div>
               {streamingText ? (
-                <p className="text-[12px] leading-relaxed text-on-surface whitespace-pre-wrap">{streamingText}</p>
+                <FormattedAiText text={streamingText} compact />
               ) : (
                 <div className="space-y-1.5">
                   <div className="h-2.5 w-3/4 animate-pulse rounded bg-surface-subtle" />

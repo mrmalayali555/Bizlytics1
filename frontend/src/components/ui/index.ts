@@ -19,3 +19,4 @@ export {
   type AdvisorProviderSettingsState,
 } from './AdvisorProviderSettings';
 export { AiPageBar } from './AiPageBar';
+export { FormattedAiText } from './FormattedAiText';
