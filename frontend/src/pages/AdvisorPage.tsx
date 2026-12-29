@@ -1,653 +1,584 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Copy, Globe, Mic, MicOff, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Database,
+  Download,
+  Filter,
+  KeyRound,
+  Sparkles,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import type { ActionDecision, AdvisorAskResponse, AdvisorProvider, LanguageCode } from '@contracts/types';
-import {
-  useAdvisorProviders,
-  useAdvisorRecommendations,
-  useAskAdvisor,
-  useProfitIntelligence,
-  useRespondAdvisorAction,
-} from '@/api/hooks';
-import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import {
-  ANALYSED_WINDOW_LABEL,
-  buildDeterministicFallback,
-  getDynamicSuggestedQuestions,
-  isGeminiConfigured,
-  probeGeminiServerProxy,
-  runStoreAiAgent,
-} from '@/services/geminiAgent';
-import { askProvider } from '@/services/aiProviderClient';
-import { isSarvamConfigured, playTtsAudio, probeSarvamServerProxy, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
+import type { AdvisorProvider, LanguageCode } from '@contracts/types';
+import type { DataBackedRecommendation, DynamicChartSpec } from '@/types/bi';
+import { useAdvisorProviders } from '@/api/hooks';
+import { useDatasetStore } from '@/services/datasetStore';
+import { executeAnalyticalQuery, runAdvisorAudit } from '@/services/biQueryEngine';
+import { generateAdvisorNarrative, runGroundedBiChat } from '@/services/aiEngine';
+import { downloadTextFile } from '@/services/chartEngine';
 import {
   AdvisorProviderSettings,
-  RecommendationPanel,
-  StateBoundary,
   useAdvisorProviderSettings,
 } from '@/components/ui';
+import { DynamicChartRenderer } from '@/components/charts/DynamicChartRenderer';
 import { formatINR } from '@/utils/formatters';
 
-const SUPERMARKET_PROMPTS = [
-  'Why did my sales decrease this week?',
-  'Which products should I reorder?',
-  'Which products should I stop purchasing?',
-  'How much money is tied up in unsold stock?',
-  'Which products are expiring soon?',
-  'Which categories generate the highest profit?',
-  'What should I do to improve sales this month?',
-];
-
 export function AdvisorPage() {
-  const { t, i18n } = useTranslation();
+  const { i18n } = useTranslation();
+  const lang = (i18n.language || 'en') as LanguageCode;
   const providersQ = useAdvisorProviders();
-  const recQ = useAdvisorRecommendations();
-  const profitQ = useProfitIntelligence('30d');
-  const askMut = useAskAdvisor();
-  const respondMut = useRespondAdvisorAction();
+  const { datasets, activeDataset, activeId, setActiveDatasetId } = useDatasetStore();
 
-  const [question, setQuestion] = useState('');
-  const [thread, setThread] = useState<AdvisorAskResponse[]>(() => {
-    try {
-      const raw = localStorage.getItem('bizlytics_advisor_page_thread_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return [];
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('bizlytics_advisor_page_thread_v1', JSON.stringify(thread.slice(-15)));
-    } catch {
-      // ignore
-    }
-  }, [thread]);
-  const [listening, setListening] = useState(false);
-  const [voiceNote, setVoiceNote] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Multi-provider AI settings (stored only in this browser).
-  const remoteProviders = useMemo<AdvisorProvider[]>(() => providersQ.data?.providers ?? [], [providersQ.data]);
+  const remoteProviders = useMemo<AdvisorProvider[]>(
+    () => providersQ.data?.providers ?? [],
+    [providersQ.data]
+  );
   const aiSettings = useAdvisorProviderSettings(remoteProviders);
-  const providers = aiSettings.providers;
 
-  // Interactive What-If Profit Simulator state (Fixed + Variable cost separation)
+  // Advisor Filters
+  const [periodPreset, setPeriodPreset] = useState<'7d' | '30d' | '90d' | '365d' | 'all'>('30d');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [areaFilter, setAreaFilter] = useState<string>('all');
+
+  // Executive AI Briefing state (honest — NEVER fabricates AI text)
+  const [briefLoading, setBriefLoading] = useState(false);
+  const [briefResult, setBriefResult] = useState<{
+    status: 'live_ai' | 'ai_unavailable' | 'ai_error';
+    text?: string;
+    provider?: string;
+    model?: string;
+    error?: string;
+  } | null>(null);
+
+  // Ask-a-question state
+  const [customQuestion, setCustomQuestion] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [qaHistory, setQaHistory] = useState<Array<{
+    id: string;
+    q: string;
+    aiStatus: string;
+    provider?: string;
+    model?: string;
+    aiAnswer?: string;
+    error?: string;
+    summary: string;
+    period: string;
+    source: string;
+    chart?: DynamicChartSpec;
+  }>>([]);
+
+  // What-If Simulator (grounded directly in selected dataset totals — zero hardcoded fallbacks!)
   const [pricePct, setPricePct] = useState(0);
   const [costPct, setCostPct] = useState(0);
   const [demandPct, setDemandPct] = useState(0);
   const [extraDiscountPct, setExtraDiscountPct] = useState(0);
-  const [fixedCostInr, setFixedCostInr] = useState(245000); // Demo monthly fixed store overhead (rent, staff, chillers)
+  const [fixedCostInr, setFixedCostInr] = useState(245000);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const lang = (i18n.language || 'en') as LanguageCode;
-  const sarvamReady = isSarvamConfigured();
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    activeDataset.productCatalog?.forEach((p) => set.add(p.category));
+    activeDataset.rows.forEach((r) => {
+      if (r.category) set.add(r.category);
+    });
+    return Array.from(set).sort();
+  }, [activeDataset]);
 
-  const baseSales = profitQ.data?.summary.net_sales_inr || 4694834;
-  const baseCogs = profitQ.data?.summary.cogs_inr || 3639560;
-  const baseGrossProfit = baseSales - baseCogs;
-  const baseNetOperatingProfit = baseGrossProfit - fixedCostInr;
-  const baseMargin = baseSales > 0 ? Number(((baseGrossProfit / baseSales) * 100).toFixed(1)) : 0;
+  const recommendations: DataBackedRecommendation[] = useMemo(
+    () =>
+      runAdvisorAudit(activeDataset, {
+        periodPreset,
+        category: categoryFilter,
+        area: areaFilter,
+      }),
+    [activeDataset, periodPreset, categoryFilter, areaFilter]
+  );
+
+  // Real dynamic charts derived from active dataset
+  const trendChart = useMemo(() => {
+    if (!activeDataset.hasMetric.date || !activeDataset.hasMetric.revenue) return null;
+    const res = executeAnalyticalQuery(
+      {
+        operation: 'time_series',
+        metric: 'revenue',
+        secondaryMetric: activeDataset.hasMetric.profit ? 'profit' : undefined,
+        periodPreset: periodPreset === 'all' ? 'all_time' : `last_${periodPreset}` as 'last_30d',
+        granularity: periodPreset === '365d' ? 'monthly' : 'daily',
+        requestedChartType: activeDataset.hasMetric.profit ? 'multi_series' : 'line',
+        wantsChart: true,
+      },
+      activeDataset
+    );
+    return res.chart || null;
+  }, [activeDataset, periodPreset]);
+
+  const categoryChart = useMemo(() => {
+    if (!activeDataset.hasMetric.category) return null;
+    const res = executeAnalyticalQuery(
+      {
+        operation: 'category_breakdown',
+        metric: 'revenue',
+        requestedChartType: activeDataset.hasMetric.profit ? 'grouped_bar' : 'bar',
+        wantsChart: true,
+      },
+      activeDataset
+    );
+    return res.chart || null;
+  }, [activeDataset]);
+
+  // Simulator numbers derived from real active dataset
+  const baseMetrics = useMemo(() => {
+    let rev = 0;
+    let cost = 0;
+    if (activeDataset.dailySeries?.length) {
+      const days = periodPreset === '7d' ? 7 : periodPreset === '90d' ? 90 : periodPreset === '365d' ? 365 : periodPreset === 'all' ? activeDataset.dailySeries.length : 30;
+      const slice = activeDataset.dailySeries.slice(-days);
+      rev = slice.reduce((s, d) => s + d.revenue, 0);
+      cost = slice.reduce((s, d) => s + d.cost, 0);
+    } else {
+      rev = activeDataset.rows.reduce((s, r) => s + (r.revenue || 0), 0);
+      cost = activeDataset.rows.reduce((s, r) => s + (r.cost || 0), 0);
+    }
+    return { rev, cost, hasCost: cost > 0 };
+  }, [activeDataset, periodPreset]);
 
   const volFactor = 1 + demandPct / 100;
   const priceFactor = (1 + pricePct / 100) * (1 - extraDiscountPct / 100);
-  const simSales = Math.round(baseSales * priceFactor * volFactor);
-  const simCogs = Math.round(baseCogs * (1 + costPct / 100) * volFactor);
-  const simProfit = simSales - simCogs;
-  const simNetOperatingProfit = simProfit - fixedCostInr;
-  const profitDiffInr = simNetOperatingProfit - baseNetOperatingProfit;
-  const simMarginNum = simSales > 0 ? Number(((simProfit / simSales) * 100).toFixed(1)) : 0;
-  const marginDiffPct = Number((simMarginNum - baseMargin).toFixed(1));
+  const simSales = Math.round(baseMetrics.rev * priceFactor * volFactor);
+  const simCogs = Math.round(baseMetrics.cost * (1 + costPct / 100) * volFactor);
+  const baseNet = baseMetrics.rev - baseMetrics.cost - fixedCostInr;
+  const simNet = simSales - simCogs - fixedCostInr;
+  const profitDiff = simNet - baseNet;
+  const simMargin = simSales > 0 && baseMetrics.hasCost ? Number((((simSales - simCogs) / simSales) * 100).toFixed(1)) : 0;
 
-  const handleAsk = async (qText: string) => {
-    const clean = qText.trim();
-    if (!clean) return;
-    setQuestion('');
-    setVoiceNote(null);
+  const handleGenerateBrief = async () => {
+    setBriefLoading(true);
+    try {
+      const out = await generateAdvisorNarrative({
+        dataset: activeDataset,
+        language: lang,
+        focusQuestion: areaFilter !== 'all' ? `Focus deeply on ${areaFilter}.` : undefined,
+      });
+      if (out.ok) {
+        setBriefResult({ status: 'live_ai', text: out.text, provider: out.provider, model: out.model });
+      } else {
+        setBriefResult({
+          status: out.unavailable ? 'ai_unavailable' : 'ai_error',
+          error: out.error,
+        });
+      }
+    } finally {
+      setBriefLoading(false);
+    }
+  };
 
-    const res = await askMut.mutateAsync({
-      question: clean,
-      language: lang,
-      ...aiSettings.requestFields,
+  const handleAsk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = customQuestion.trim();
+    if (!q || asking) return;
+    setCustomQuestion('');
+    setAsking(true);
+    try {
+      const { message } = await runGroundedBiChat({
+        question: q,
+        dataset: activeDataset,
+        language: lang,
+        history: [],
+        context: { datasetId: activeDataset.id },
+      });
+      setQaHistory((prev) => [
+        {
+          id: message.id,
+          q,
+          aiStatus: message.aiStatus,
+          provider: message.provider,
+          model: message.model,
+          aiAnswer: message.aiAnswer,
+          error: message.errorMessage,
+          summary: message.verifiedResult?.summaryText || '',
+          period: message.dataPeriod,
+          source: message.dataSource,
+          chart: message.charts?.[0],
+        },
+        ...prev,
+      ]);
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  const handleExportAdvisorReport = () => {
+    const lines = [
+      `# Bizlytics AI Business Advisor Report`,
+      `- **Dataset:** ${activeDataset.name}`,
+      `- **Period Filter:** ${periodPreset}`,
+      `- **Category Filter:** ${categoryFilter}`,
+      `- **Generated:** ${new Date().toISOString()}`,
+      '',
+    ];
+    if (briefResult?.status === 'live_ai' && briefResult.text) {
+      lines.push(`## Executive AI Summary (${briefResult.provider} · ${briefResult.model})`, '', briefResult.text, '');
+    }
+    lines.push('## Data-Backed Recommendations', '');
+    recommendations.forEach((r, i) => {
+      lines.push(`### ${i + 1}. [${r.priority.toUpperCase()}] ${r.title}`);
+      lines.push(`- **Area:** ${r.area}`);
+      lines.push(`- **Data Source:** ${r.dataSource}`);
+      lines.push(`- **Data Period:** ${r.dataPeriod}`);
+      lines.push(`- **Evidence:** ${r.observedEvidence}`);
+      lines.push(`- **Reasoning:** ${r.reasoning}`);
+      lines.push(`- **Action:** ${r.recommendedAction}`);
+      lines.push(`- **Estimated Impact:** ${r.estimatedImpact}`);
+      lines.push(`- **Limitations:** ${r.limitations}`, '');
     });
-
-    const usesGemini =
-      aiSettings.providerId === 'gemini' &&
-      (isGeminiConfigured() || (await probeGeminiServerProxy()));
-    const hasProviderKey = usesGemini || Boolean(aiSettings.apiKey.trim());
-
-    let finalAnswer = res.answer;
-    let finalEngine = res.ai_engine;
-    let finalFallback = res.fallback_reason ?? null;
-    let finalRecommendation = res.recommendation;
-    let finalProvider = res.ai_provider ?? (aiSettings.providerId || null);
-    let finalModel = res.ai_model ?? (aiSettings.model.trim() || null);
-
-    if (hasProviderKey) {
-      try {
-        if (usesGemini) {
-          const liveAi = await runStoreAiAgent(clean, lang);
-          finalAnswer = liveAi.answer;
-          finalEngine = liveAi.engine;
-          finalProvider = liveAi.engine === 'gemini' ? 'gemini' : null;
-          finalModel = liveAi.engine === 'gemini' ? liveAi.modelUsed || 'gemini' : null;
-          finalFallback =
-            liveAi.engine === 'gemini'
-              ? null
-              : 'Deterministic Store Analytics fallback used (Gemini key/proxy unavailable or returned fallback).';
-          finalRecommendation = {
-            ...res.recommendation,
-            category: 'AI Business Analysis',
-            title: liveAi.recommended_action,
-            observed: liveAi.direct_answer || liveAi.answer,
-            supporting_data:
-              liveAi.supporting_numbers?.map((v, idx) => ({
-                label: `Metric ${idx + 1}`,
-                value: v,
-                source_module: 'Store Analytics',
-              })) || res.recommendation.supporting_data,
-            why_it_matters: liveAi.explanation || res.recommendation.why_it_matters,
-            recommended_action: liveAi.recommended_action,
-            route: liveAi.route || res.recommendation.route,
-          };
-        } else {
-          const out = await askProvider({
-            providerId: aiSettings.providerId,
-            apiKey: aiSettings.apiKey.trim(),
-            model: aiSettings.model.trim(),
-            baseUrl: aiSettings.baseUrl.trim(),
-            question: clean,
-            language: lang,
-          });
-          finalAnswer = out.answer;
-          finalEngine = 'analytics_fallback';
-          finalFallback = null;
-        }
-      } catch (err) {
-        const raw = err instanceof Error ? err.message : 'Provider call failed';
-        finalProvider = null;
-        finalModel = null;
-        finalFallback = raw.toLowerCase().includes('failed to fetch')
-          ? 'Browser blocked direct provider call — fell back to local analytics.'
-          : raw;
-      }
-    } else {
-      const det = buildDeterministicFallback(clean, lang);
-      finalAnswer = det.answer;
-      if (lang !== 'en' && (sarvamReady || (await probeSarvamServerProxy()))) {
-        finalAnswer = (await translateWithSarvam(det.answer, lang, 'en')).translatedText;
-      }
-      finalEngine = 'analytics_fallback';
-      finalProvider = null;
-      finalModel = null;
-      finalFallback = `Calculated offline (${ANALYSED_WINDOW_LABEL}) — no AI LLM invoked.`;
-      finalRecommendation = {
-        ...res.recommendation,
-        category: 'Deterministic Analytics',
-        title: det.recommended_action,
-        observed: det.direct_answer || finalAnswer,
-        supporting_data:
-          det.supporting_numbers?.map((v, idx) => ({
-            label: `Metric ${idx + 1}`,
-            value: v,
-            source_module: 'POS & Stock Ledger',
-          })) || res.recommendation.supporting_data,
-        why_it_matters: det.explanation || res.recommendation.why_it_matters,
-        recommended_action: det.recommended_action,
-        route: det.route || res.recommendation.route,
-      };
-    }
-
-    setThread((prev) => [
-      ...prev,
-      {
-        ...res,
-        answer: finalAnswer,
-        ai_engine: finalEngine,
-        is_fallback: finalEngine !== 'gemini',
-        ai_provider: finalProvider,
-        ai_model: finalModel,
-        fallback_reason: finalFallback,
-        recommendation: finalRecommendation,
-      },
-    ]);
+    downloadTextFile(`bizlytics-advisor-${periodPreset}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
   };
-
-  const handleVoice = async () => {
-    if (listening) {
-      mediaRecorderRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    const canUseSarvamVoice = sarvamReady || (await probeSarvamServerProxy());
-    if (canUseSarvamVoice && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const rec = new MediaRecorder(stream);
-        const chunks: BlobPart[] = [];
-        mediaRecorderRef.current = rec;
-        setListening(true);
-        setVoiceNote('Recording via Sarvam Saaras voice AI... tap Voice again to stop.');
-        rec.ondataavailable = (ev) => {
-          if (ev.data.size > 0) chunks.push(ev.data);
-        };
-        rec.onstop = async () => {
-          stream.getTracks().forEach((tr) => tr.stop());
-          const stt = await transcribeWithSarvam(new Blob(chunks, { type: 'audio/webm' }), lang);
-          if (stt?.transcript) setQuestion(stt.transcript);
-          setVoiceNote(stt?.transcript ? 'Captured via Sarvam Voice STT' : 'Stopped recording.');
-          setListening(false);
-        };
-        rec.start();
-        return;
-      } catch {
-        setListening(false);
-      }
-    }
-
-    const w = window as unknown as {
-      SpeechRecognition?: new () => { lang: string; start: () => void; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; onend: () => void };
-      webkitSpeechRecognition?: new () => { lang: string; start: () => void; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; onend: () => void };
-    };
-    const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Rec) {
-      setQuestion(SUPERMARKET_PROMPTS[1]);
-      setVoiceNote('Browser mic unavailable here — filled sample supermarket question.');
-      return;
-    }
-    const r = new Rec();
-    r.lang = `${lang}-IN`;
-    setListening(true);
-    r.onresult = (e) => {
-      setQuestion(e.results[0]?.[0]?.transcript || '');
-      setListening(false);
-    };
-    r.onerror = () => setListening(false);
-    r.onend = () => setListening(false);
-    r.start();
-  };
-
-  const handleDecision = async (payload: { actionId: string; decision: ActionDecision; note?: string }) => {
-    const rec = await respondMut.mutateAsync({
-      actionId: payload.actionId,
-      body: { decision: payload.decision, note: payload.note },
-    });
-    setToastMsg(`Decision "${rec.status}" recorded for "${rec.title}".`);
-  };
-
-  const data = recQ.data;
-  const isEmpty = !recQ.isLoading && !recQ.isError && (!data || data.recommendations.length === 0);
 
   return (
-    <StateBoundary
-      isLoading={recQ.isLoading}
-      isError={recQ.isError}
-      isEmpty={isEmpty}
-      dataQuality={data?.data_quality}
-      onRetry={() => void recQ.refetch()}
-    >
-      <div className="flex flex-col gap-6">
-        {toastMsg && (
-          <div role="status" className="flex items-center justify-between rounded-xl border border-success/30 bg-success-soft px-4 py-2.5 text-[13px] font-medium text-on-success-soft">
-            <span className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-success" />
-              {toastMsg}
-            </span>
-            <button type="button" onClick={() => setToastMsg(null)} className="text-xs font-semibold underline">
-              Dismiss
+    <div className="flex flex-col gap-6">
+      {/* Top Dataset + Filter Bar */}
+      <section className="card-surface p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[18px] font-semibold text-on-surface flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-accent" />
+              <span>AI Business Advisor &amp; Consultant</span>
+            </h2>
+            <p className="text-[13px] text-text-secondary">
+              Every recommendation is derived from actual dataset calculations — never generic predefined tips.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportAdvisorReport}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-3 py-2 text-[12px] font-semibold text-on-surface hover:border-accent"
+          >
+            <Download className="h-4 w-4" />
+            <span>Export Report (.md)</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span className="flex items-center gap-1"><Database className="h-3.5 w-3.5" /> Dataset Source</span>
+            <select
+              value={activeId}
+              onChange={(e) => {
+                setActiveDatasetId(e.target.value);
+                setCategoryFilter('all');
+                setBriefResult(null);
+              }}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] font-medium text-on-surface"
+            >
+              {datasets.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.sourceKind === 'database' ? 'DB: ' : 'File: '}{d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span className="flex items-center gap-1"><Filter className="h-3.5 w-3.5" /> Analysis Period</span>
+            <select
+              value={periodPreset}
+              onChange={(e) => setPeriodPreset(e.target.value as typeof periodPreset)}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] font-medium text-on-surface"
+            >
+              <option value="7d">Latest 7 Days</option>
+              <option value="30d">Latest 30 Days</option>
+              <option value="90d">Latest 90 Days</option>
+              <option value="365d">Full Year (365D)</option>
+              <option value="all">All Records</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span>Category Filter</span>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] font-medium text-on-surface"
+            >
+              <option value="all">All Categories</option>
+              {availableCategories.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span>Focus Area</span>
+            <select
+              value={areaFilter}
+              onChange={(e) => setAreaFilter(e.target.value)}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] font-medium text-on-surface"
+            >
+              <option value="all">All Areas</option>
+              <option value="Sales Recovery">Sales Recovery</option>
+              <option value="Products">Products</option>
+              <option value="Promotions">Promotions</option>
+              <option value="Pricing & Margins">Pricing &amp; Margins</option>
+              <option value="Bundling">Bundling</option>
+              <option value="Inventory">Inventory</option>
+            </select>
+          </label>
+        </div>
+
+        <AdvisorProviderSettings settings={aiSettings} />
+
+        {/* Generate Executive AI Narrative + Ask a Question */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={briefLoading}
+            onClick={() => void handleGenerateBrief()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-white hover:bg-accent disabled:opacity-50"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>{briefLoading ? 'Generating AI Briefing...' : 'Generate AI Consultant Briefing'}</span>
+          </button>
+
+          <form onSubmit={(e) => void handleAsk(e)} className="flex flex-1 min-w-[260px] gap-2">
+            <input
+              type="text"
+              value={customQuestion}
+              onChange={(e) => setCustomQuestion(e.target.value)}
+              placeholder="Ask Advisor a specific question or request a chart..."
+              className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-[13px] focus:border-accent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!customQuestion.trim() || asking}
+              className="rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary disabled:opacity-50"
+            >
+              {asking ? 'Analysing...' : 'Ask'}
             </button>
+          </form>
+        </div>
+
+        {/* Executive AI Briefing Result (HONEST) */}
+        {briefResult && (
+          <div
+            className={`rounded-xl border p-4 text-[13px] space-y-1.5 ${
+              briefResult.status === 'live_ai'
+                ? 'border-success/30 bg-success-soft/40 text-on-surface'
+                : 'border-warning/40 bg-warning-soft/50 text-on-warning-soft'
+            }`}
+          >
+            {briefResult.status === 'live_ai' ? (
+              <>
+                <p className="text-[11px] font-bold uppercase text-on-success-soft">
+                  Live AI Consultant Briefing · {briefResult.provider} ({briefResult.model})
+                </p>
+                <p className="leading-relaxed whitespace-pre-wrap">{briefResult.text}</p>
+              </>
+            ) : (
+              <div className="space-y-1">
+                <p className="flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>AI service unavailable: {briefResult.error}</span>
+                </p>
+                <p className="text-[12px]">
+                  No fabricated AI summary was generated. Review the verified data-backed recommendations computed deterministically below, or{' '}
+                  <Link to="/settings" className="inline-flex items-center gap-0.5 font-semibold underline">
+                    <KeyRound className="h-3 w-3" /> configure an AI API key
+                  </Link>.
+                </p>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Top Ask Bizlytics Card (matching Stitch 9._ai_business_advisor) */}
-        <section className="card-surface p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-accent" />
-              <h2 className="text-[15px] font-semibold text-on-surface">Ask Bizlytics about your business...</h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-surface border border-border px-2.5 py-1 text-[11px] font-medium text-text-secondary">
-                {ANALYSED_WINDOW_LABEL}
-              </span>
-              {data && (
-                <span className="rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
-                  {isGeminiConfigured() ? 'Gemini Configured' : 'Deterministic Fallback Active'}
-                </span>
-              )}
-              {thread.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setThread([])}
-                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:text-error"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Clear History</span>
-                </button>
-              )}
-              <div className="relative flex items-center">
-                <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-secondary" />
-                <select
-                  aria-label="Advisor language"
-                  value={lang}
-                  onChange={(e) => setAppLanguage(e.target.value as LanguageCode)}
-                  className="h-8 rounded-lg border border-border bg-surface pl-7 pr-2 text-[12px] font-medium"
-                >
-                  {SUPPORTED_LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.nativeLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <AdvisorProviderSettings settings={aiSettings} />
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleAsk(question);
-            }}
-            className="flex flex-col sm:flex-row gap-2.5"
-          >
-            <input
-              type="text"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              placeholder={t('advisor.placeholder')}
-              className="flex-1 rounded-lg border border-border bg-surface px-4 py-2.5 text-[14px] text-on-surface placeholder:text-text-secondary focus:border-accent focus:outline-none"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => void handleVoice()}
-                className={`touch-target inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2.5 text-[13px] font-semibold ${
-                  listening
-                    ? 'bg-error text-white'
-                    : 'border border-border bg-white text-on-surface hover:bg-surface-subtle'
-                }`}
-              >
-                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                <span>{t('advisor.voiceBtn')}</span>
-              </button>
-              <button
-                type="submit"
-                disabled={!question.trim() || askMut.isPending}
-                className="touch-target rounded-lg bg-accent px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-primary disabled:opacity-50"
-              >
-                {askMut.isPending ? 'Thinking...' : t('advisor.askBtn')}
-              </button>
-            </div>
-          </form>
-
-          {voiceNote && <p className="text-[12px] font-medium text-accent">{voiceNote}</p>}
-
-          <div className="flex flex-wrap gap-2">
-            {[...getDynamicSuggestedQuestions().map((q) => q.query), ...SUPERMARKET_PROMPTS]
-              .filter((v, idx, arr) => arr.indexOf(v) === idx)
-              .slice(0, 7)
-              .map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => void handleAsk(p)}
-                className="rounded-full border border-border bg-surface px-3 py-1.5 text-[12px] font-medium text-on-surface hover:border-accent"
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-
-          {thread.length > 0 && (
-            <div className="space-y-4 border-t border-border pt-4">
-              {thread.map((msg) => (
-                <div key={msg.query_id} className="space-y-2.5">
-                  <p className="text-[12px] font-semibold text-text-secondary">Q: {msg.question}</p>
-                  <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
-                    <p className="text-[14px] leading-relaxed text-on-surface">{msg.answer}</p>
-                    <div className="flex items-center gap-1 border-t border-border/60 pt-2 text-text-secondary">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(msg.answer);
-                            setCopiedId(msg.query_id);
-                            setTimeout(() => setCopiedId((c) => (c === msg.query_id ? null : c)), 1800);
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        aria-label="Copy response"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-surface-card hover:text-on-surface"
-                      >
-                        {copiedId === msg.query_id ? <Check className="h-3.5 w-3.5 text-teal" /> : <Copy className="h-3.5 w-3.5" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (speakingId === msg.query_id) {
-                            stopActiveTts();
-                            setSpeakingId(null);
-                          } else {
-                            setSpeakingId(msg.query_id);
-                            void playTtsAudio(msg.answer, lang, () =>
-                              setSpeakingId((c) => (c === msg.query_id ? null : c))
-                            );
-                          }
-                        }}
-                        aria-label={speakingId === msg.query_id ? 'Stop voice' : 'Read response aloud'}
-                        className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium ${
-                          speakingId === msg.query_id
-                            ? 'bg-teal-soft text-on-teal-soft'
-                            : 'hover:bg-surface-card hover:text-on-surface'
-                        }`}
-                      >
-                        {speakingId === msg.query_id ? (
-                          <>
-                            <Square className="h-3 w-3" />
-                            <span>Stop</span>
-                          </>
-                        ) : (
-                          <Volume2 className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-text-secondary">
-                    {msg.ai_provider
-                      ? `Answered via ${providers.find((p) => p.id === msg.ai_provider)?.label ?? msg.ai_provider}${
-                          msg.ai_model ? ` · ${msg.ai_model}` : ''
-                        }`
-                      : 'Answered by the built-in deterministic analytics engine'}
-                    {msg.fallback_reason ? ` — ${msg.fallback_reason}` : ''}
+        {/* Advisor Q&A Results */}
+        {qaHistory.length > 0 && (
+          <div className="space-y-3 border-t border-border pt-4">
+            {qaHistory.map((item) => (
+              <div key={item.id} className="rounded-xl border border-border bg-surface p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[13px] font-semibold text-on-surface">Q: {item.q}</p>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    item.aiStatus === 'live_ai' ? 'bg-success-soft text-on-success-soft' : 'bg-warning-soft text-on-warning-soft'
+                  }`}>
+                    {item.aiStatus === 'live_ai' ? `Live AI · ${item.provider}` : 'AI Unavailable · Verified Calculation'}
+                  </span>
+                </div>
+                {item.error && (
+                  <p className="text-[11px] text-on-warning-soft bg-warning-soft/50 rounded px-2.5 py-1.5">
+                    <strong>AI Error:</strong> {item.error}
                   </p>
-                  <RecommendationPanel
-                    recommendation={msg.recommendation}
-                    showDecisionControls
-                    isSubmitting={respondMut.isPending}
-                    onRespond={(payload) => void handleDecision(payload)}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* 2-Column Workspace: Analyst Findings (7 cols) + What-If Profit Simulator (5 cols) */}
-        <section className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
-          <div className="xl:col-span-7 flex flex-col gap-4">
-            <h2 className="text-[15px] font-semibold text-on-surface">Analyst Findings &amp; Action Plan</h2>
-            {data?.recommendations.map((rec) => (
-              <RecommendationPanel
-                key={rec.action_id}
-                recommendation={rec}
-                showDecisionControls
-                isSubmitting={respondMut.isPending}
-                onRespond={(payload) => void handleDecision(payload)}
-              />
+                )}
+                {item.aiAnswer && <p className="text-[13px] leading-relaxed text-on-surface whitespace-pre-wrap">{item.aiAnswer}</p>}
+                <p className="text-[12px] text-text-secondary">
+                  <strong>Verified Calculation ({item.source} · {item.period}):</strong> {item.summary}
+                </p>
+                {item.chart && <DynamicChartRenderer spec={item.chart} />}
+              </div>
             ))}
           </div>
+        )}
+      </section>
 
-          {/* Interactive What-If Profit Simulator */}
-          <div className="xl:col-span-5 flex flex-col gap-4">
-            <article className="card-surface p-5 space-y-5">
-              <header>
-                <h2 className="text-[15px] font-semibold text-on-surface">What-If Profit Simulator</h2>
-                <p className="text-[12px] text-text-secondary">
-                  Test selling price, supplier cost, and demand changes against your 30-day store numbers
-                </p>
-              </header>
+      {/* Dynamic Charts from Selected Dataset */}
+      {(trendChart || categoryChart) && (
+        <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          {trendChart && <DynamicChartRenderer spec={trendChart} />}
+          {categoryChart && <DynamicChartRenderer spec={categoryChart} />}
+        </section>
+      )}
 
-              <div className="space-y-4">
-                <div>
-                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
-                    <span>Selling Price Adjustment</span>
-                    <span className="text-accent tabular-nums">
-                      {pricePct > 0 ? '+' : ''}
-                      {pricePct}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-5}
-                    max={10}
-                    value={pricePct}
-                    onChange={(e) => setPricePct(Number(e.target.value))}
-                    className="w-full accent-accent cursor-pointer"
-                  />
-                </div>
+      {/* Main 2-Column Workspace: Data-Backed Recommendations + What-If Simulator */}
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
+        <div className="xl:col-span-7 flex flex-col gap-4">
+          <h3 className="text-[15px] font-semibold text-on-surface">
+            Data-Backed Recommendations ({recommendations.length})
+          </h3>
 
-                <div>
-                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
-                    <span>Supplier Purchase Cost Change</span>
-                    <span className="text-warning tabular-nums">
-                      {costPct > 0 ? '+' : ''}
-                      {costPct}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-5}
-                    max={10}
-                    value={costPct}
-                    onChange={(e) => setCostPct(Number(e.target.value))}
-                    className="w-full accent-primary cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
-                    <span>Expected Customer Demand</span>
-                    <span className="text-on-teal-soft tabular-nums">
-                      {demandPct > 0 ? '+' : ''}
-                      {demandPct}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-15}
-                    max={20}
-                    value={demandPct}
-                    onChange={(e) => setDemandPct(Number(e.target.value))}
-                    className="w-full accent-teal cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
-                    <span>Extra Store Discount</span>
-                    <span className="text-error tabular-nums">{extraDiscountPct}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={8}
-                    step={0.5}
-                    value={extraDiscountPct}
-                    onChange={(e) => setExtraDiscountPct(Number(e.target.value))}
-                    className="w-full accent-error cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 flex justify-between text-[12px] font-semibold">
-                    <span>Fixed Operating Overhead (Rent/Staff/Power ₹)</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={10000}
-                    value={fixedCostInr}
-                    onChange={(e) => setFixedCostInr(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
-                <div className="grid grid-cols-2 gap-3 text-[12px]">
-                  <div>
-                    <p className="text-[11px] font-medium text-text-secondary">Current Net Profit (after fixed)</p>
-                    <p className="mt-0.5 text-[16px] font-bold text-on-surface tabular-nums">
-                      {formatINR(baseNetOperatingProfit)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-medium text-text-secondary">Scenario Net Profit</p>
-                    <p className="mt-0.5 text-[16px] font-bold text-teal tabular-nums">
-                      {formatINR(simNetOperatingProfit)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-medium text-text-secondary">Profit Difference</p>
-                    <p className={`mt-0.5 text-[15px] font-bold tabular-nums ${profitDiffInr >= 0 ? 'text-teal' : 'text-error'}`}>
-                      {profitDiffInr >= 0 ? '+' : ''}
-                      {formatINR(profitDiffInr)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-medium text-text-secondary">Gross Margin (Diff)</p>
-                    <p className="mt-0.5 text-[15px] font-bold text-primary tabular-nums">
-                      {simMarginNum}% ({marginDiffPct >= 0 ? '+' : ''}{marginDiffPct}%)
-                    </p>
-                  </div>
-                </div>
-                <p className="border-t border-border pt-2 text-[11px] text-text-secondary">
-                  <strong>Illustrative Estimate (Not a Forecast):</strong> Separates variable COGS ({formatINR(simCogs)}) &amp; discounts from fixed overhead ({formatINR(fixedCostInr)}). Assumes unit elasticity ≈ 0 unless demand slider is adjusted.
-                </p>
-              </div>
-            </article>
-
-            {data && data.decision_log.length > 0 && (
-              <article className="card-surface p-5 space-y-3">
-                <h3 className="text-[15px] font-semibold text-on-surface">Store Decision Log</h3>
-                <div className="space-y-2">
-                  {data.decision_log.map((d) => (
-                    <div
-                      key={d.decision_id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
+          {recommendations.length === 0 ? (
+            <div className="card-surface p-6 text-center text-[13px] text-text-secondary">
+              No recommendations matched the selected filters. Try broadening the category or focus area.
+            </div>
+          ) : (
+            recommendations.map((rec) => (
+              <article key={rec.id} className="card-surface p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                        rec.priority === 'critical'
+                          ? 'bg-error-soft text-on-error-soft'
+                          : rec.priority === 'high'
+                          ? 'bg-warning-soft text-on-warning-soft'
+                          : 'bg-accent-soft text-on-accent-soft'
+                      }`}
                     >
-                      <span className="font-medium text-on-surface truncate">{d.title}</span>
-                      <span className="shrink-0 rounded-full bg-white border border-border px-2 py-0.5 font-semibold uppercase text-text-secondary">
-                        {d.status}
-                      </span>
+                      {rec.priority}
+                    </span>
+                    <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-text-secondary">
+                      {rec.area}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-text-secondary">{rec.dataPeriod}</span>
+                </div>
+
+                <h4 className="text-[15px] font-semibold text-on-surface">{rec.title}</h4>
+                <p className="text-[13px] text-on-surface-subtle leading-relaxed">
+                  <strong>Observed Evidence:</strong> {rec.observedEvidence}
+                </p>
+                <p className="text-[13px] text-on-surface-subtle leading-relaxed">
+                  <strong>Reasoning:</strong> {rec.reasoning}
+                </p>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {rec.supportingMetrics.map((m, idx) => (
+                    <div key={idx} className="rounded-lg border border-border bg-surface px-2.5 py-1.5">
+                      <p className="text-[10px] text-text-secondary truncate">{m.label}</p>
+                      <p className="text-[12px] font-bold text-primary tabular-nums truncate">{m.value}</p>
                     </div>
                   ))}
                 </div>
+
+                <div className="rounded-lg border border-teal/30 bg-teal-soft/40 px-3 py-2 text-[12px] text-on-teal-soft">
+                  <strong>Recommended Action:</strong> {rec.recommendedAction}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary border-t border-border/60 pt-2">
+                  <span><strong>Impact:</strong> {rec.estimatedImpact}</span>
+                  <span><strong>Source:</strong> {rec.dataSource}</span>
+                </div>
+                <p className="text-[10px] text-text-secondary">
+                  <strong>Limitations:</strong> {rec.limitations}
+                </p>
               </article>
+            ))
+          )}
+        </div>
+
+        {/* What-If Profit Simulator */}
+        <div className="xl:col-span-5 flex flex-col gap-4">
+          <article className="card-surface p-5 space-y-4">
+            <header>
+              <h3 className="text-[15px] font-semibold text-on-surface">What-If Profit Simulator</h3>
+              <p className="text-[12px] text-text-secondary">
+                Grounded in {activeDataset.name} ({periodPreset === 'all' ? 'All Records' : periodPreset.toUpperCase()})
+              </p>
+            </header>
+
+            {!baseMetrics.hasCost ? (
+              <div className="rounded-lg border border-warning/40 bg-warning-soft/50 p-3 text-[12px] text-on-warning-soft">
+                Cost/COGS column is not available in the selected dataset. Import a dataset with cost or profit fields to simulate margins accurately.
+              </div>
+            ) : (
+              <>
+                <div className="space-y-3.5 text-[12px]">
+                  <label className="block">
+                    <div className="flex justify-between font-semibold mb-1">
+                      <span>Selling Price Change</span>
+                      <span className="text-accent tabular-nums">{pricePct > 0 ? '+' : ''}{pricePct}%</span>
+                    </div>
+                    <input type="range" min={-5} max={10} value={pricePct} onChange={(e) => setPricePct(Number(e.target.value))} className="w-full accent-accent" />
+                  </label>
+                  <label className="block">
+                    <div className="flex justify-between font-semibold mb-1">
+                      <span>Supplier Cost Change</span>
+                      <span className="text-warning tabular-nums">{costPct > 0 ? '+' : ''}{costPct}%</span>
+                    </div>
+                    <input type="range" min={-5} max={10} value={costPct} onChange={(e) => setCostPct(Number(e.target.value))} className="w-full accent-primary" />
+                  </label>
+                  <label className="block">
+                    <div className="flex justify-between font-semibold mb-1">
+                      <span>Demand Volume Change</span>
+                      <span className="text-teal tabular-nums">{demandPct > 0 ? '+' : ''}{demandPct}%</span>
+                    </div>
+                    <input type="range" min={-15} max={20} value={demandPct} onChange={(e) => setDemandPct(Number(e.target.value))} className="w-full accent-teal" />
+                  </label>
+                  <label className="block">
+                    <div className="flex justify-between font-semibold mb-1">
+                      <span>Extra Discount</span>
+                      <span className="text-error tabular-nums">{extraDiscountPct}%</span>
+                    </div>
+                    <input type="range" min={0} max={8} step={0.5} value={extraDiscountPct} onChange={(e) => setExtraDiscountPct(Number(e.target.value))} className="w-full accent-error" />
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold block mb-1">Fixed Monthly Overhead (₹)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={10000}
+                      value={fixedCostInr}
+                      onChange={(e) => setFixedCostInr(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 tabular-nums"
+                    />
+                  </label>
+                </div>
+
+                <div className="rounded-xl border border-border bg-surface p-4 grid grid-cols-2 gap-3 text-[12px]">
+                  <div>
+                    <p className="text-[11px] text-text-secondary">Base Net Operating</p>
+                    <p className="text-[16px] font-bold text-on-surface tabular-nums">{formatINR(baseNet)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-text-secondary">Scenario Net Operating</p>
+                    <p className="text-[16px] font-bold text-teal tabular-nums">{formatINR(simNet)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-text-secondary">Net Difference</p>
+                    <p className={`text-[15px] font-bold tabular-nums ${profitDiff >= 0 ? 'text-teal' : 'text-error'}`}>
+                      {profitDiff >= 0 ? '+' : ''}{formatINR(profitDiff)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-text-secondary">Scenario Gross Margin</p>
+                    <p className="text-[15px] font-bold text-primary tabular-nums">{simMargin}%</p>
+                  </div>
+                </div>
+                <p className="text-[11px] text-text-secondary">
+                  Illustrative scenario model separating variable COGS ({formatINR(simCogs)}) from fixed overhead ({formatINR(fixedCostInr)}).
+                </p>
+              </>
             )}
-          </div>
-        </section>
-      </div>
-    </StateBoundary>
+          </article>
+        </div>
+      </section>
+    </div>
   );
 }

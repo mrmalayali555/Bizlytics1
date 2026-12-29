@@ -1,0 +1,6 @@
+date,order_id,product,category,quantity,unit_price,unit_cost,customer_id
+2026-12-01,B-1,"Matta Rice, 5kg",Staples,2,340,280,CUST-1
+2026-12-01,B-1,"Matta Rice, 5kg",Staples,2,340,280,CUST-1
+2026-12-02,B-2,"Coconut Oil 1L",Staples,3,255,210,CUST-2
+2026-12-03,B-3,"Bad Row Item",Staples,-5,100,80,CUST-3
+2026-12-04,B-4,"Tea Dust 500g",Beverages,4,220,160,

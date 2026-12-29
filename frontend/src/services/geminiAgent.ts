@@ -159,10 +159,10 @@ export function isGeminiConfigured(): boolean {
 }
 
 const GEMINI_GENERATE_MODELS = [
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash-preview',
-  'gemini-flash-lite-latest',
-  'gemini-2.5-pro',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
 ];
 
 function parseJsonSafe<T>(rawText: string): T | null {
@@ -187,55 +187,49 @@ function parseJsonSafe<T>(rawText: string): T | null {
   }
 }
 
-// Track per-key if Google Search Grounding hit 429 quota so subsequent turns fail over instantaneously
-const searchToolExhaustedKeys = new Set<string>();
-
-/**
- * Shared multi-key Gemini caller:
- * Fails over seamlessly across ALL configured API keys (Key 1 -> Key 2 -> ...):
- *  - Optionally attempts Gemini 4 Hydrogen with `tools: [{ type: 'google_search' }]` if key has search quota
- *  - Tries fast structured generateContent models (gemini-3.1-flash-lite, gemini-3-flash-preview, gemini-flash-lite-latest, gemini-2.5-pro)
- *  - Falls through to Gemini 4 Hydrogen (interactions) without search tool when needed
- */
 async function callGeminiStructured<T>(
   promptText: string,
   responseSchema: Record<string, unknown>,
-  options?: { preferGoogleSearch?: boolean }
+  _options?: { preferGoogleSearch?: boolean }
 ): Promise<{ data: T; modelUsed: string; keyUsed: number; usedSearchTool: boolean } | null> {
   const keys = getGeminiApiKeys();
   if (keys.length === 0) {
     // Try secure server-side Vercel Edge Function / FastAPI proxy when no client key is set (production only)
     if (import.meta.env.PROD) {
       try {
-        const proxyRes = await fetch('/api/ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
-      });
-      if (proxyRes.ok) {
-        const pJson = (await proxyRes.json()) as { text?: string; modelUsed?: string; keyUsed?: number };
-        if (pJson.text) {
-          const parsed = parseJsonSafe<T>(pJson.text);
-          if (parsed) {
-            return {
-              data: parsed,
-              modelUsed: pJson.modelUsed || 'server-proxy',
-              keyUsed: pJson.keyUsed || 1,
-              usedSearchTool: false,
-            };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25_000);
+        let proxyRes: Response;
+        try {
+          proxyRes = await fetch('/api/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+        if (proxyRes.ok) {
+          const pJson = (await proxyRes.json()) as { text?: string; modelUsed?: string; keyUsed?: number };
+          if (pJson.text) {
+            const parsed = parseJsonSafe<T>(pJson.text);
+            if (parsed) {
+              return {
+                data: parsed,
+                modelUsed: pJson.modelUsed || 'server-proxy',
+                keyUsed: pJson.keyUsed || 1,
+                usedSearchTool: false,
+              };
+            }
           }
         }
+      } catch {
+        // Fall back honestly
       }
-    } catch {
-      // Fall back to deterministic store calculations
-    }
     }
     return null;
   }
-
-  const interactionsPrompt = `${promptText}\n\nIMPORTANT OUTPUT FORMAT: Respond ONLY with raw valid JSON matching this JSON schema (no markdown code fences):\n${JSON.stringify(
-    responseSchema
-  )}`;
 
   const generateBody = JSON.stringify({
     contents: [{ parts: [{ text: promptText }] }],
@@ -245,74 +239,29 @@ async function callGeminiStructured<T>(
     },
   });
 
-  // Pass A: If live internet search grounding was explicitly requested, try keys that still have search quota
-  if (options?.preferGoogleSearch) {
-    for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
-      const apiKey = keys[keyIdx];
-      if (searchToolExhaustedKeys.has(apiKey)) continue;
-      try {
-        const sRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
-            apiKey
-          )}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: 'models/gemini-4-hydrogen',
-              input: interactionsPrompt,
-              tools: [{ type: 'google_search' }],
-              generation_config: {
-                max_output_tokens: 4096,
-                thinking_level: 'low',
-              },
-            }),
-          }
-        );
-
-        if (sRes.status === 429 || sRes.status === 403) {
-          searchToolExhaustedKeys.add(apiKey);
-          continue;
-        }
-        if (sRes.ok) {
-          const iJson = (await sRes.json()) as {
-            steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-          };
-          const outStep = [...(iJson.steps || [])].reverse().find((s) => s.type === 'model_output');
-          const outText = outStep?.content?.find((c) => c.type === 'text' && c.text)?.text;
-          if (outText) {
-            const parsed = parseJsonSafe<T>(outText);
-            if (parsed) {
-              return {
-                data: parsed,
-                modelUsed: 'gemini-4-hydrogen+google_search',
-                keyUsed: keyIdx + 1,
-                usedSearchTool: true,
-              };
-            }
-          }
-        }
-      } catch {
-        // continue to next key
-      }
-    }
-  }
-
   // Pass B: Fast strict-schema models across Key 1 -> Key 2 -> ...
   for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
     const apiKey = keys[keyIdx];
     try {
       for (const model of GEMINI_GENERATE_MODELS) {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-            apiKey
-          )}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: generateBody,
-          }
-        );
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25_000);
+        let res: Response;
+        try {
+          res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+              apiKey
+            )}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: generateBody,
+              signal: controller.signal,
+            }
+          );
+        } finally {
+          clearTimeout(timer);
+        }
         if (!res.ok) continue;
 
         const payload = (await res.json()) as {
@@ -324,48 +273,6 @@ async function callGeminiStructured<T>(
         const parsed = parseJsonSafe<T>(rawJson);
         if (parsed) {
           return { data: parsed, modelUsed: model, keyUsed: keyIdx + 1, usedSearchTool: false };
-        }
-      }
-    } catch {
-      // try Interactions API below
-    }
-
-    // Pass C: Gemini 4 Hydrogen Interactions API without search tool on this key
-    try {
-      const iRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
-          apiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'models/gemini-4-hydrogen',
-            input: interactionsPrompt,
-            generation_config: {
-              max_output_tokens: 4096,
-              thinking_level: 'low',
-            },
-          }),
-        }
-      );
-
-      if (iRes.ok) {
-        const iJson = (await iRes.json()) as {
-          steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-        };
-        const outStep = [...(iJson.steps || [])].reverse().find((s) => s.type === 'model_output');
-        const outText = outStep?.content?.find((c) => c.type === 'text' && c.text)?.text;
-        if (outText) {
-          const parsed = parseJsonSafe<T>(outText);
-          if (parsed) {
-            return {
-              data: parsed,
-              modelUsed: 'gemini-4-hydrogen',
-              keyUsed: keyIdx + 1,
-              usedSearchTool: false,
-            };
-          }
         }
       }
     } catch {

@@ -8,6 +8,7 @@ import {
   Group,
   LayoutDashboard,
   Menu,
+  Moon,
   Package2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -15,6 +16,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Sun,
   TrendingUp,
   Truck,
   Wallet,
@@ -31,6 +33,26 @@ export function AppShell() {
   const { previewMode, setPreviewMode, pendingAgentPrompt } = useAppState();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('bizlytics_theme');
+      const isDark = saved === 'dark';
+      if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', isDark);
+      return isDark;
+    } catch {
+      return false;
+    }
+  });
+  const toggleTheme = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    document.documentElement.classList.toggle('dark', next);
+    try {
+      localStorage.setItem('bizlytics_theme', next ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  };
   const [agentOpen, setAgentOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
   );
@@ -216,6 +238,17 @@ export function AppShell() {
                 ))}
               </select>
             </div>
+
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={darkMode ? 'Light theme' : 'Dark theme'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface-card text-on-surface-subtle hover:bg-surface-subtle"
+            >
+              {darkMode ? <Sun className="h-[17px] w-[17px] text-warning" /> : <Moon className="h-[17px] w-[17px]" />}
+            </button>
 
             {/* Alerts Bell */}
             <Link

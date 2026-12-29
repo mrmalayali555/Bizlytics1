@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sales>
+  <record>
+    <date>2026-12-01</date>
+    <order_id>X-1</order_id>
+    <product>Cashew Pack</product>
+    <category>Snacks</category>
+    <quantity>3</quantity>
+    <revenue>1200</revenue>
+    <cost>840</cost>
+  </record>
+  <record>
+    <date>2026-12-02</date>
+    <order_id>X-2</order_id>
+    <product>Banana Chips</product>
+    <category>Snacks</category>
+    <quantity>6</quantity>
+    <revenue>900</revenue>
+    <cost>540</cost>
+  </record>
+</sales>

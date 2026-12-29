@@ -6,7 +6,7 @@ import type { ActionDecision, LanguageCode, StructuredRecommendation } from '@co
 import { useTranslatedRecommendations } from '@/hooks/useTranslatedCopy';
 
 interface RecommendationPanelProps {
-  recommendation: StructuredRecommendation;
+  recommendation: StructuredRecommendation | null | undefined;
   showDecisionControls?: boolean;
   isSubmitting?: boolean;
   onRespond?: (payload: { actionId: string; decision: ActionDecision; note?: string }) => void;
@@ -27,10 +27,12 @@ export function RecommendationPanel({
 }: RecommendationPanelProps) {
   const { t, i18n } = useTranslation();
   const lang = (i18n.language || 'en') as LanguageCode;
-  const wrapped = useMemo(() => [recommendation], [recommendation]);
+  const wrapped = useMemo(() => (recommendation ? [recommendation] : []), [recommendation]);
   const [rec] = useTranslatedRecommendations(wrapped, lang);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState('');
+
+  if (!recommendation || !rec) return null;
 
   return (
     <article className="card-surface flex flex-col gap-3 p-5">

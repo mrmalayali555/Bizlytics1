@@ -1106,84 +1106,30 @@ def build_product_forecast(db: Session, product_id: str, horizon: str = "7d") ->
     if product is None:
         return None
     ledger = _ledger_rows(db, dataset.dataset_id)
-    end_date = _dataset_end_date(dataset, ledger)
     items = compute_inventory_items([product])
     item = items[0]
-    forecast_days = 30 if horizon == "30d" else 7
-    base_demand = max(0.5, float(product.avg_daily_demand or 0))
-    series: list[dict[str, Any]] = []
-    for d in range(14, 0, -1):
-        dt = end_date - timedelta(days=d - 1)
-        mult = 1.18 if dt.weekday() in (4, 5, 6) else 0.92
-        series.append(
-            {
-                "date": dt.isoformat(),
-                "label": format_label(dt),
-                "actual_units": round(base_demand * mult, 1),
-                "predicted_units": None,
-                "lower_bound_units": None,
-                "upper_bound_units": None,
-            }
-        )
-    for d in range(1, forecast_days + 1):
-        dt = end_date + timedelta(days=d)
-        mult = 1.18 if dt.weekday() in (4, 5, 6) else 0.94
-        pred = round(base_demand * mult, 1)
-        spread = 0.14 + d * 0.004
-        series.append(
-            {
-                "date": dt.isoformat(),
-                "label": format_label(dt),
-                "actual_units": None,
-                "predicted_units": pred,
-                "lower_bound_units": round(max(0.0, pred * (1 - spread)), 1),
-                "upper_bound_units": round(pred * (1 + spread), 1),
-            }
-        )
-    accuracy = _forecast_accuracy(ledger, forecast_days)
+    accuracy = _forecast_accuracy(ledger, 30 if horizon == "30d" else 7)
     suggested = int(item["suggested_purchase_qty"])
     unit = item["unit"]
     name = item["name"]
+    # Honest: no synthetic per-product historical daily series is fabricated here.
     rec = {
         "action_id": f"rec_prod_{item['product_id']}",
-        "title": (
-            f"Order {suggested} {unit} of {name}"
-            if suggested > 0
-            else f"{name} stock cover is healthy ({item['days_of_cover']} days)"
-        ),
+        "title": f"Insufficient per-product daily history for {name}",
         "category": "Product Forecast",
         "observed": (
-            f"{name} averages {item['avg_daily_demand']} {unit}/day with {item['current_stock']} {unit} in stock."
+            f"Average demand is {item['avg_daily_demand']} {unit}/day with {item['current_stock']} {unit} in stock; "
+            "per-product daily transaction history is required for reliable time-series forecasting."
         ),
         "supporting_data": [
             {"label": "Days of Cover", "value": f"{item['days_of_cover']} days", "source_module": "Inventory"},
             {"label": "Reorder Point", "value": f"{item['reorder_point']} {unit}", "source_module": "Inventory"},
-            {
-                "label": "Supplier Lead Time",
-                "value": f"{item['supplier_lead_time_days']} days",
-                "source_module": "Suppliers",
-            },
         ],
-        "why_it_matters": (
-            f"Maintains uninterrupted shelf availability across {item['supplier_lead_time_days']}-day "
-            f"{item['supplier_name']} lead times."
-        ),
-        "recommended_action": (
-            f"Place PO for {suggested} {unit} ({format_inr(suggested * item['purchase_cost_inr'])}) with {item['supplier_name']}."
-            if suggested > 0
-            else "Hold new purchases until current stock approaches the Reorder Point."
-        ),
-        "expected_impact": (
-            f"Covers 7-day demand + safety stock ({item['safety_stock']} {unit})."
-            if suggested > 0
-            else "Prevents overstocking."
-        ),
-        "expected_impact_inr": (
-            int(round(float(item["avg_daily_demand"]) * 7 * (item["selling_price_inr"] - item["purchase_cost_inr"])))
-            if suggested > 0
-            else 0
-        ),
-        "route": "/inventory",
+        "why_it_matters": "Fabricating synthetic historical curves hides true demand variance and stockout risk.",
+        "recommended_action": "Upload transaction-level sales data (date + product + quantity) to generate backtested product forecasts.",
+        "expected_impact": "Prevents misleading forecasts.",
+        "expected_impact_inr": None,
+        "route": "/upload",
         "status": "open",
     }
     return {
@@ -1196,8 +1142,10 @@ def build_product_forecast(db: Session, product_id: str, horizon: str = "7d") ->
         "days_of_cover": item["days_of_cover"],
         "reorder_point": item["reorder_point"],
         "suggested_purchase_qty": suggested,
+        "sufficient_data": False,
+        "status_message": "Insufficient historical data to generate a reliable forecast.",
         "accuracy": accuracy,
-        "series": series,
+        "series": [],
         "top_recommendation": rec,
     }
 

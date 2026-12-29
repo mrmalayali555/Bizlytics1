@@ -23,6 +23,15 @@ const queryClient = new QueryClient({
 
 async function enableMocking() {
   if (!IS_MOCK_MODE) {
+    // Unregister any stale MSW worker from earlier mock sessions so it never hijacks live SQLite API calls
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        regs
+          .filter((r) => r.active?.scriptURL?.includes('mockServiceWorker.js') || r.installing?.scriptURL?.includes('mockServiceWorker.js'))
+          .map((r) => r.unregister())
+      );
+    }
     return;
   }
   const { worker } = await import('./mocks/browser');

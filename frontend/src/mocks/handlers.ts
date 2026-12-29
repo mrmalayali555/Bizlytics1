@@ -22,7 +22,6 @@ import type {
   AdvisorProvider,
   AdvisorRecommendationsResponse,
   MeResponse,
-  StructuredRecommendation,
 } from '@contracts/types';
 
 const clone = <T,>(obj: T): T => JSON.parse(JSON.stringify(obj)) as T;
@@ -276,31 +275,7 @@ function buildProductForecast(productId: string, horizon: string) {
 }
 
 function answerAdvisorQuestion(req: AdvisorAskRequest) {
-  const q = req.question.toLowerCase();
   const recs = mockState.advisor.recommendations;
-  let picked: StructuredRecommendation = recs[0];
-  let answer = '';
-
-  if (q.includes('expir') || q.includes('കാലാവധി') || q.includes('एक्सपायर')) {
-    picked = recs[1];
-    answer = `14 batches are expiring within 14 days (total value ₹${inventoryOverviewJson.expiry_buckets
-      .slice(1)
-      .reduce((a, b) => a + b.value_inr, 0)
-      .toLocaleString('en-IN')}) and ${inventoryOverviewJson.summary.expired_count} batches have already expired (Milma Rich Milk BAT-MIL-901 and Country Tomato BAT-TOM-402). Quarantine the 2 expired batches immediately and mark down 0–3 day dairy & bakery batches by 20%.`;
-  } else if (q.includes('not selling') || q.includes('dead') || q.includes('slow') || q.includes('reduce inventory') || q.includes('cost')) {
-    picked = recs[3];
-    answer = `${profitIntelligenceJson.slow_moving_capital.length} slow & dead-stock products tie up ₹${profitIntelligenceJson.summary.slow_moving_capital_inr.toLocaleString('en-IN')} in purchase capital, led by Gluten-Free Almond Flour (95 days unsold), Imported Truffle Pretzel Box (104 days), and Copper & Brass Polish Tin (112 days). Pausing reorders and running a 25% checkout clearance shelf frees working capital immediately.`;
-  } else if (q.includes('profit') || q.includes('margin') || q.includes('decrease') || q.includes('highest profit') || q.includes('ലാഭം') || q.includes('मुनाफ़ा')) {
-    picked = recs[2];
-    answer = `30-day Gross Profit is ₹${profitIntelligenceJson.summary.gross_profit_inr.toLocaleString('en-IN')} (${profitIntelligenceJson.summary.gross_margin_pct}% margin on ₹${profitIntelligenceJson.summary.net_sales_inr.toLocaleString('en-IN')} Net Sales). Discounts reduced gross profit by ₹${profitIntelligenceJson.summary.discount_impact_inr.toLocaleString('en-IN')} and returns/spoilage cost ₹${profitIntelligenceJson.summary.return_impact_inr.toLocaleString('en-IN')}. Highest-margin products are Idukki Black Pepper, Fresh Grated Coconut, and Kerala Banana Chips; declining margins show on Imported Red Avocado (-4.2%) and Country Tomato (-3.1%).`;
-  } else if (q.includes('basket') || q.includes('together') || q.includes('customer') || q.includes('purchase more')) {
-    picked = recs[4];
-    answer = `Bread + Milma Rich Milk are bought together in 68% of bread bills (2.4x lift), and Palakkad Matta Rice + Kera Coconut Oil co-occur in 54% of rice bills. Co-locating bread near the dairy chiller and expanding Rice + Coconut Oil weekend displays lifts average bill value above ₹${overviewSummaryJson.kpis.avg_bill_value_inr}.`;
-  } else {
-    picked = recs[0];
-    answer = `Tomorrow's urgent reorders cover ${inventoryOverviewJson.summary.stockout_risk_count} stockout-risk items (led by Milma Rich Milk 500 ml with 0.4 days cover, Country Tomato, and Kera Coconut Oil 1L) plus ${inventoryOverviewJson.summary.low_stock_count} low-stock staples. Total calculated PO budget across low & stockout items is ₹${inventoryOverviewJson.summary.recommended_po_total_inr.toLocaleString('en-IN')}.`;
-  }
-
   const provider = req.provider ? MOCK_PROVIDERS.find((p) => p.id === req.provider) : undefined;
   const isCustom = req.provider === 'custom' && Boolean(req.base_url);
 
@@ -312,18 +287,16 @@ function answerAdvisorQuestion(req: AdvisorAskRequest) {
     is_fallback: true,
     ai_provider: isCustom ? 'custom' : provider?.id ?? null,
     ai_model: isCustom ? req.model || null : provider ? req.model || provider.default_model : null,
-    fallback_reason: provider || isCustom
-      ? 'Mock mode: no external LLM call is made. Start the FastAPI backend with a provider key to get live AI answers.'
-      : null,
-    answer,
-    recommendation: picked,
+    fallback_reason:
+      'No live AI backend connected in standalone mode. Configure an AI provider key in Settings or start the FastAPI backend with server-side credentials.',
+    answer:
+      'AI service unavailable: No live LLM is connected to this mock endpoint. Use the Bizlytics AI Analyst sidebar or Advisor page with a configured AI provider key for live grounded answers and deterministic dataset calculations.',
+    recommendation: recs[0],
     suggested_questions: [
-      'What should I reorder tomorrow?',
-      'Which products are approaching expiry?',
-      'Why did my profit decrease?',
-      'Which products are not selling?',
-      'Which products have the highest profit margins?',
-      'How can I reduce inventory costs?',
+      'Compare sales from the last 7 days with the previous 7 days',
+      'Which product generates the highest revenue?',
+      'Which day had the highest revenue?',
+      'Identify products with low sales but high profit margins',
     ],
     answered_at_ist: nowIST(),
   };

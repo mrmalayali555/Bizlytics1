@@ -1,32 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { Calendar, CheckCircle2, Info, PackagePlus, Plus, Search, Truck, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { InventoryFilter } from '@contracts/types';
 import { useInventoryOverview } from '@/api/hooks';
 import {
   AiPageBar,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
   ChartWrapper,
   StatCard,
   StateBoundary,
-  type ChartConfig,
 } from '@/components/ui';
+import { BizBarChart } from '@/components/charts/RechartsKit';
 import {
   addManualStockEntry,
   applyInventoryLedgerOverlays,
   classifyVelocity,
   createPurchaseOrderEntry,
+  setBatchActionStatus,
   updatePurchaseOrderStatus,
   useStoreLedger,
 } from '@/services/storeLedger';
 import { formatINR, formatINRCompact, formatShortDate } from '@/utils/formatters';
-
-const expiryConfig: ChartConfig = {
-  value_inr: { label: 'Batch Value', color: '#0F9D8A' },
-};
 
 type ExtendedInventoryFilter = InventoryFilter | 'overstocked' | 'fast' | 'medium';
 type InventorySortKey = 'po_desc' | 'cover_asc' | 'cover_desc' | 'val_desc' | 'name_asc';
@@ -130,9 +123,59 @@ export function InventoryPage() {
   const isEmpty =
     !invQ.isLoading && !invQ.isError && (!data || (data.items.length === 0 && !search && filter === 'all'));
 
+  const liveBatches = useMemo(() => {
+    const base = data?.expiring_batches || [];
+    return base.map((b) => {
+      const override = ledger.batchStatuses[b.batch_id];
+      return override ? { ...b, actionStatus: override } : { ...b, actionStatus: b.status };
+    });
+  }, [data, ledger.batchStatuses]);
+
+  const activeBatches = useMemo(
+    () => liveBatches.filter((b) => b.actionStatus !== 'quarantined' && b.actionStatus !== 'cleared'),
+    [liveBatches]
+  );
+
+  const liveExpiryBuckets = useMemo(() => [
+    {
+      bucket: 'expired' as const,
+      label: 'Already Expired',
+      batch_count: activeBatches.filter((b) => b.days_to_expiry < 0).length,
+      value_inr: activeBatches.filter((b) => b.days_to_expiry < 0).reduce((s, b) => s + b.stock_value_inr, 0),
+    },
+    {
+      bucket: '0-3d' as const,
+      label: '0–3 Days',
+      batch_count: activeBatches.filter((b) => b.days_to_expiry >= 0 && b.days_to_expiry <= 3).length,
+      value_inr: activeBatches.filter((b) => b.days_to_expiry >= 0 && b.days_to_expiry <= 3).reduce((s, b) => s + b.stock_value_inr, 0),
+    },
+    {
+      bucket: '4-7d' as const,
+      label: '4–7 Days',
+      batch_count: activeBatches.filter((b) => b.days_to_expiry >= 4 && b.days_to_expiry <= 7).length,
+      value_inr: activeBatches.filter((b) => b.days_to_expiry >= 4 && b.days_to_expiry <= 7).reduce((s, b) => s + b.stock_value_inr, 0),
+    },
+    {
+      bucket: '8-14d' as const,
+      label: '8–14 Days',
+      batch_count: activeBatches.filter((b) => b.days_to_expiry >= 8).length,
+      value_inr: activeBatches.filter((b) => b.days_to_expiry >= 8).reduce((s, b) => s + b.stock_value_inr, 0),
+    },
+  ], [activeBatches]);
+
+  const liveCategoryBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    allLiveItems.forEach((it) => {
+      map.set(it.category, (map.get(it.category) || 0) + it.stock_valuation_inr);
+    });
+    return Array.from(map.entries())
+      .map(([category, stock_valuation_inr]) => ({ category, stock_valuation_inr }))
+      .sort((a, b) => b.stock_valuation_inr - a.stock_valuation_inr);
+  }, [allLiveItems]);
+
   const totalCatValuation = Math.max(
     1,
-    data?.category_breakdown.reduce((a, c) => a + c.stock_valuation_inr, 0) || 1
+    liveCategoryBreakdown.reduce((a, c) => a + c.stock_valuation_inr, 0)
   );
 
   const criticalItems = allLiveItems.filter((i) => i.status === 'stockout_risk').slice(0, 4);
@@ -140,13 +183,12 @@ export function InventoryPage() {
   const overstockedLead =
     allLiveItems.find((i) => classifyVelocity(i) === 'overstocked') ||
     allLiveItems.find((i) => i.status === 'slow_moving');
-  const expiring7dLead = data?.expiring_batches.find(
+  const expiring7dLead = activeBatches.find(
     (b) => b.days_to_expiry >= 1 && b.days_to_expiry <= 7
   );
-  const expiring7dCount =
-    data?.expiring_batches.filter((b) => b.days_to_expiry >= 0 && b.days_to_expiry <= 7).length || 0;
-  const expiring14dCount =
-    data?.expiring_batches.filter((b) => b.days_to_expiry >= 0 && b.days_to_expiry <= 14).length || 0;
+  const expiring7dCount = activeBatches.filter((b) => b.days_to_expiry >= 0 && b.days_to_expiry <= 7).length;
+  const expiring14dCount = activeBatches.filter((b) => b.days_to_expiry >= 0 && b.days_to_expiry <= 14).length;
+  const expiredActiveCount = activeBatches.filter((b) => b.days_to_expiry < 0).length;
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -404,7 +446,7 @@ export function InventoryPage() {
               label="Expiring Within 7d / 14d"
               value={`${expiring7dCount} / ${expiring14dCount} Batches`}
               valueTone="warning"
-              helperText={`${data.summary.expired_count} already expired batch(es) to quarantine`}
+              helperText={`${expiredActiveCount} already expired batch(es) to quarantine`}
             />
           </section>
 
@@ -551,7 +593,7 @@ export function InventoryPage() {
                 <p className="text-[12px] text-text-secondary">Closing inventory valuation in ₹</p>
               </div>
               <div className="space-y-3">
-                {data.category_breakdown.slice(0, 5).map((cat, idx) => {
+                {liveCategoryBreakdown.slice(0, 5).map((cat, idx) => {
                   const pct = Math.round((cat.stock_valuation_inr / totalCatValuation) * 100);
                   const colors = ['bg-primary', 'bg-accent', 'bg-teal', 'bg-primary', 'bg-teal'];
                   return (
@@ -632,35 +674,20 @@ export function InventoryPage() {
             <div className="xl:col-span-7">
               <ChartWrapper
                 title="Batch Expiry Risk Timeline (Distinct Windows)"
-                subtitle="Non-overlapping batch totals (Already Expired, 1–3d, 4–7d, 8–14d) — zero double-counting"
+                subtitle="Live non-overlapping batch totals (updates immediately on Quarantine/Clear actions)"
                 footerSlot={
                   <span className="text-[11px] text-text-secondary">
-                    Expiring ≤7 days: {formatINR(data.expiry_buckets.filter((b) => b.bucket === '0-3d' || b.bucket === '4-7d').reduce((s, b) => s + b.value_inr, 0))} · Expiring ≤14 days: {formatINR(data.expiry_buckets.filter((b) => b.bucket !== 'expired').reduce((s, b) => s + b.value_inr, 0))}
+                    Expired: {expiredActiveCount} · Expiring ≤7d: {formatINR(liveExpiryBuckets.filter((b) => b.bucket === '0-3d' || b.bucket === '4-7d').reduce((s, b) => s + b.value_inr, 0))} · Expiring ≤14d: {formatINR(liveExpiryBuckets.filter((b) => b.bucket !== 'expired').reduce((s, b) => s + b.value_inr, 0))}
                   </span>
                 }
               >
-                <ChartContainer config={expiryConfig} className="h-56 w-full">
-                  <BarChart data={data.expiry_buckets} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: '#64748B' }}
-                      width={46}
-                      tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                    />
-                    <ChartTooltip
-                      content={({ active, payload, label }) => (
-                        <ChartTooltipContent
-                          active={active}
-                          payload={payload as never[]}
-                          label={label}
-                          formatter={(val) => formatINR(Number(val))}
-                        />
-                      )}
-                    />
-                    <Bar dataKey="value_inr" fill="#0F9D8A" radius={[6, 6, 0, 0]} barSize={36} />
-                  </BarChart>
-                </ChartContainer>
+                <BizBarChart
+                  data={liveExpiryBuckets.map((b) => ({ name: b.label, value_inr: b.value_inr }))}
+                  height={224}
+                  yTickFormatter={(v) => `₹${Math.round(v / 1000)}k`}
+                  tooltipFormatter={(val, name) => [formatINR(val), name]}
+                  series={[{ key: 'value_inr', label: 'At-Risk Batch Value', color: '#0F9D8A' }]}
+                />
               </ChartWrapper>
             </div>
 
@@ -731,6 +758,103 @@ export function InventoryPage() {
                 ))}
               </div>
             </article>
+          </section>
+
+          {/* Functional Batch Expiry Management Table (Persisted to SQLite) */}
+          <section className="card-surface overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">
+                  Batch Expiry Action Console ({liveBatches.length} Batches)
+                </h3>
+                <p className="text-[12px] text-text-secondary">
+                  Apply 20% markdowns, quarantine expired stock, or mark batches cleared — saved to SQLite &amp; updates KPIs live.
+                </p>
+              </div>
+              <span className="rounded-full bg-error-soft px-2.5 py-0.5 text-[11px] font-bold text-on-error-soft">
+                {expiredActiveCount} Expired Active
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-[12px]">
+                <thead className="bg-surface-subtle border-b border-border font-semibold text-on-surface-subtle">
+                  <tr>
+                    <th className="px-4 py-2.5">Batch</th>
+                    <th className="px-4 py-2.5">Product</th>
+                    <th className="px-4 py-2.5 text-right">Qty</th>
+                    <th className="px-4 py-2.5 text-right">Value</th>
+                    <th className="px-4 py-2.5">Expiry</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {liveBatches.map((b) => (
+                    <tr key={b.batch_id} className={b.actionStatus === 'quarantined' || b.actionStatus === 'cleared' ? 'opacity-60' : ''}>
+                      <td className="px-4 py-2.5 font-mono text-[11px]">{b.batch_no}</td>
+                      <td className="px-4 py-2.5 font-semibold text-on-surface">{b.product_name}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums">{b.quantity} {b.unit}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums">{formatINR(b.stock_value_inr)}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        {formatShortDate(b.expiry_date)}{' '}
+                        <span className={`text-[11px] font-semibold ${b.days_to_expiry < 0 ? 'text-error' : b.days_to_expiry <= 3 ? 'text-warning' : 'text-text-secondary'}`}>
+                          ({b.days_to_expiry < 0 ? `${Math.abs(b.days_to_expiry)}d ago` : `${b.days_to_expiry}d left`})
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          b.actionStatus === 'expired' ? 'bg-error-soft text-on-error-soft'
+                          : b.actionStatus === 'markdown' ? 'bg-accent-soft text-accent'
+                          : b.actionStatus === 'quarantined' ? 'bg-surface-subtle text-text-secondary'
+                          : b.actionStatus === 'cleared' ? 'bg-success-soft text-on-success-soft'
+                          : 'bg-warning-soft text-on-warning-soft'
+                        }`}>
+                          {b.actionStatus.replace('_', ' ')}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-1.5">
+                        {b.actionStatus !== 'quarantined' && b.actionStatus !== 'cleared' && (
+                          <>
+                            {b.days_to_expiry >= 0 && b.actionStatus !== 'markdown' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBatchActionStatus(b.batch_id, 'markdown');
+                                  setPoToast(`Marked ${b.batch_no} (${b.product_name}) for 20% clearance markdown.`);
+                                }}
+                                className="rounded bg-accent-soft px-2 py-1 text-[10px] font-semibold text-accent hover:bg-accent hover:text-white"
+                              >
+                                20% Markdown
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBatchActionStatus(b.batch_id, 'quarantined');
+                                setPoToast(`Quarantined ${b.batch_no} (${b.product_name}) and removed from active risk.`);
+                              }}
+                              className="rounded bg-error-soft px-2 py-1 text-[10px] font-semibold text-on-error-soft hover:bg-error hover:text-white"
+                            >
+                              Quarantine
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBatchActionStatus(b.batch_id, 'cleared');
+                                setPoToast(`Marked ${b.batch_no} (${b.product_name}) as sold / cleared.`);
+                              }}
+                              className="rounded bg-teal-soft px-2 py-1 text-[10px] font-semibold text-on-teal-soft hover:bg-teal hover:text-white"
+                            >
+                              Mark Cleared
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </section>
 
           {/* Row 4: Reorder Recommendations Table */}

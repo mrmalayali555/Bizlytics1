@@ -164,22 +164,30 @@ export async function askProvider(input: ProviderCallInput): Promise<{ answer: s
       'Content-Type': 'application/json',
     };
     if (input.providerId === 'openrouter') {
-      headers['HTTP-Referer'] = 'http://localhost:5173';
+      headers['HTTP-Referer'] = typeof window !== 'undefined' ? window.location.origin : '';
       headers['X-Title'] = 'Bizlytics';
     }
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: sys },
-          { role: 'user', content: user },
-        ],
-        temperature: 0.25,
-        max_tokens: 900,
-      }),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 28_000);
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: user },
+          ],
+          temperature: 0.25,
+          max_tokens: 900,
+        }),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) {
       const label = input.providerId;
       throw new Error(`${label} API error ${res.status}: ${(await res.text()).slice(0, 300)}`);

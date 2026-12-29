@@ -9,19 +9,23 @@
     "preview": "vite preview --port 5173",
     "typecheck": "tsc --noEmit",
     "generate:api": "openapi-typescript ../contracts/openapi.yaml -o src/api/schema.d.ts",
-    "msw:init": "msw init public/ --save"
+    "msw:init": "msw init public/ --save",
+    "db:server": "node ../backend/sqlite-server/server.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",
+    "hyparquet": "^1.35.3",
     "i18next": "^24.2.0",
     "lucide-react": "^0.468.0",
     "openapi-fetch": "^0.13.4",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^15.4.0",
     "react-router-dom": "^7.1.1",
     "recharts": "^2.15.0",
-    "tailwind-merge": "^2.6.2"
+    "tailwind-merge": "^2.6.2",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",

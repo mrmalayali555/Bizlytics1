@@ -1,0 +1,21 @@
+[
+  {"date": "2026-12-01", "order_id": "ORD-001", "product": "Arabica Coffee", "category": "Beverages", "quantity": 4, "unit_price": 250, "unit_cost": 140, "customer_id": "C1"},
+  {"date": "2026-12-01", "order_id": "ORD-001", "product": "Butter Croissant", "category": "Bakery", "quantity": 2, "unit_price": 120, "unit_cost": 60, "customer_id": "C1"},
+  {"date": "2026-12-02", "order_id": "ORD-002", "product": "Arabica Coffee", "category": "Beverages", "quantity": 6, "unit_price": 250, "unit_cost": 140, "customer_id": "C2"},
+  {"date": "2026-12-02", "order_id": "ORD-003", "product": "Matcha Tea", "category": "Beverages", "quantity": 1, "unit_price": 600, "unit_cost": 200, "customer_id": "C3"},
+  {"date": "2026-12-03", "order_id": "ORD-004", "product": "Sourdough Loaf", "category": "Bakery", "quantity": 5, "unit_price": 180, "unit_cost": 90, "customer_id": "C1"},
+  {"date": "2026-12-04", "order_id": "ORD-005", "product": "Arabica Coffee", "category": "Beverages", "quantity": 5, "unit_price": 250, "unit_cost": 140, "customer_id": "C2"},
+  {"date": "2026-12-05", "order_id": "ORD-006", "product": "Butter Croissant", "category": "Bakery", "quantity": 8, "unit_price": 120, "unit_cost": 60, "customer_id": "C4"},
+  {"date": "2026-12-06", "order_id": "ORD-007", "product": "Arabica Coffee", "category": "Beverages", "quantity": 10, "unit_price": 250, "unit_cost": 140, "customer_id": "C1"},
+  {"date": "2026-12-06", "order_id": "ORD-007", "product": "Butter Croissant", "category": "Bakery", "quantity": 5, "unit_price": 120, "unit_cost": 60, "customer_id": "C1"},
+  {"date": "2026-12-07", "order_id": "ORD-008", "product": "Arabica Coffee", "category": "Beverages", "quantity": 3, "unit_price": 250, "unit_cost": 140, "customer_id": "C2"},
+  {"date": "2026-12-08", "order_id": "ORD-009", "product": "Sourdough Loaf", "category": "Bakery", "quantity": 4, "unit_price": 180, "unit_cost": 90, "customer_id": "C3"},
+  {"date": "2026-12-09", "order_id": "ORD-010", "product": "Arabica Coffee", "category": "Beverages", "quantity": 2, "unit_price": 250, "unit_cost": 140, "customer_id": "C5"},
+  {"date": "2026-12-10", "order_id": "ORD-011", "product": "Matcha Tea", "category": "Beverages", "quantity": 2, "unit_price": 600, "unit_cost": 200, "customer_id": "C3"},
+  {"date": "2026-12-11", "order_id": "ORD-012", "product": "Butter Croissant", "category": "Bakery", "quantity": 3, "unit_price": 120, "unit_cost": 60, "customer_id": "C4"},
+  {"date": "2026-12-12", "order_id": "ORD-013", "product": "Arabica Coffee", "category": "Beverages", "quantity": 8, "unit_price": 250, "unit_cost": 140, "customer_id": "C1"},
+  {"date": "2026-12-13", "order_id": "ORD-014", "product": "Arabica Coffee", "category": "Beverages", "quantity": 12, "unit_price": 250, "unit_cost": 140, "customer_id": "C2"},
+  {"date": "2026-12-14", "order_id": "ORD-015", "product": "Sourdough Loaf", "category": "Bakery", "quantity": 2, "unit_price": 180, "unit_cost": 90, "customer_id": "C1"},
+  {"date": "2026-12-15", "order_id": "ORD-016", "product": "Matcha Tea", "category": "Beverages", "quantity": 1, "unit_price": 600, "unit_cost": 200, "customer_id": "C6"},
+  {"date": "2026-12-16", "order_id": "ORD-017", "product": "Arabica Coffee", "category": "Beverages", "quantity": 30, "unit_price": 250, "unit_cost": 140, "customer_id": "C1"}
+]

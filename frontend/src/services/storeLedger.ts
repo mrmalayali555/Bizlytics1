@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { InventoryProductItem } from '@contracts/types';
+import {
+  persistPoToSqlite,
+  persistStockAdjustmentToSqlite,
+  updateBatchStatusInSqlite,
+  updatePoStatusInSqlite,
+} from './sqliteApi';
 
 export type PurchaseOrderStatus = 'pending' | 'ordered' | 'received';
+export type BatchActionStatus = 'markdown' | 'quarantined' | 'cleared';
 export type ActionPlanStatus = 'pending' | 'completed' | 'dismissed' | 'postponed';
 
 export interface ActionPlanStatusRecord {
@@ -54,6 +61,7 @@ interface StoreLedgerState {
   purchaseOrders: PurchaseOrderEntry[];
   ocrImports: VerifiedOcrImportEntry[];
   actionPlanStatuses: Record<string, ActionPlanStatusRecord>;
+  batchStatuses: Record<string, BatchActionStatus>;
 }
 
 const STORAGE_KEY = 'bizlytics_store_ledger_v1';
@@ -104,6 +112,7 @@ function defaultState(): StoreLedgerState {
     ],
     ocrImports: [],
     actionPlanStatuses: {},
+    batchStatuses: {},
   };
 }
 
@@ -121,6 +130,10 @@ export function readStoreLedger(): StoreLedgerState {
       actionPlanStatuses:
         parsed.actionPlanStatuses && typeof parsed.actionPlanStatuses === 'object'
           ? parsed.actionPlanStatuses
+          : {},
+      batchStatuses:
+        parsed.batchStatuses && typeof parsed.batchStatuses === 'object'
+          ? parsed.batchStatuses
           : {},
     };
   } catch {
@@ -157,18 +170,16 @@ export function useStoreLedger(): StoreLedgerState {
 
 export function addManualStockEntry(entry: Omit<StockAdjustmentEntry, 'id' | 'added_at_ist'>): void {
   const cur = readStoreLedger();
-  const next: StoreLedgerState = {
-    ...cur,
-    adjustments: [
-      {
-        ...entry,
-        id: `STK-${Date.now()}`,
-        added_at_ist: nowIst(),
-      },
-      ...cur.adjustments,
-    ],
+  const created: StockAdjustmentEntry = {
+    ...entry,
+    id: `STK-${Date.now()}`,
+    added_at_ist: nowIst(),
   };
-  writeStoreLedger(next);
+  writeStoreLedger({
+    ...cur,
+    adjustments: [created, ...cur.adjustments],
+  });
+  void persistStockAdjustmentToSqlite(created);
 }
 
 export function createPurchaseOrderEntry(input: {
@@ -192,6 +203,7 @@ export function createPurchaseOrderEntry(input: {
     ...cur,
     purchaseOrders: [po, ...cur.purchaseOrders],
   });
+  void persistPoToSqlite(po);
   return po;
 }
 
@@ -203,7 +215,7 @@ export function updatePurchaseOrderStatus(poId: string, nextStatus: PurchaseOrde
   const newAdjustments = [...cur.adjustments];
   if (nextStatus === 'received' && target.status !== 'received') {
     for (const line of target.items) {
-      newAdjustments.unshift({
+      const adj: StockAdjustmentEntry = {
         id: `STK-${poId}-${line.product_id}`,
         product_id: line.product_id,
         product_name: line.name,
@@ -211,7 +223,9 @@ export function updatePurchaseOrderStatus(poId: string, nextStatus: PurchaseOrde
         purchase_cost_inr: line.unit_cost_inr,
         supplier_name: target.supplier_name,
         added_at_ist: nowIst(),
-      });
+      };
+      newAdjustments.unshift(adj);
+      void persistStockAdjustmentToSqlite(adj);
     }
   }
 
@@ -222,6 +236,19 @@ export function updatePurchaseOrderStatus(poId: string, nextStatus: PurchaseOrde
       p.po_id === poId ? { ...p, status: nextStatus } : p
     ),
   });
+  void updatePoStatusInSqlite(poId, nextStatus);
+}
+
+export function setBatchActionStatus(batchId: string, status: BatchActionStatus): void {
+  const cur = readStoreLedger();
+  writeStoreLedger({
+    ...cur,
+    batchStatuses: {
+      ...cur.batchStatuses,
+      [batchId]: status,
+    },
+  });
+  void updateBatchStatusInSqlite(batchId, status);
 }
 
 export function importVerifiedOcrRecords(

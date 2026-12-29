@@ -1,87 +1,302 @@
+/**
+ * Honest Server-Side AI Proxy (Vercel Edge Runtime)
+ * Supports multiple providers, request timeouts, multi-turn messages, and SSE streaming.
+ * Keeps API keys strictly on the backend whenever configured.
+ */
 export const config = { runtime: 'edge' };
 
-const MODELS = [
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash-preview',
-  'gemini-flash-lite-latest',
-  'gemini-2.5-pro',
+const GEMINI_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
 ];
 
-function getServerGeminiKeys(): string[] {
-  return [
-    ...(process.env.GEMINI_API_KEYS || '').split(','),
-    process.env.GEMINI_API_KEY || '',
-    process.env.VITE_GEMINI_API_KEYS || '',
-    process.env.VITE_GEMINI_API_KEY || '',
-  ]
-    .map((k) => k.trim())
-    .filter(Boolean);
+const TIMEOUT_MS = 30_000;
+
+interface ProxyRequestBody {
+  provider?: string;
+  model?: string;
+  system?: string;
+  prompt?: string;
+  messages?: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  schema?: Record<string, unknown>;
+  stream?: boolean;
+}
+
+function splitKeys(raw?: string): string[] {
+  return (raw || '').split(',').map((k) => k.trim()).filter(Boolean);
+}
+
+function getProviderKeys(provider: string): string[] {
+  const envMap: Record<string, string[]> = {
+    gemini: [
+      ...splitKeys(process.env.GEMINI_API_KEYS),
+      ...(process.env.GEMINI_API_KEY ? [process.env.GEMINI_API_KEY.trim()] : []),
+      ...splitKeys(process.env.VITE_GEMINI_API_KEYS),
+      ...(process.env.VITE_GEMINI_API_KEY ? [process.env.VITE_GEMINI_API_KEY.trim()] : []),
+    ],
+    openai: splitKeys(process.env.OPENAI_API_KEY),
+    anthropic: splitKeys(process.env.ANTHROPIC_API_KEY),
+    openrouter: splitKeys(process.env.OPENROUTER_API_KEY),
+    groq: splitKeys(process.env.GROQ_API_KEY),
+    deepseek: splitKeys(process.env.DEEPSEEK_API_KEY),
+    mistral: splitKeys(process.env.MISTRAL_API_KEY),
+    xai: splitKeys(process.env.XAI_API_KEY),
+    together: splitKeys(process.env.TOGETHER_API_KEY),
+    nvidia: splitKeys(process.env.NVIDIA_API_KEY),
+    zai: splitKeys(process.env.ZAI_API_KEY),
+  };
+  return Array.from(new Set(envMap[provider] || []));
+}
+
+const OPENAI_ENDPOINTS: Record<string, { url: string; model: string }> = {
+  openai: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
+  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini' },
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.1-8b-instant' },
+  deepseek: { url: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat' },
+  mistral: { url: 'https://api.mistral.ai/v1/chat/completions', model: 'mistral-small-latest' },
+  xai: { url: 'https://api.x.ai/v1/chat/completions', model: 'grok-3-mini' },
+  together: { url: 'https://api.together.xyz/v1/chat/completions', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+  nvidia: { url: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'meta/llama-3.1-8b-instruct' },
+  zai: { url: 'https://api.z.ai/api/paas/v4/chat/completions', model: 'glm-4.5-flash' },
+};
+
+async function fetchWithTimeout(url: string, init: RequestInit, ms = TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export default async function handler(req: Request): Promise<Response> {
-  const keys = getServerGeminiKeys();
-
   if (req.method === 'GET') {
+    const providerStatus = [
+      'gemini', 'openai', 'anthropic', 'openrouter', 'groq',
+      'deepseek', 'mistral', 'xai', 'together', 'nvidia', 'zai',
+    ].map((id) => ({ id, configured: getProviderKeys(id).length > 0, keyCount: getProviderKeys(id).length }));
+
+    const geminiKeys = getProviderKeys('gemini');
+    const anyConfigured = providerStatus.some((p) => p.configured);
     return new Response(
-      JSON.stringify({ configured: keys.length > 0, keyCount: keys.length }),
+      JSON.stringify({
+        configured: anyConfigured,
+        keyCount: geminiKeys.length || (anyConfigured ? 1 : 0),
+        providers: providerStatus,
+      }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }
     );
   }
 
   if (req.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405 });
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 
-  if (keys.length === 0) {
+  let body: ProxyRequestBody;
+  try {
+    body = (await req.json()) as ProxyRequestBody;
+  } catch {
+    return new Response(JSON.stringify({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const requestedProvider = (body.provider || '').toLowerCase();
+  const candidateProviders = requestedProvider
+    ? [requestedProvider]
+    : ['gemini', 'openai', 'anthropic', 'groq', 'openrouter', 'deepseek', 'mistral', 'xai', 'together', 'nvidia', 'zai'];
+
+  const activeProvider = candidateProviders.find((p) => getProviderKeys(p).length > 0);
+  if (!activeProvider) {
     return new Response(
-      JSON.stringify({ error: 'No server-side GEMINI_API_KEYS configured on host.' }),
+      JSON.stringify({
+        code: 'NOT_CONFIGURED',
+        error: 'No server-side AI API key configured on this host.',
+      }),
       { status: 503, headers: { 'Content-Type': 'application/json' } }
     );
   }
 
-  const { prompt, schema } = (await req.json()) as {
-    prompt?: string;
-    schema?: Record<string, unknown>;
-  };
+  const keys = getProviderKeys(activeProvider);
+  const messages = body.messages?.length
+    ? body.messages
+    : [{ role: 'user' as const, content: String(body.prompt || '') }];
+  const systemText = body.system || messages.find((m) => m.role === 'system')?.content || '';
+  const nonSystemMessages = messages.filter((m) => m.role !== 'system');
 
-  const generateBody = JSON.stringify({
-    contents: [{ parts: [{ text: String(prompt || '') }] }],
-    ...(schema ? { generationConfig: { responseMimeType: 'application/json', responseSchema: schema } } : {}),
-  });
+  // --- Gemini ---
+  if (activeProvider === 'gemini') {
+    const models = body.model ? [body.model, ...GEMINI_MODELS.filter((m) => m !== body.model)] : GEMINI_MODELS;
+    const contents = nonSystemMessages.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
 
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
-    for (const model of MODELS) {
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-            key
-          )}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: generateBody,
+    const payload: Record<string, unknown> = {
+      contents,
+      ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+      generationConfig: {
+        temperature: 0.2,
+        ...(body.schema ? { responseMimeType: 'application/json', responseSchema: body.schema } : {}),
+      },
+    };
+
+    let lastError = 'All Gemini models/keys failed.';
+    for (let i = 0; i < keys.length; i++) {
+      for (const model of models) {
+        try {
+          if (body.stream && !body.schema) {
+            const res = await fetchWithTimeout(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(keys[i])}`,
+              { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
+            );
+            if (!res.ok || !res.body) {
+              lastError = `Gemini ${model} HTTP ${res.status}`;
+              continue;
+            }
+            return new Response(res.body, {
+              status: 200,
+              headers: {
+                'Content-Type': 'text/event-stream',
+                'Cache-Control': 'no-cache',
+                'X-AI-Provider': 'gemini',
+                'X-AI-Model': model,
+              },
+            });
           }
-        );
-        if (!res.ok) continue;
-        const json = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) {
-          return new Response(
-            JSON.stringify({ text, modelUsed: model, keyUsed: i + 1 }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
+
+          const res = await fetchWithTimeout(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(keys[i])}`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
           );
+          if (!res.ok) {
+            const txt = await res.text();
+            lastError = `Gemini ${model} HTTP ${res.status}: ${txt.slice(0, 180)}`;
+            continue;
+          }
+          const json = (await res.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+          if (text) {
+            return new Response(
+              JSON.stringify({ text, provider: 'gemini', modelUsed: model, keyUsed: i + 1 }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : 'Gemini request timed out';
         }
-      } catch {
-        // try next model/key
       }
+    }
+    return new Response(JSON.stringify({ code: 'PROVIDER_ERROR', error: lastError }), {
+      status: 502,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  // --- Anthropic ---
+  if (activeProvider === 'anthropic') {
+    const model = body.model || 'claude-3-5-haiku-latest';
+    try {
+      const res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': keys[0],
+          'anthropic-version': '2023-06-01',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 1024,
+          temperature: 0.2,
+          ...(systemText ? { system: systemText } : {}),
+          messages: nonSystemMessages.map((m) => ({ role: m.role, content: m.content })),
+        }),
+      });
+      if (!res.ok) {
+        return new Response(
+          JSON.stringify({ code: 'PROVIDER_ERROR', error: `Anthropic HTTP ${res.status}: ${(await res.text()).slice(0, 200)}` }),
+          { status: 502, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
+      const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text || '').join('').trim();
+      return new Response(JSON.stringify({ text, provider: 'anthropic', modelUsed: model }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ code: 'TIMEOUT', error: err instanceof Error ? err.message : 'Anthropic request failed' }),
+        { status: 504, headers: { 'Content-Type': 'application/json' } }
+      );
     }
   }
 
-  return new Response(JSON.stringify({ error: 'All Gemini keys failed.' }), {
-    status: 502,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  // --- OpenAI-compatible ---
+  const spec = OPENAI_ENDPOINTS[activeProvider];
+  if (!spec) {
+    return new Response(JSON.stringify({ code: 'UNSUPPORTED_PROVIDER', error: `Unsupported provider: ${activeProvider}` }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  const model = body.model || spec.model;
+  try {
+    const res = await fetchWithTimeout(spec.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${keys[0]}`,
+        'Content-Type': 'application/json',
+        ...(activeProvider === 'openrouter' ? { 'X-Title': 'Bizlytics' } : {}),
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        stream: Boolean(body.stream),
+        messages: [
+          ...(systemText ? [{ role: 'system', content: systemText }] : []),
+          ...nonSystemMessages,
+        ],
+      }),
+    });
+    if (!res.ok) {
+      return new Response(
+        JSON.stringify({ code: 'PROVIDER_ERROR', error: `${activeProvider} HTTP ${res.status}: ${(await res.text()).slice(0, 200)}` }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (body.stream && res.body) {
+      return new Response(res.body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'X-AI-Provider': activeProvider,
+          'X-AI-Model': model,
+        },
+      });
+    }
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = (data.choices?.[0]?.message?.content || '').trim();
+    return new Response(JSON.stringify({ text, provider: activeProvider, modelUsed: model }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ code: 'TIMEOUT', error: err instanceof Error ? err.message : `${activeProvider} request failed` }),
+      { status: 504, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
 }

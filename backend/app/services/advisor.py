@@ -496,9 +496,14 @@ def ask_advisor(
         fallback_reason = "No API key configured for the selected provider"
 
     if not answer:
-        answer, picked = fallback_answer(question, context)
+        _, picked = fallback_answer(question, context)
         if picked is not None:
             action_id = picked["action_id"]
+        reason = fallback_reason or "AI service is unavailable."
+        answer = (
+            f"AI service unavailable: {reason} "
+            "No fabricated AI response was generated. Configure a valid AI provider API key to enable live AI analysis."
+        )
     else:
         picked = next((r for r in recs if r["action_id"] == action_id), None)
         if picked is None:

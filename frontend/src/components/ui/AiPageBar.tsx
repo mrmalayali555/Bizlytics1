@@ -127,8 +127,8 @@ export function AiPageBar({
                     brief.usedLiveInternet ? ' · Live Web + Weather' : ''
                   }`
                 : isGeminiConfigured()
-                ? 'Calculated Fallback (AI API Busy — Click Re-Analyze)'
-                : 'Offline Fallback (Add Gemini Key in Settings)'}
+                ? 'AI Service Unavailable — Click Re-Analyze (No Fake AI Generated)'
+                : 'AI Not Configured (Add Key in Settings)'}
             </span>
 
             {brief.engine !== 'gemini' && !isGeminiConfigured() && (

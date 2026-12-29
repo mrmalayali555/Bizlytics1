@@ -3,13 +3,69 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --biz-card: #FFFFFF;
+    --biz-surface: #F8FAFC;
+    --biz-border: #E2E8F0;
+    --biz-text: #1E293B;
+    --biz-muted: #64748B;
+    --biz-grid: #E2E8F0;
+  }
+
+  html.dark {
+    --biz-card: #0F172A;
+    --biz-surface: #020617;
+    --biz-border: #1E293B;
+    --biz-text: #F1F5F9;
+    --biz-muted: #94A3B8;
+    --biz-grid: #1E293B;
+    color-scheme: dark;
+  }
+
   html {
     font-size: 16px;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    @apply bg-surface text-on-surface font-sans;
+    background-color: var(--biz-surface);
+    color: var(--biz-text);
+    @apply font-sans;
+  }
+
+  html.dark .bg-white,
+  html.dark .bg-surface-card {
+    background-color: #0F172A !important;
+    color: #F1F5F9;
+  }
+
+  html.dark .bg-surface,
+  html.dark .bg-surface-subtle {
+    background-color: #1E293B !important;
+    color: #E2E8F0;
+  }
+
+  html.dark .border-border,
+  html.dark .border-border-strong {
+    border-color: #334155 !important;
+  }
+
+  html.dark .text-on-surface,
+  html.dark .text-primary {
+    color: #F8FAFC !important;
+  }
+
+  html.dark .text-text-secondary,
+  html.dark .text-on-surface-subtle {
+    color: #94A3B8 !important;
+  }
+
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    background-color: #0F172A;
+    color: #F1F5F9;
+    border-color: #334155;
   }
 
   *:focus-visible {
@@ -24,6 +80,8 @@
   }
 
   .card-surface {
-    @apply bg-surface-card border border-border rounded-xl shadow-card;
+    background-color: var(--biz-card);
+    border: 1px solid var(--biz-border);
+    @apply rounded-xl shadow-card;
   }
 }

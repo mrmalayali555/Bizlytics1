@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Globe, KeyRound, Shield, Store, Trash2 } from 'lucide-react';
+import { Database, Download, Globe, KeyRound, Moon, Shield, Store, Sun, Trash2, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { DataDeletionResponse, LanguageCode } from '@contracts/types';
 import { useDeleteData, useMe } from '@/api/hooks';
@@ -7,6 +7,13 @@ import { useAppState, type ScreenPreviewMode } from '@/context/AppStateContext';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import { getGeminiKeyCount, isGeminiConfigured, probeGeminiServerProxy } from '@/services/geminiAgent';
 import { getSarvamKeyCount, isSarvamConfigured, probeSarvamServerProxy } from '@/services/sarvam';
+import {
+  downloadSqliteBackup,
+  fetchSqliteStatus,
+  restoreSqliteBackup,
+  saveAppSettingSqlite,
+  type SqliteDbStatus,
+} from '@/services/sqliteApi';
 import { BottomDrawer, StateBoundary } from '@/components/ui';
 import { formatShortDate } from '@/utils/formatters';
 
@@ -19,6 +26,60 @@ export function SettingsPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [receipt, setReceipt] = useState<DataDeletionResponse | null>(null);
   const [, setProxyRefreshTick] = useState(0);
+  const [dbStatus, setDbStatus] = useState<SqliteDbStatus | null>(null);
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [dbNotice, setDbNotice] = useState<string | null>(null);
+  const [darkMode, setDarkMode] = useState(() =>
+    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  );
+
+  useEffect(() => {
+    void fetchSqliteStatus().then((r) => {
+      if (r.ok) {
+        setDbStatus(r.status);
+        setDbError(null);
+      } else {
+        setDbError(r.error);
+      }
+    });
+  }, []);
+
+  const toggleTheme = (nextDark: boolean) => {
+    setDarkMode(nextDark);
+    document.documentElement.classList.toggle('dark', nextDark);
+    try {
+      localStorage.setItem('bizlytics_theme', nextDark ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+    void saveAppSettingSqlite('theme', nextDark ? 'dark' : 'light');
+  };
+
+  const handleBackup = async () => {
+    setDbNotice(null);
+    setDbError(null);
+    try {
+      await downloadSqliteBackup();
+      setDbNotice('SQLite database backup downloaded successfully.');
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Backup failed');
+    }
+  };
+
+  const handleRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setDbNotice(null);
+    setDbError(null);
+    try {
+      const next = await restoreSqliteBackup(file);
+      setDbStatus(next);
+      setDbNotice('SQLite database restored and integrity-verified.');
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Restore failed');
+    }
+  };
 
   useEffect(() => {
     if (!import.meta.env.PROD) return;
@@ -112,7 +173,7 @@ export function SettingsPage() {
             <strong className="text-on-surface">Sarvam AI Status:</strong>{' '}
             {isSarvamConfigured()
               ? 'Enabled via Sarvam API key (dynamic translation + Saaras STT + Bulbul TTS)'
-              : 'Instant static translations active (configure VITE_SARVAM_API_KEYS or enter below)'}
+              : 'Not configured (static UI translations only; configure VITE_SARVAM_API_KEYS or enter below)'}
           </p>
         </section>
 
@@ -184,6 +245,65 @@ export function SettingsPage() {
                 {m.label}
               </button>
             ))}
+          </div>
+        </section>
+
+        <section className="card-surface p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Database className="h-5 w-5 text-accent" />
+              <h2 className="text-[15px] font-semibold text-on-surface">SQLite Database Storage, Backup &amp; Recovery</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => toggleTheme(!darkMode)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-on-surface"
+            >
+              {darkMode ? <Sun className="h-3.5 w-3.5 text-warning" /> : <Moon className="h-3.5 w-3.5 text-accent" />}
+              <span>{darkMode ? 'Light Theme' : 'Dark Theme'}</span>
+            </button>
+          </div>
+
+          {dbStatus ? (
+            <div className="space-y-3 text-[12px]">
+              <p className="text-text-secondary">
+                <strong className="text-on-surface">Engine:</strong> {dbStatus.engine} ·{' '}
+                <strong className="text-on-surface">Schema:</strong> v{dbStatus.schemaVersion} ·{' '}
+                <strong className="text-on-surface">Size:</strong> {(dbStatus.sizeBytes / 1024).toFixed(1)} KB
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {Object.entries(dbStatus.tables).map(([tbl, cnt]) => (
+                  <div key={tbl} className="rounded-lg border border-border bg-surface px-2.5 py-1.5">
+                    <p className="text-[10px] text-text-secondary truncate">{tbl}</p>
+                    <p className="text-[13px] font-bold text-primary tabular-nums">{cnt.toLocaleString('en-IN')}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="text-[12px] text-text-secondary">
+              SQLite backend server is not currently connected ({dbError || 'offline'}). Start it with{' '}
+              <code className="font-mono">npm run db:server</code> inside <code className="font-mono">frontend/</code>.
+            </p>
+          )}
+
+          {dbNotice && <p className="rounded-lg bg-success-soft p-2.5 text-[12px] font-medium text-on-success-soft">{dbNotice}</p>}
+          {dbError && dbStatus && <p className="rounded-lg bg-error-soft p-2.5 text-[12px] font-medium text-on-error-soft">{dbError}</p>}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void handleBackup()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[12px] font-semibold text-white hover:bg-accent"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download SQLite Backup (.db)</span>
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-[12px] font-semibold text-on-surface hover:border-accent">
+              <Upload className="h-3.5 w-3.5" />
+              <span>Restore from Backup (.db)</span>
+              <input type="file" accept=".db,.sqlite,.sqlite3" onChange={(e) => void handleRestore(e)} className="sr-only" />
+            </label>
           </div>
         </section>
 

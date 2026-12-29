@@ -1,386 +1,497 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Database, TrendingDown, TrendingUp } from 'lucide-react';
+import { useDatasetStore } from '@/services/datasetStore';
 import {
-  Area,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ReferenceLine,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { AlertCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import type { ForecastHorizon } from '@contracts/types';
-import { useDemandForecast, useInventoryOverview, useProductForecast } from '@/api/hooks';
+  generateDemandForecast,
+  type DailyPoint,
+  type ForecastHorizonDays,
+} from '@/services/forecastEngine';
+import { fetchForecastHistoryFromSqlite } from '@/services/sqliteApi';
 import {
-  AiPageBar,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartWrapper,
-  StatCard,
-  StateBoundary,
-  type ChartConfig,
-} from '@/components/ui';
+  BizBarChart,
+  BizComposedChart,
+  BizLineChart,
+  RECHARTS_PALETTE,
+} from '@/components/charts/RechartsKit';
 import { formatINR, formatINRCompact } from '@/utils/formatters';
 
-const forecastConfig: ChartConfig = {
-  actual_inr: { label: 'Historical Actuals', color: '#172554' },
-  predicted_inr: { label: 'Predicted Sales', color: '#4F46E5' },
-  confidenceBand: { label: 'Confidence Band', color: '#EEF2FF' },
-};
-
-const productConfig: ChartConfig = {
-  actual_units: { label: 'Actual', color: '#172554' },
-  predicted_units: { label: 'Forecast', color: '#0F9D8A' },
-  band: { label: 'Unit Band', color: '#E6F7F4' },
-};
-
-const weekdayConfig: ChartConfig = {
-  avg_sales_inr: { label: 'Avg Sales', color: '#4F46E5' },
-};
+const HORIZONS: ForecastHorizonDays[] = [7, 14, 30, 60, 90];
+const HISTORY_WINDOWS = [
+  { value: 0, label: 'All History' },
+  { value: 30, label: 'Last 30 Days' },
+  { value: 60, label: 'Last 60 Days' },
+  { value: 90, label: 'Last 90 Days' },
+  { value: 180, label: 'Last 180 Days' },
+  { value: 365, label: 'Last 365 Days' },
+];
 
 export function ForecastPage() {
-  const [horizon, setHorizon] = useState<ForecastHorizon>('30d');
-  const [category, setCategory] = useState<string>('all');
-  const [selectedProduct, setSelectedProduct] = useState<string>('PRD-001');
+  const { datasets, activeDataset, activeId, setActiveDatasetId } = useDatasetStore();
+  const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(30);
+  const [historyWindowDays, setHistoryWindowDays] = useState<number>(0);
+  const [metric, setMetric] = useState<'revenue' | 'quantity' | 'orders'>('revenue');
+  const [selectedProduct, setSelectedProduct] = useState<string>('all');
+  const [sqliteHistory, setSqliteHistory] = useState<{
+    source: string;
+    products: Array<{ product_id?: string; name: string; days?: number }>;
+    points: DailyPoint[];
+  } | null>(null);
 
-  const forecast7Q = useDemandForecast('7d', category);
-  const forecastActiveQ = useDemandForecast(horizon, category);
-  const prodQ = useProductForecast(selectedProduct, horizon);
-  const invQ = useInventoryOverview({ filter: 'stockout_risk', page: 1, limit: 20 });
+  // Pull REAL store-wide & per-product daily history directly from SQLite (`product_daily_sales` / `sales_transactions`)
+  useEffect(() => {
+    let active = true;
+    void fetchForecastHistoryFromSqlite({
+      datasetId: activeId,
+      product: selectedProduct,
+      metric,
+    }).then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setSqliteHistory({
+          source: res.source,
+          products: res.products,
+          points: res.points,
+        });
+      } else {
+        setSqliteHistory(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeId, selectedProduct, metric]);
 
-  const data = forecastActiveQ.data;
-  const f7 = forecast7Q.data;
-  const prod = prodQ.data;
-  const stockoutItems = invQ.data?.items || [];
+  // Available products in the active dataset (SQLite `product_daily_sales` OR uploaded `sales_transactions`)
+  const productsWithHistory = useMemo(() => {
+    if (sqliteHistory && sqliteHistory.products.length > 0) {
+      return sqliteHistory.products.map((p) => ({
+        name: p.name,
+        distinctDays: Number(p.days || 365),
+      }));
+    }
+    const map = new Map<string, Set<string>>();
+    for (const r of activeDataset.rows) {
+      if (r.product && r.date) {
+        const s = map.get(r.product) || new Set<string>();
+        s.add(r.date);
+        map.set(r.product, s);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([name, days]) => ({ name, distinctDays: days.size }))
+      .sort((a, b) => b.distinctDays - a.distinctDays);
+  }, [activeDataset, sqliteHistory]);
 
-  const isEmpty = !forecastActiveQ.isLoading && !forecastActiveQ.isError && (!data || data.series.length === 0);
+  // Build REAL historical time-series strictly from SQLite / stored records (ZERO fabricated points!)
+  const historyPoints: DailyPoint[] = useMemo(() => {
+    if (sqliteHistory && sqliteHistory.points.length > 0) {
+      return sqliteHistory.points;
+    }
+    if (selectedProduct !== 'all') {
+      const byDate = new Map<string, number>();
+      for (const r of activeDataset.rows) {
+        if (!r.date || r.product !== selectedProduct) continue;
+        const val =
+          metric === 'quantity' ? (r.quantity || 0) : metric === 'orders' ? 1 : (r.revenue || 0);
+        byDate.set(r.date, (byDate.get(r.date) || 0) + val);
+      }
+      return Array.from(byDate.entries()).map(([date, value]) => ({ date, value }));
+    }
 
-  const chartData =
-    data?.series.map((pt) => ({
-      ...pt,
-      confidenceBand:
-        pt.lower_bound_inr !== null && pt.upper_bound_inr !== null
-          ? [pt.lower_bound_inr, pt.upper_bound_inr]
-          : null,
-    })) || [];
+    if (activeDataset.dailySeries?.length) {
+      return activeDataset.dailySeries.map((d) => ({
+        date: d.date,
+        value: metric === 'orders' ? d.orders : d.revenue,
+      }));
+    }
 
-  const todayLabel = data?.series.find((s) => s.actual_inr !== null && s.predicted_inr === null)
-    ? data.series.filter((s) => s.actual_inr !== null).slice(-1)[0]?.label
-    : undefined;
+    const byDate = new Map<string, number>();
+    for (const r of activeDataset.rows) {
+      if (!r.date) continue;
+      const val =
+        metric === 'quantity' ? (r.quantity || 0) : metric === 'orders' ? 1 : (r.revenue || 0);
+      byDate.set(r.date, (byDate.get(r.date) || 0) + val);
+    }
+    return Array.from(byDate.entries()).map(([date, value]) => ({ date, value }));
+  }, [activeDataset, selectedProduct, metric, sqliteHistory]);
+
+  const forecast = useMemo(
+    () =>
+      generateDemandForecast(historyPoints, horizonDays, {
+        historyWindowDays: historyWindowDays || undefined,
+      }),
+    [historyPoints, horizonDays, historyWindowDays]
+  );
+
+  // Per-product forecast comparison (ONLY evaluated on real products with >= 14 days history!)
+  const productComparison = useMemo(() => {
+    const eligible = productsWithHistory.filter((p) => p.distinctDays >= 14).slice(0, 12);
+    return eligible
+      .map((p) => {
+        const byDate = new Map<string, number>();
+        for (const r of activeDataset.rows) {
+          if (!r.date || r.product !== p.name) continue;
+          const v = metric === 'quantity' ? (r.quantity || 0) : metric === 'orders' ? 1 : (r.revenue || 0);
+          byDate.set(r.date, (byDate.get(r.date) || 0) + v);
+        }
+        const pts = Array.from(byDate.entries()).map(([date, value]) => ({ date, value }));
+        const f = generateDemandForecast(pts, horizonDays, { historyWindowDays: historyWindowDays || undefined });
+        return {
+          product: p.name,
+          days: p.distinctDays,
+          totalPredicted: f.totalPredicted,
+          avgDailyPredicted: f.avgDailyPredicted,
+          recentDailyAvg: f.recentDailyAvg,
+          growthPct: f.expectedGrowthPct,
+          direction: f.trendDirection,
+          wapePct: f.accuracy.wapePct,
+          model: f.modelName.split('(')[0].trim(),
+        };
+      })
+      .sort((a, b) => b.growthPct - a.growthPct);
+  }, [activeDataset, productsWithHistory, horizonDays, historyWindowDays, metric]);
+
+  const isCurrency = metric === 'revenue';
+  const fmtVal = (v: number) =>
+    isCurrency ? formatINR(v) : `${Math.round(v).toLocaleString('en-IN')}${metric === 'quantity' ? ' units' : ' orders'}`;
+  const fmtTick = (v: number) =>
+    isCurrency ? formatINRCompact(v) : String(Math.round(v));
+
+  const chartData = useMemo(
+    () =>
+      forecast.series.map((pt) => ({
+        label: pt.label,
+        date: pt.date,
+        actual: pt.actual,
+        predicted: pt.predicted,
+        band80:
+          pt.lower80 !== null && pt.upper80 !== null ? [pt.lower80, pt.upper80] : null,
+        band95:
+          pt.lower95 !== null && pt.upper95 !== null ? [pt.lower95, pt.upper95] : null,
+      })),
+    [forecast]
+  );
+
+  const transitionLabel = useMemo(() => {
+    const t = forecast.series.find((s) => s.isTransition);
+    return t?.label;
+  }, [forecast]);
+
+  const noProductDailyWarning =
+    selectedProduct !== 'all' && productsWithHistory.length === 0;
 
   return (
-    <StateBoundary
-      isLoading={forecastActiveQ.isLoading}
-      isError={forecastActiveQ.isError}
-      isEmpty={isEmpty}
-      dataQuality={data?.data_quality}
-      onRetry={() => void forecastActiveQ.refetch()}
-    >
-      {data && (
-        <div className="flex flex-col gap-6">
-          <AiPageBar
-            moduleTitle={`Demand Forecast (${horizon.toUpperCase()} · ${category})`}
-            liveData={{
-              horizon,
-              category,
-              total_forecast_inr: data.total_forecast_inr,
-              accuracy: data.accuracy,
-              weekday_pattern: data.weekday_pattern,
-            }}
-            sideAgentPrompt="Analyze next 7-day demand forecast and weekend peak traffic with a chart"
-          />
+    <div className="flex flex-col gap-6">
+      {/* Controls Bar */}
+      <section className="card-surface p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[18px] font-semibold text-on-surface">
+              Statistical Demand Forecasting &amp; Backtesting
+            </h2>
+            <p className="text-[13px] text-text-secondary">
+              Genuine time-series models (Holt-Winters / Holt / WMA) trained strictly on stored historical records — zero hardcoded predictions or random values.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-[11px] font-semibold text-text-secondary">
+            <Database className="h-3.5 w-3.5 text-accent" />
+            {activeDataset.name}
+          </span>
+        </div>
 
-          {/* Top 4 KPIs (matching Stitch 8._forecasting) */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span>Dataset Source</span>
+            <select
+              value={activeId}
+              onChange={(e) => {
+                setActiveDatasetId(e.target.value);
+                setSelectedProduct('all');
+              }}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] text-on-surface"
+            >
+              {datasets.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.sourceKind === 'database' ? 'DB: ' : 'File: '}{d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span>Product Scope</span>
+            <select
+              value={selectedProduct}
+              onChange={(e) => setSelectedProduct(e.target.value)}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] text-on-surface"
+            >
+              <option value="all">All Store Demand (Total)</option>
+              {productsWithHistory.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name} ({p.distinctDays}d)
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span>Forecast Metric</span>
+            <select
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as typeof metric)}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] text-on-surface"
+            >
+              <option value="revenue">Revenue (INR)</option>
+              <option value="orders">Orders / Bills</option>
+              {activeDataset.hasMetric.quantity && (
+                <option value="quantity">Quantity (Units)</option>
+              )}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span>Historical Window</span>
+            <select
+              value={historyWindowDays}
+              onChange={(e) => setHistoryWindowDays(Number(e.target.value))}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] text-on-surface"
+            >
+              {HISTORY_WINDOWS.map((w) => (
+                <option key={w.value} value={w.value}>{w.label}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+            <span>Forecast Horizon</span>
+            <select
+              value={horizonDays}
+              onChange={(e) => setHorizonDays(Number(e.target.value) as ForecastHorizonDays)}
+              className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] text-on-surface"
+            >
+              {HORIZONS.map((h) => (
+                <option key={h} value={h}>Next {h} Days</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </section>
+
+      {/* Honest Insufficient-Data Guard */}
+      {!forecast.sufficientData ? (
+        <section
+          role="alert"
+          className="card-surface border-warning/40 bg-warning-soft/30 p-6 space-y-2"
+        >
+          <p className="flex items-center gap-2 text-[15px] font-semibold text-on-warning-soft">
+            <AlertCircle className="h-5 w-5 shrink-0" />
+            <span>Insufficient historical data to generate a reliable forecast.</span>
+          </p>
+          <p className="text-[13px] text-on-surface-subtle">
+            {noProductDailyWarning
+              ? 'This dataset stores store-wide daily totals rather than per-product daily sales. Switch Product Scope to "All Store Demand" or upload a transaction-level dataset with date + product + quantity/revenue.'
+              : forecast.methodology}
+          </p>
+        </section>
+      ) : (
+        <>
+          {/* KPI Cards */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              label="Indicative Next 7-Day Forecast"
-              value={formatINR(f7?.total_forecast_inr || data.total_forecast_inr)}
-              helperText={`Heuristic weekday model · ${data.accuracy.history_days_used}d POS basis`}
-            />
-            <StatCard
-              label={`Indicative ${horizon === '30d' ? 'Next 30-Day' : 'Selected'} Scenario`}
-              value={formatINR(data.total_forecast_inr)}
-              helperText="Spread range only — not validated out-of-sample accuracy"
-            />
-            <StatCard
-              label="Expected Product Demand"
-              value={prod ? `${prod.suggested_purchase_qty || Math.round(prod.reorder_point)} ${prod.unit}` : '—'}
-              valueTone="accent"
-              helperText={prod ? `${prod.name} (${horizon})` : 'Select product below'}
-            />
-            <StatCard
-              label="Products at Risk of Stockout"
-              value={`${stockoutItems.length} SKUs`}
-              valueTone="error"
-              helperText="Days of cover ≤ supplier lead time"
-            />
+            <article className="card-surface p-4">
+              <p className="text-[11px] font-medium text-text-secondary">
+                Predicted {horizonDays}-Day Total
+              </p>
+              <p className="mt-1 text-[22px] font-bold text-primary tabular-nums">
+                {fmtVal(forecast.totalPredicted)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-text-secondary">
+                Avg {fmtVal(forecast.avgDailyPredicted)} / day
+              </p>
+            </article>
+
+            <article className="card-surface p-4">
+              <p className="text-[11px] font-medium text-text-secondary">
+                Expected Trend vs Recent 28D Avg
+              </p>
+              <p className={`mt-1 flex items-center gap-1.5 text-[22px] font-bold tabular-nums ${
+                forecast.expectedGrowthPct > 0 ? 'text-teal' : forecast.expectedGrowthPct < 0 ? 'text-error' : 'text-on-surface'
+              }`}>
+                {forecast.expectedGrowthPct >= 0 ? <TrendingUp className="h-5 w-5" /> : <TrendingDown className="h-5 w-5" />}
+                <span>{forecast.expectedGrowthPct >= 0 ? '+' : ''}{forecast.expectedGrowthPct}%</span>
+              </p>
+              <p className="mt-0.5 text-[11px] text-text-secondary">
+                Recent avg: {fmtVal(forecast.recentDailyAvg)}/day
+              </p>
+            </article>
+
+            <article className="card-surface p-4">
+              <p className="text-[11px] font-medium text-text-secondary">
+                Backtest Error (Out-of-Sample)
+              </p>
+              <p className="mt-1 text-[22px] font-bold text-accent tabular-nums">
+                {forecast.accuracy.evaluated ? `${forecast.accuracy.wapePct}% WAPE` : 'Not evaluated'}
+              </p>
+              <p className="mt-0.5 text-[11px] text-text-secondary">
+                {forecast.accuracy.evaluated
+                  ? `MAE: ${fmtVal(forecast.accuracy.mae)} · RMSE: ${fmtVal(forecast.accuracy.rmse)}${forecast.accuracy.mapePct !== null ? ` · MAPE: ${forecast.accuracy.mapePct}%` : ''}`
+                  : 'Need more holdout data'}
+              </p>
+            </article>
+
+            <article className="card-surface p-4">
+              <p className="text-[11px] font-medium text-text-secondary">Data Coverage &amp; Seasonality</p>
+              <p className="mt-1 text-[22px] font-bold text-on-surface tabular-nums">
+                {forecast.historyDaysUsed} days
+              </p>
+              <p className="mt-0.5 text-[11px] text-text-secondary">
+                {forecast.dateRange?.start} → {forecast.dateRange?.end} · {forecast.seasonalityDetected ? 'Weekly cycle detected' : 'No strong weekly cycle'}
+              </p>
+            </article>
           </section>
 
-          {/* Hero Chart: Historical Sales vs Predicted Sales */}
-          <ChartWrapper
-            title="Historical Sales vs Predicted Sales"
-            subtitle="Solid navy line shows actual POS billing; dashed indigo line and shaded band show forecast range"
-            rightSlot={
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Category filter"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] font-medium text-on-surface"
-                >
-                  <option value="all">All Store Products</option>
-                  {data.category_forecasts.map((c) => (
-                    <option key={c.category} value={c.category}>
-                      {c.category}
-                    </option>
-                  ))}
-                </select>
-                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-                  {(['7d', '30d'] as ForecastHorizon[]).map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => setHorizon(h)}
-                      className={`rounded-md px-3 py-1 text-[12px] font-semibold ${
-                        horizon === h ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'
-                      }`}
-                    >
-                      Next {h === '7d' ? '7 Days' : '30 Days'}
-                    </button>
-                  ))}
-                </div>
+          {/* Hero Recharts Forecast Chart */}
+          <section className="card-surface p-5 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">
+                  Historical vs Predicted Demand ({selectedProduct === 'all' ? 'All Products' : selectedProduct})
+                </h3>
+                <p className="text-[12px] text-text-secondary">
+                  {forecast.modelName} · Generated {new Date(forecast.generatedAtIso).toLocaleString('en-IN')}
+                </p>
               </div>
-            }
-            footerSlot={
-              <div className="flex flex-wrap items-center gap-5">
-                <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
-                  <span className="h-0.5 w-4 bg-primary inline-block" />
-                  Historical Actuals
+              {forecast.confidenceJustified && (
+                <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                  80% &amp; 95% Residual Prediction Intervals
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-medium text-accent">
-                  <span className="h-0.5 w-4 border-t-2 border-dashed border-accent inline-block" />
-                  Predicted Sales
-                </span>
-                <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
-                  <span className="h-3 w-3 rounded-full bg-accent-soft border border-accent/30 inline-block" />
-                  Illustrative Model Spread Band (± heuristic bounds)
-                </span>
-              </div>
-            }
-          >
-            <ChartContainer config={forecastConfig} className="h-72 w-full">
-              <ComposedChart data={chartData} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#64748B' }}
-                  width={52}
-                  tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                />
-                <ChartTooltip
-                  content={({ active, payload, label }) => (
-                    <ChartTooltipContent
-                      active={active}
-                      payload={payload as never[]}
-                      label={label}
-                      labelFormatter={(value) => value}
-                      formatter={(val, name) => {
-                        if (Array.isArray(val)) {
-                          return [
-                            `${formatINR(Number(val[0]))} – ${formatINR(Number(val[1]))}`,
-                            'Heuristic Spread Band',
-                          ];
-                        }
-                        if (name === 'actual_inr' || name === 'predicted_inr') return formatINR(Number(val));
-                        return formatINRCompact(Number(val));
-                      }}
-                    />
-                  )}
-                />
-                {todayLabel && (
-                  <ReferenceLine
-                    x={todayLabel}
-                    stroke="#CBD5E1"
-                    strokeWidth={1.5}
-                    label={{ value: 'Today', position: 'top', fontSize: 11, fill: '#64748B' }}
-                  />
-                )}
-                <Area
-                  type="monotone"
-                  dataKey="confidenceBand"
-                  stroke="none"
-                  fill="#EEF2FF"
-                  fillOpacity={0.9}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="actual_inr"
-                  stroke="#172554"
-                  strokeWidth={2.5}
-                  dot={{ r: 2.5, fill: '#172554' }}
-                  connectNulls={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="predicted_inr"
-                  stroke="#4F46E5"
-                  strokeWidth={2.5}
-                  strokeDasharray="6 4"
-                  dot={{ r: 2.5, fill: '#4F46E5' }}
-                  connectNulls={false}
-                />
-              </ComposedChart>
-            </ChartContainer>
-          </ChartWrapper>
+              )}
+            </div>
 
-          {/* Row 2: Product-Level Forecast Drill-down + Day-of-Week Pattern */}
-          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-            <div className="xl:col-span-7">
-              <ChartWrapper
-                title="Product-Level Demand Forecast"
-                subtitle="Unit forecast across individual Kerala supermarket SKUs"
-                rightSlot={
-                  <select
-                    aria-label="Choose product"
-                    value={selectedProduct}
-                    onChange={(e) => setSelectedProduct(e.target.value)}
-                    className="max-w-xs rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-on-surface"
-                  >
-                    {data.product_options.map((p) => (
-                      <option key={p.product_id} value={p.product_id}>
-                        {p.name} ({p.category})
-                      </option>
-                    ))}
-                  </select>
+            <BizComposedChart
+              data={chartData}
+              xKey="label"
+              height={320}
+              referenceX={transitionLabel}
+              referenceLabel="Forecast Start"
+              yTickFormatter={fmtTick}
+              tooltipFormatter={(val, name) => {
+                if (Array.isArray(val)) {
+                  return [`${fmtVal(Number(val[0]))} – ${fmtVal(Number(val[1]))}`, name];
                 }
-              >
-                {prod && (
-                  <ChartContainer config={productConfig} className="h-52 w-full">
-                    <ComposedChart
-                      data={prod.series.map((s) => ({
-                        ...s,
-                        band:
-                          s.lower_bound_units !== null && s.upper_bound_units !== null
-                            ? [s.lower_bound_units, s.upper_bound_units]
-                            : null,
-                      }))}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} minTickGap={14} />
-                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={34} />
-                      <ChartTooltip
-                        content={({ active, payload, label }) => (
-                          <ChartTooltipContent
-                            active={active}
-                            payload={payload as never[]}
-                            label={label}
-                            labelFormatter={(value) => value}
-                            formatter={(val, name) => {
-                              if (Array.isArray(val)) {
-                                return [`${val[0]} – ${val[1]} ${prod.unit}`, 'Unit Band'];
-                              }
-                              if (name === 'actual_units') return [`${val} ${prod.unit}`, `Actual (${prod.unit})`];
-                              if (name === 'predicted_units') return [`${val} ${prod.unit}`, `Forecast (${prod.unit})`];
-                              return String(val);
-                            }}
-                          />
-                        )}
-                      />
-                      <Area type="monotone" dataKey="band" stroke="none" fill="#E6F7F4" />
-                      <Line type="monotone" dataKey="actual_units" stroke="#172554" strokeWidth={2} connectNulls={false} />
-                      <Line type="monotone" dataKey="predicted_units" stroke="#0F9D8A" strokeWidth={2.5} strokeDasharray="5 4" connectNulls={false} />
-                    </ComposedChart>
-                  </ChartContainer>
-                )}
-              </ChartWrapper>
-            </div>
-
-            <div className="xl:col-span-5">
-              <ChartWrapper
-                title="Day-of-Week Traffic Pattern"
-                subtitle="Fri–Sun supermarket demand uplift"
-              >
-                <ChartContainer config={weekdayConfig} className="h-52 w-full">
-                  <BarChart data={data.weekday_pattern} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="weekday" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`} />
-                    <ChartTooltip
-                      content={({ active, payload, label }) => (
-                        <ChartTooltipContent
-                          active={active}
-                          payload={payload as never[]}
-                          label={label}
-                          formatter={(val) => formatINRCompact(Number(val))}
-                        />
-                      )}
-                    />
-                    <Bar dataKey="avg_sales_inr" fill="#4F46E5" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ChartContainer>
-              </ChartWrapper>
-            </div>
+                return [fmtVal(Number(val)), name];
+              }}
+              series={[
+                ...(forecast.confidenceJustified
+                  ? [
+                      { key: 'band95', label: '95% Interval', color: '#C7D2FE', renderAs: 'area' as const, fillOpacity: 0.25 },
+                      { key: 'band80', label: '80% Interval', color: '#818CF8', renderAs: 'area' as const, fillOpacity: 0.22 },
+                    ]
+                  : []),
+                { key: 'actual', label: 'Historical Actual', color: '#172554', renderAs: 'line' },
+                { key: 'predicted', label: 'Predicted Demand', color: '#4F46E5', renderAs: 'line', dashed: true },
+              ]}
+            />
           </section>
 
-          {/* Products at Risk of Stockout Table */}
-          <section className="card-surface overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border p-4">
-              <h3 className="text-[15px] font-semibold text-on-surface">Products at Risk of Stockout</h3>
-              <Link to="/inventory?filter=stockout_risk" className="text-[12px] font-semibold text-accent hover:underline">
-                Open Reorder Queue
-              </Link>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[13px]">
-                <thead className="border-b border-border bg-surface-subtle text-[12px] text-on-surface-subtle">
-                  <tr>
-                    <th className="px-4 py-3">Product</th>
-                    <th className="px-4 py-3 text-right">Current Stock</th>
-                    <th className="px-4 py-3 text-right">Predicted 7D Demand</th>
-                    <th className="px-4 py-3 text-right">Estimated Stockout</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {stockoutItems.slice(0, 6).map((item) => (
-                    <tr key={item.product_id} className="hover:bg-surface">
-                      <td className="px-4 py-3 font-semibold text-on-surface">{item.name}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {item.current_stock} {item.unit}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {Math.round(item.avg_daily_demand * 7)} {item.unit}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold text-error tabular-nums">
-                        In {item.days_of_cover} days
-                      </td>
+          {/* Backtest Validation Section */}
+          {forecast.accuracy.evaluated && forecast.accuracy.holdoutComparison.length > 0 && (
+            <section className="card-surface p-5 space-y-3">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">
+                  Out-of-Sample Backtest Verification ({forecast.accuracy.holdoutDays} Unseen Holdout Days)
+                </h3>
+                <p className="text-[12px] text-text-secondary">
+                  Model was trained ONLY on the first {forecast.accuracy.trainingDays} days and evaluated blindly against the trailing {forecast.accuracy.holdoutDays} days.
+                </p>
+              </div>
+              <BizLineChart
+                data={forecast.accuracy.holdoutComparison.map((h) => ({
+                  name: h.date.slice(5),
+                  actual: h.actual,
+                  predicted: h.predicted,
+                }))}
+                height={230}
+                yTickFormatter={fmtTick}
+                tooltipFormatter={(v, name) => [fmtVal(v), name]}
+                series={[
+                  { key: 'actual', label: 'Actual Holdout', color: '#172554' },
+                  { key: 'predicted', label: 'Blind Forecast', color: '#0F9D8A', dashed: true },
+                ]}
+              />
+            </section>
+          )}
+
+          {/* Product-Level Forecast Comparison (when per-product daily history exists) */}
+          {productComparison.length > 0 && (
+            <section className="card-surface p-5 space-y-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">
+                  Product Demand Forecast Comparison ({horizonDays}D Horizon)
+                </h3>
+                <p className="text-[12px] text-text-secondary">
+                  Products ranked by expected demand growth/decline vs their recent daily average.
+                </p>
+              </div>
+              <BizBarChart
+                data={productComparison.map((p) => ({
+                  name: p.product.length > 16 ? `${p.product.slice(0, 14)}…` : p.product,
+                  growthPct: p.growthPct,
+                }))}
+                height={240}
+                yTickFormatter={(v) => `${v}%`}
+                tooltipFormatter={(v, name) => [`${v}%`, name]}
+                series={[{ key: 'growthPct', label: 'Expected Growth %', color: RECHARTS_PALETTE[1] }]}
+              />
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left text-[12px]">
+                  <thead className="bg-surface-subtle border-b border-border">
+                    <tr>
+                      <th className="px-3 py-2">Product</th>
+                      <th className="px-3 py-2">History</th>
+                      <th className="px-3 py-2 text-right">Predicted {horizonDays}D</th>
+                      <th className="px-3 py-2 text-right">Recent Avg/Day</th>
+                      <th className="px-3 py-2 text-right">Expected Δ</th>
+                      <th className="px-3 py-2 text-right">Backtest WAPE</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {productComparison.map((p) => (
+                      <tr key={p.product}>
+                        <td className="px-3 py-2 font-semibold">{p.product}</td>
+                        <td className="px-3 py-2">{p.days}d</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmtVal(p.totalPredicted)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmtVal(p.recentDailyAvg)}</td>
+                        <td className={`px-3 py-2 text-right font-semibold tabular-nums ${p.growthPct >= 0 ? 'text-teal' : 'text-error'}`}>
+                          {p.growthPct >= 0 ? '+' : ''}{p.growthPct}%
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.wapePct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
-          {/* Honest Accuracy & Limitations (Section 8 integrity) */}
-          <section className="rounded-xl border border-border bg-surface-card p-4 text-[12px] text-text-secondary space-y-1.5">
-            <p className="flex items-center gap-1.5 font-semibold text-on-surface">
-              <AlertCircle className="h-4 w-4 text-accent" />
-              Forecast Methodology &amp; Validation Notice ({data.accuracy.model_name})
+          {/* Methodology & Limitations */}
+          <section className="card-surface p-4 text-[12px] text-text-secondary space-y-1.5">
+            <p className="font-semibold text-on-surface">
+              Methodology: {forecast.modelName}
             </p>
-            <p className="text-on-surface-subtle">
-              These projections are baseline heuristic trends built from trailing weekday/seasonality weights on synthetic store history; MAPE (~{data.accuracy.mape_pct}%) and interval spreads are not independently validated out-of-sample accuracy guarantees.
-            </p>
-            <ul className="list-disc pl-5 space-y-0.5">
-              {data.accuracy.limitations.map((l, idx) => (
-                <li key={idx}>{l}</li>
+            <p>{forecast.methodology}</p>
+            {Object.keys(forecast.parameters).length > 0 && (
+              <p className="font-mono text-[11px]">
+                Tuned parameters: {Object.entries(forecast.parameters).map(([k, v]) => `${k}=${v}`).join(', ')}
+              </p>
+            )}
+            <ul className="list-disc pl-5 space-y-0.5 pt-1">
+              {forecast.limitations.map((l, i) => (
+                <li key={i}>{l}</li>
               ))}
             </ul>
           </section>
-        </div>
+        </>
       )}
-    </StateBoundary>
+    </div>
   );
 }
