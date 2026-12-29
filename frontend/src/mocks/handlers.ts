@@ -8,6 +8,7 @@ import datasetsQualityJson from '@mock-data/datasets-quality-report.json';
 import datasetsMappingJson from '@mock-data/datasets-column-mapping.json';
 import overviewSummaryJson from '@mock-data/overview-summary.json';
 import dailyLedgerJson from '@mock-data/daily-ledger-90d.json';
+import annualAnalyticsJson from '@mock-data/annual-analytics-365d.json';
 import inventoryOverviewJson from '@mock-data/inventory-overview.json';
 import forecastDemandJson from '@mock-data/forecast-demand.json';
 import customersIntelligenceJson from '@mock-data/customers-intelligence.json';
@@ -355,9 +356,28 @@ function makeHandlers(prefix: string) {
         empty.best_performing_products = [];
         return HttpResponse.json(empty, { status: 200 });
       }
-      const period = (new URL(request.url).searchParams.get('period') || '30d') as '7d' | '30d' | '90d';
+      const period = (new URL(request.url).searchParams.get('period') || '30d') as '7d' | '30d' | '90d' | '365d';
       const data = clone(overviewSummaryJson);
       data.period = period;
+
+      if (period === '365d') {
+        const ann = annualAnalyticsJson.annual_summary;
+        data.kpis.period_sales_inr = ann.net_sales_inr;
+        data.kpis.gross_profit_inr = ann.gross_profit_inr;
+        data.kpis.gross_margin_pct = ann.gross_margin_pct;
+        data.kpis.bills_count = ann.total_bills_count;
+        data.kpis.avg_bill_value_inr = Math.round(ann.net_sales_inr / Math.max(1, ann.total_bills_count));
+        data.kpis.sales_vs_previous_period_pct = ann.yoy_sales_growth_pct;
+        data.kpis.profit_vs_previous_period_pct = Number((ann.yoy_sales_growth_pct - 0.3).toFixed(1));
+        data.daily_revenue_series = annualAnalyticsJson.monthly_series.map((m) => ({
+          date_or_week: m.month_key,
+          label: m.month_label,
+          net_sales_inr: m.net_sales_inr,
+          gross_profit_inr: m.gross_profit_inr,
+          bills_count: m.bills_count,
+        }));
+        return HttpResponse.json(data, { status: 200 });
+      }
 
       const sliceDays = period === '7d' ? 7 : period === '90d' ? 90 : 30;
       const windowRows = dailyLedgerJson.slice(-sliceDays);
@@ -506,8 +526,8 @@ function makeHandlers(prefix: string) {
         empty.top_profit_products = [];
         return HttpResponse.json(empty, { status: 200 });
       }
-      const period = (new URL(request.url).searchParams.get('period') || '30d') as '7d' | '30d' | '90d';
-      const mult = period === '7d' ? 0.24 : period === '90d' ? 2.95 : 1;
+      const period = (new URL(request.url).searchParams.get('period') || '30d') as '7d' | '30d' | '90d' | '365d';
+      const mult = period === '7d' ? 0.24 : period === '90d' ? 2.95 : period === '365d' ? 12.03 : 1;
       const data = clone(profitIntelligenceJson);
       data.period = period;
       data.summary.net_sales_inr = Math.round(data.summary.net_sales_inr * mult);

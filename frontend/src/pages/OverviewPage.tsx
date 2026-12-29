@@ -16,7 +16,8 @@ import {
 } from 'recharts';
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
-import type { OverviewPeriod } from '@contracts/types';
+import { useTranslation } from 'react-i18next';
+import type { LanguageCode, OverviewPeriod } from '@contracts/types';
 import { useAppState } from '@/context/AppStateContext';
 import { useAdvisorRecommendations, useInventoryOverview, useOverviewSummary } from '@/api/hooks';
 import {
@@ -28,6 +29,7 @@ import {
   StateBoundary,
   type ChartConfig,
 } from '@/components/ui';
+import { useTranslatedRecommendations } from '@/hooks/useTranslatedCopy';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
 const DONUT_COLORS = ['#172554', '#4F46E5', '#0F9D8A', '#CBD5E1'];
@@ -50,6 +52,8 @@ const weeklyConfig: ChartConfig = {
 };
 
 export function OverviewPage() {
+  const { t, i18n } = useTranslation();
+  const lang = (i18n.language || 'en') as LanguageCode;
   const { triggerAiAgent } = useAppState();
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
 
@@ -59,7 +63,8 @@ export function OverviewPage() {
 
   const data = overviewQ.data;
   const inv = invQ.data;
-  const recs = advQ.data?.recommendations || [];
+  const rawRecs = advQ.data?.recommendations || [];
+  const recs = useTranslatedRecommendations(rawRecs, lang);
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
 
   const top3Cats = data?.top_categories.slice(0, 3) || [];
@@ -78,8 +83,10 @@ export function OverviewPage() {
       data.daily_revenue_series[0]
     ) || null;
 
-  // Target calculation grounded in 30d goal ₹50,00,000
-  const periodTarget = period === '7d' ? 1250000 : period === '90d' ? 15000000 : 5000000;
+  // Target calculation grounded in period goal (1Y goal ₹6,00,00,000, 30d goal ₹50,00,000)
+  const periodTarget =
+    period === '7d' ? 1250000 : period === '90d' ? 15000000 : period === '365d' ? 60000000 : 5000000;
+  const periodLabel = period === '365d' ? '1Y' : period.toUpperCase();
   const targetPct = data
     ? Math.min(100, Math.round((data.kpis.period_sales_inr / periodTarget) * 100))
     : 0;
@@ -90,7 +97,6 @@ export function OverviewPage() {
       isError={overviewQ.isError}
       isEmpty={isEmpty}
       dataQuality={data?.data_quality}
-      errorMessage={overviewQ.error?.message}
       onRetry={() => void overviewQ.refetch()}
     >
       {data && (
@@ -98,39 +104,39 @@ export function OverviewPage() {
           {/* Top 4 KPI Cards (2x2 when right AI sidebar docked at 1280px, 4-col on ultra-wide) */}
           <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             <StatCard
-              label="Today's Revenue"
+              label={t('overview.todaysRevenue')}
               value={formatINR(data.kpis.todays_sales_inr)}
               badgeText={`↑ ${formatPctDelta(data.kpis.sales_vs_previous_period_pct)}`}
               badgeTone="teal"
-              helperText={`vs ${period} average daily sales`}
+              helperText={`${t('overview.vsDailyAvg')} (${periodLabel})`}
             />
             <StatCard
-              label={`Gross Profit (${period.toUpperCase()})`}
+              label={`${t('overview.grossProfit')} (${periodLabel})`}
               value={formatINR(data.kpis.gross_profit_inr)}
               badgeText={formatPctDelta(data.kpis.profit_vs_previous_period_pct)}
               badgeTone={data.kpis.profit_vs_previous_period_pct >= 0 ? 'teal' : 'warning'}
-              helperText={`${data.kpis.gross_margin_pct}% gross margin · Net Sales − COGS`}
+              helperText={`${data.kpis.gross_margin_pct}% ${t('overview.grossMarginHelper')}`}
             />
             <StatCard
-              label="Total Bills"
+              label={t('overview.totalBills')}
               value={data.kpis.bills_count.toLocaleString('en-IN')}
               badgeText={`Avg ${formatINR(data.kpis.avg_bill_value_inr)}`}
               badgeTone="accent"
-              helperText={`Across ${period} POS checkouts`}
+              helperText={`${t('overview.acrossPosCheckouts')} (${periodLabel})`}
             />
             <StatCard
-              label="Stock & Expiry Alerts"
+              label={t('overview.stockAlerts')}
               value={
                 inv
                   ? `${inv.summary.stockout_risk_count + inv.summary.approaching_expiry_count} Items`
                   : '—'
               }
-              badgeText={inv ? `${inv.summary.expired_count} Expired` : undefined}
+              badgeText={inv ? `${inv.summary.expired_count} ${t('overview.expiredBadge')}` : undefined}
               badgeTone="warning"
               helperText={
                 inv
-                  ? `${inv.summary.stockout_risk_count} stockout risk · ${inv.summary.approaching_expiry_count} near expiry`
-                  : 'Checking inventory'
+                  ? `${inv.summary.stockout_risk_count} / ${inv.summary.approaching_expiry_count} ${t('overview.stockoutNearExpiry')}`
+                  : t('overview.checkingInventory')
               }
             />
           </section>
@@ -139,20 +145,20 @@ export function OverviewPage() {
           <section className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
             <div className="min-w-0 2xl:col-span-8">
               <ChartWrapper
-                title="Sales Performance Over Time"
-                subtitle="Daily store net sales in ₹ across POS counters"
+                title={t('overview.salesOverTime')}
+                subtitle={t('overview.dailyPosSubtitle')}
                 rightSlot={
                   <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-                    {(['7d', '30d', '90d'] as OverviewPeriod[]).map((p) => (
+                    {(['7d', '30d', '90d', '365d'] as OverviewPeriod[]).map((p) => (
                       <button
                         key={p}
                         type="button"
                         onClick={() => setPeriod(p)}
-                        className={`rounded-md px-3 py-1 text-[12px] font-semibold uppercase transition-colors ${
+                        className={`rounded-md px-2.5 py-1 text-[12px] font-semibold uppercase transition-colors ${
                           period === p ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary hover:text-on-surface'
                         }`}
                       >
-                        {p}
+                        {p === '365d' ? '1Y' : p}
                       </button>
                     ))}
                   </div>
@@ -162,12 +168,12 @@ export function OverviewPage() {
                     <div className="flex items-center gap-4">
                       <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
                         <span className="h-0.5 w-3.5 bg-accent inline-block" />
-                        Net Sales (INR)
+                        {t('overview.netSalesInr')}
                       </span>
                     </div>
                     {peakDay && (
                       <span className="font-semibold text-on-teal-soft tabular-nums">
-                        Peak day: {formatINR(peakDay.net_sales_inr)} ({peakDay.label})
+                        {t('overview.peakDay')}: {formatINR(peakDay.net_sales_inr)} ({peakDay.label})
                       </span>
                     )}
                   </>
@@ -217,13 +223,13 @@ export function OverviewPage() {
               <article className="card-surface flex flex-wrap items-center justify-between gap-4 p-5">
                 <div className="min-w-0">
                   <p className="text-[13px] font-semibold text-on-surface">
-                    {period.toUpperCase()} Sales Target
+                    {periodLabel} {t('overview.salesTarget')}
                   </p>
                   <p className="mt-1 text-[24px] font-bold tracking-tight text-primary tabular-nums">
                     {formatINR(data.kpis.period_sales_inr)}
                   </p>
                   <p className="mt-0.5 text-[12px] text-text-secondary">
-                    of {formatINR(periodTarget)} goal
+                    {formatINR(periodTarget)} {t('overview.ofGoal')}
                   </p>
                 </div>
 
@@ -254,8 +260,8 @@ export function OverviewPage() {
               {/* Sales by Category Donut */}
               <article className="card-surface flex flex-1 flex-col justify-between gap-3 p-5">
                 <div>
-                  <h3 className="text-[15px] font-semibold text-on-surface">Sales by Category</h3>
-                  <p className="text-[12px] text-text-secondary">Share of {period} store revenue</p>
+                  <h3 className="text-[15px] font-semibold text-on-surface">{t('overview.salesByCategory')}</h3>
+                  <p className="text-[12px] text-text-secondary">{t('overview.shareOfRevenue')} ({periodLabel})</p>
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -311,22 +317,22 @@ export function OverviewPage() {
           <section className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
             <div className="min-w-0 2xl:col-span-6">
               <ChartWrapper
-                title="Revenue vs Gross Profit"
-                subtitle="Weekly net sales vs gross profit across recent weeks"
+                title={t('overview.revenueVsProfit')}
+                subtitle={t('overview.weeklyNetVsProfit')}
                 rightSlot={
                   <Link to="/profit" className="text-[12px] font-semibold text-accent hover:underline">
-                    Open Finance
+                    {t('nav.finance')} →
                   </Link>
                 }
                 footerSlot={
                   <div className="flex items-center gap-4">
                     <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
                       <span className="h-2.5 w-2.5 rounded-full bg-primary inline-block" />
-                      Net Sales
+                      {t('overview.netSalesInr')}
                     </span>
                     <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
                       <span className="h-2.5 w-2.5 rounded-full bg-teal inline-block" />
-                      Gross Profit
+                      {t('overview.grossProfitInr')}
                     </span>
                   </div>
                 }
@@ -362,7 +368,7 @@ export function OverviewPage() {
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-accent" />
                   <h3 className="text-[15px] font-semibold text-on-surface">
-                    Bizlytics AI Insights &amp; Store Alerts
+                    {t('overview.aiInsightsTitle')}
                   </h3>
                 </div>
                 <button
@@ -370,7 +376,7 @@ export function OverviewPage() {
                   onClick={() => triggerAiAgent('Analyze our live store overview, customer retention, slow-moving stock, and profit priorities with a chart')}
                   className="text-[12px] font-semibold text-accent hover:underline"
                 >
-                  Ask Bizlytics AI →
+                  {t('overview.askBizlyticsAi')}
                 </button>
               </header>
 

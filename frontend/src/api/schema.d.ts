@@ -502,7 +502,7 @@ export interface components {
             /** Format: date-time */
             generated_at_ist: string;
             /** @enum {string} */
-            period: "7d" | "30d" | "90d";
+            period: "7d" | "30d" | "90d" | "365d";
             store_name: string;
             /** @enum {string} */
             currency: "INR";
@@ -795,7 +795,7 @@ export interface components {
             /** Format: date-time */
             generated_at_ist: string;
             /** @enum {string} */
-            period: "7d" | "30d" | "90d";
+            period: "7d" | "30d" | "90d" | "365d";
             /** @enum {string} */
             currency: "INR";
             data_quality: components["schemas"]["DataQualityBanner"];
@@ -1111,7 +1111,7 @@ export interface operations {
     getOverviewSummary: {
         parameters: {
             query?: {
-                period?: "7d" | "30d" | "90d";
+                period?: "7d" | "30d" | "90d" | "365d";
             };
             header?: never;
             path?: never;
@@ -1228,7 +1228,7 @@ export interface operations {
     getProfitIntelligence: {
         parameters: {
             query?: {
-                period?: "7d" | "30d" | "90d";
+                period?: "7d" | "30d" | "90d" | "365d";
             };
             header?: never;
             path?: never;

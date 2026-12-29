@@ -46,14 +46,14 @@ export function AppShell() {
 
   const navItems = [
     { to: '/overview', label: t('nav.overview'), title: t('overview.title'), icon: LayoutDashboard },
-    { to: '/products', label: 'Products', title: 'Product Catalog', icon: Package2 },
-    { to: '/inventory', label: t('nav.inventory'), title: 'Inventory Intelligence', icon: Boxes },
-    { to: '/sales', label: 'Sales', title: 'Sales Analytics', icon: ReceiptText },
-    { to: '/suppliers', label: 'Suppliers', title: 'Suppliers & Distributors', icon: Truck },
-    { to: '/profit', label: 'Finance', title: 'Finance & Profitability', icon: Wallet },
-    { to: '/customers', label: t('nav.customers'), title: 'Customer Intelligence', icon: Group },
-    { to: '/forecast', label: t('nav.forecast'), title: 'Demand & Sales Forecasting', icon: TrendingUp },
-    { to: '/advisor', label: t('nav.advisor'), title: 'AI Business Advisor', icon: Sparkles },
+    { to: '/products', label: t('nav.products'), title: t('nav.products'), icon: Package2 },
+    { to: '/inventory', label: t('nav.inventory'), title: t('inventory.title'), icon: Boxes },
+    { to: '/sales', label: t('nav.sales'), title: t('nav.sales'), icon: ReceiptText },
+    { to: '/suppliers', label: t('nav.suppliers'), title: t('nav.suppliers'), icon: Truck },
+    { to: '/profit', label: t('nav.finance'), title: t('profit.title'), icon: Wallet },
+    { to: '/customers', label: t('nav.customers'), title: t('customers.title'), icon: Group },
+    { to: '/forecast', label: t('nav.forecast'), title: t('forecast.title'), icon: TrendingUp },
+    { to: '/advisor', label: t('nav.advisor'), title: t('advisor.title'), icon: Sparkles },
     { to: '/upload', label: t('nav.upload'), title: t('upload.title'), icon: FileSpreadsheet },
   ];
 
@@ -64,10 +64,10 @@ export function AppShell() {
       : navItems[0]);
 
   const mobileTabs = [
-    { to: '/overview', label: 'Overview', icon: LayoutDashboard },
-    { to: '/products', label: 'Products', icon: Package2 },
-    { to: '/inventory', label: 'Inventory', icon: Boxes },
-    { to: '/advisor', label: 'AI Advisor', icon: Sparkles },
+    { to: '/overview', label: t('nav.overview'), icon: LayoutDashboard },
+    { to: '/products', label: t('nav.products'), icon: Package2 },
+    { to: '/inventory', label: t('nav.inventory'), icon: Boxes },
+    { to: '/advisor', label: t('nav.advisor'), icon: Sparkles },
   ];
 
   const handleGlobalSearch = (e: React.FormEvent) => {
