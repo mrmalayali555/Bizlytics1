@@ -126,6 +126,16 @@ export function UploadPage() {
     setOcrRows(parsed.rows);
   };
 
+  const selectOcrLanguage = (nextLang: LanguageCode) => {
+    setOcrLang(nextLang);
+    // Keep any already-loaded Demonstration sample in sync with the chosen example language
+    if (ocrResult && ocrFilename === 'handwritten-register-sample.jpg') {
+      const demo = buildDemoSampleOcrResult(nextLang, contentType, catalog);
+      setOcrResult(demo);
+      setOcrRows(demo.rows);
+    }
+  };
+
   const activeTemplate = REGIONAL_NOTEBOOK_TEMPLATES[ocrLang] || REGIONAL_NOTEBOOK_TEMPLATES.en;
 
   const updateRow = (id: string, patch: Partial<OcrExtractedRow>) => {
@@ -387,7 +397,7 @@ export function UploadPage() {
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        onClick={() => setOcrLang(l.code)}
+                        onClick={() => selectOcrLanguage(l.code)}
                         className={`touch-target rounded-lg border px-2.5 py-2 text-left transition ${
                           selected
                             ? 'border-accent bg-white text-primary ring-2 ring-accent/30 shadow-sm'
@@ -495,8 +505,26 @@ export function UploadPage() {
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                   {/* Visual Ruled Paper Sample Page */}
                   <div className="lg:col-span-7 rounded-lg border border-amber-300 bg-[#FFFDF7] shadow-sm overflow-hidden">
-                    <div className="border-b-2 border-rose-300/80 bg-amber-100/60 px-3.5 py-2 text-[11px] font-bold text-amber-950">
-                      {activeTemplate.headerLine}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-rose-300/80 bg-amber-100/60 px-3.5 py-2">
+                      <span className="text-[11px] font-bold text-amber-950">
+                        {activeTemplate.headerLine}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1" aria-label="Switch sample book language">
+                        {OCR_LANGUAGE_OPTIONS.map((o) => (
+                          <button
+                            key={o.code}
+                            type="button"
+                            onClick={() => selectOcrLanguage(o.code)}
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                              ocrLang === o.code
+                                ? 'bg-amber-900 text-white shadow-sm'
+                                : 'bg-white/80 text-amber-950 hover:bg-white border border-amber-300/70'
+                            }`}
+                          >
+                            {o.nativeLabel}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div className="divide-y divide-sky-200/70 px-3.5 py-1 text-[12px]">
                       <div className="grid grid-cols-12 gap-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
