@@ -1,170 +1,238 @@
+import { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { Info, ShoppingBag } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import { Info, Search } from 'lucide-react';
 import { useCustomerIntelligence } from '@/api/hooks';
 import { ChartWrapper, RecommendationPanel, StatCard, StateBoundary, WhatsAppButton } from '@/components/ui';
-import { formatINR, formatINRCompact } from '@/utils/formatters';
+import { formatINR } from '@/utils/formatters';
 
 export function CustomersPage() {
-  const { t } = useTranslation();
+  const [search, setSearch] = useState('');
   const custQ = useCustomerIntelligence();
   const data = custQ.data;
   const isEmpty = !custQ.isLoading && !custQ.isError && (!data || !data.customer_data_available);
 
+  const filteredCustomers = useMemo(() => {
+    if (!data) return [];
+    const q = search.trim().toLowerCase();
+    return data.high_value_customers.filter(
+      (c) => !q || c.name.toLowerCase().includes(q) || c.phone_e164.includes(q) || c.favorite_category.toLowerCase().includes(q)
+    );
+  }, [data, search]);
+
+  const totalSegRev = Math.max(
+    1,
+    data?.segments.reduce((a, s) => a + s.revenue_inr, 0) || 1
+  );
+
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('customers.title')}</h1>
-        <p className="text-sm text-slate-600">{t('customers.subtitle')}</p>
-      </header>
+    <StateBoundary
+      isLoading={custQ.isLoading}
+      isError={custQ.isError}
+      isEmpty={isEmpty}
+      dataQuality={data?.data_quality}
+      onRetry={() => void custQ.refetch()}
+    >
+      {data && (
+        <div className="flex flex-col gap-6">
+          {/* Honest Coverage Notice */}
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-card px-4 py-2.5 text-[12px] text-text-secondary">
+            <Info className="h-4 w-4 shrink-0 text-accent" />
+            <span>
+              <strong className="text-on-surface">Customer Data Coverage:</strong> {data.customer_coverage_pct}% of POS bills include a loyalty phone/ID; anonymous walk-in bills are excluded rather than invented.
+            </span>
+          </div>
 
-      <StateBoundary
-        isLoading={custQ.isLoading}
-        isError={custQ.isError}
-        isEmpty={isEmpty}
-        dataQuality={data?.data_quality}
-        onRetry={() => void custQ.refetch()}
-      >
-        {data && (
-          <>
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-700">
-              <Info className="h-4 w-4 shrink-0 text-brand-600" />
-              <span>
-                <strong>Customer Data Coverage:</strong> {data.customer_coverage_pct}% of POS bills carry a
-                loyalty phone/ID. Anonymous walk-in bills are never guessed or fabricated in RFM counts.
-              </span>
-            </div>
+          {/* 5 Top Metrics */}
+          <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+            <StatCard
+              label="Total Customers"
+              value={data.summary.total_identified_customers.toLocaleString('en-IN')}
+              helperText="Registered phone / loyalty"
+            />
+            <StatCard
+              label="New Customers (30D)"
+              value={data.summary.new_customers.toLocaleString('en-IN')}
+              valueTone="accent"
+              helperText="First purchase in last 30d"
+            />
+            <StatCard
+              label="Repeat Customers"
+              value={data.summary.repeat_customers.toLocaleString('en-IN')}
+              helperText={`${Math.round(
+                (data.summary.repeat_customers / Math.max(1, data.summary.total_identified_customers)) * 100
+              )}% of active base`}
+            />
+            <StatCard
+              label="Avg Basket Value"
+              value={formatINR(data.summary.avg_purchase_value_inr)}
+              helperText="Per loyalty bill"
+            />
+            <StatCard
+              label="Avg Purchase Frequency"
+              value={`${data.summary.avg_purchase_frequency_30d}×`}
+              valueTone="teal"
+              helperText="Visits per 30 days"
+            />
+          </section>
 
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              <StatCard
-                label="Repeat Customers"
-                value={data.summary.repeat_customers.toLocaleString('en-IN')}
-                tone="good"
-              />
-              <StatCard label="New Customers" value={data.summary.new_customers.toLocaleString('en-IN')} />
-              <StatCard
-                label="Inactive (30d+)"
-                value={data.summary.inactive_customers.toLocaleString('en-IN')}
-                tone="warn"
-              />
-              <StatCard label="Avg Visits / 30d" value={`${data.summary.avg_purchase_frequency_30d}×`} />
-              <StatCard label="Avg Purchase Value" value={formatINR(data.summary.avg_purchase_value_inr)} />
-            </section>
+          {/* RFM Segments (left) + Market Basket Chart & Pairs (right) */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <article className="xl:col-span-5 card-surface p-5 space-y-3">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">RFM Customer Segments</h3>
+                <p className="text-[12px] text-text-secondary">Recency, frequency, and monthly spend</p>
+              </div>
+              <div className="space-y-2.5">
+                {data.segments.map((seg) => {
+                  const isAtRisk = seg.name.toLowerCase().includes('inactive') || seg.name.toLowerCase().includes('risk');
+                  const revShare = Math.round((seg.revenue_inr / totalSegRev) * 100);
+                  return (
+                    <div
+                      key={seg.segment_id}
+                      className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                        isAtRisk
+                          ? 'border-warning/30 bg-warning-soft/55'
+                          : 'border-border bg-surface'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-on-surface">{seg.name}</p>
+                        <p className="text-[12px] text-text-secondary">
+                          {seg.customer_count} customers · avg {formatINR(seg.avg_bill_value_inr)}/bill
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[13px] font-bold tabular-nums ${
+                          isAtRisk ? 'text-warning' : 'text-primary'
+                        }`}
+                      >
+                        {revShare}% Rev
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </article>
 
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ChartWrapper
-                title="RFM Customer Segments (Revenue & Count)"
-                subtitle="Segmented across identified supermarket households"
-              >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.segments} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis
-                        dataKey="name"
-                        tick={{ fontSize: 10 }}
-                        tickFormatter={(n: string) => n.split(' ')[0]}
-                      />
-                      <YAxis
-                        tick={{ fontSize: 10 }}
-                        width={48}
-                        tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`}
-                      />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Segment Revenue']} />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="revenue_inr" fill="#0f766e" radius={[6, 6, 0, 0]} name="Revenue (INR)" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </ChartWrapper>
-
+            <div className="xl:col-span-7 flex flex-col gap-4">
               <ChartWrapper
                 title="Market-Basket Associations (Confidence %)"
-                subtitle="Items frequently purchased together in the same supermarket bill"
+                subtitle="Products frequently bought together in the same supermarket bill"
               >
-                <div className="h-60 w-full">
+                <div className="h-44 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
                       data={data.basket_associations.map((b) => ({
                         pair: `${b.item_a.split(' ')[0]} + ${b.item_b.split(' ')[0]}`,
                         confidence_pct: b.confidence_pct,
-                        lift: b.lift,
                       }))}
-                      margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                      margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="pair" tick={{ fontSize: 10 }} />
-                      <YAxis tick={{ fontSize: 10 }} tickFormatter={(v: number) => `${v}%`} />
-                      <Tooltip />
-                      <Bar dataKey="confidence_pct" fill="#0284c7" radius={[6, 6, 0, 0]} name="Confidence %" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="pair" tick={{ fontSize: 11, fill: '#64748B' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v: number) => `${v}%`} />
+                      <Tooltip formatter={(v: unknown) => [`${v}%`, 'Confidence']} />
+                      <Bar dataKey="confidence_pct" fill="#0F9D8A" radius={[6, 6, 0, 0]} barSize={42} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </ChartWrapper>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {data.basket_associations.slice(0, 4).map((b) => (
+                  <div key={b.pair_id} className="card-surface p-3.5 space-y-1">
+                    <p className="text-[13px] font-semibold text-on-surface">
+                      {b.confidence_pct}% {b.item_a.split('(')[0].trim()} + {b.item_b.split('(')[0].trim()}
+                    </p>
+                    <p className="text-[12px] text-text-secondary">
+                      {b.co_occurrence_bills} bills · {b.lift}x lift · {b.merchandising_tip}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Top Customers Table */}
+          <section className="card-surface overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+              <h3 className="text-[15px] font-semibold text-on-surface">Top Customers by Purchase Value</h3>
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search customer name or phone..."
+                  className="w-full rounded-lg border border-border bg-surface pl-9 pr-3 py-1.5 text-[13px]"
+                />
+              </div>
             </div>
 
-            {/* Market Basket Recommendations */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="h-5 w-5 text-brand-600" />
-                <h2 className="text-base font-bold text-slate-900">Product Combinations Bought Together</h2>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {data.basket_associations.map((pair) => (
-                  <div key={pair.pair_id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
-                    <p className="text-sm font-bold text-slate-900">
-                      {pair.item_a} + {pair.item_b}
-                    </p>
-                    <p className="text-xs font-semibold text-brand-800">
-                      {pair.co_occurrence_bills} bills · {pair.confidence_pct}% confidence · {pair.lift}x lift
-                    </p>
-                    <p className="text-xs text-slate-700">{pair.merchandising_tip}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
+                <thead className="border-b border-border bg-surface-subtle text-[12px] font-semibold text-on-surface-subtle">
+                  <tr>
+                    <th className="px-4 py-3">Customer Name</th>
+                    <th className="px-4 py-3">Segment</th>
+                    <th className="px-4 py-3 text-right">Purchase Frequency</th>
+                    <th className="px-4 py-3 text-right">Total Spend (90D)</th>
+                    <th className="px-4 py-3">Last Visit</th>
+                    <th className="px-4 py-3 text-right">WhatsApp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {filteredCustomers.map((c) => (
+                    <tr key={c.customer_id} className="hover:bg-surface">
+                      <td className="px-4 py-3 font-semibold text-on-surface">
+                        {c.name} <span className="font-normal text-text-secondary">({c.phone_e164})</span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            c.segment.includes('Inactive')
+                              ? 'bg-warning-soft text-on-warning-soft'
+                              : c.segment.includes('Weekly')
+                              ? 'bg-success-soft text-on-success-soft'
+                              : 'bg-accent-soft text-on-accent-soft'
+                          }`}
+                        >
+                          {c.segment}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{c.visits_90d} visits</td>
+                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                        {formatINR(c.total_spend_inr)}
+                      </td>
+                      <td className="px-4 py-3 text-text-secondary tabular-nums">
+                        {c.days_since_last_visit}d ago
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <WhatsAppButton
+                          phone={c.phone_e164}
+                          message={`Namaskaram ${c.name}, Malabar Fresh Mart has fresh ${c.favorite_category} arrivals this week!`}
+                          label="WhatsApp"
+                          className="py-1.5 px-3 text-xs"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-            {/* High Value & Win-Back Customers */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-              <h2 className="text-base font-bold text-slate-900">High-Value &amp; Inactive Loyalty Shoppers</h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {data.high_value_customers.map((c) => (
-                  <div key={c.customer_id} className="rounded-xl border border-slate-200 p-3.5 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">{c.name}</p>
-                        <p className="text-xs text-slate-600">
-                          {c.segment} · {c.visits_90d} visits (90d) · Top: {c.favorite_category}
-                        </p>
-                      </div>
-                      <span className="text-sm font-extrabold text-brand-800">
-                        {formatINRCompact(c.total_spend_inr)}
-                      </span>
-                    </div>
-                    <WhatsAppButton
-                      phone={c.phone_e164}
-                      message={`Namaskaram ${c.name}, Malabar Fresh Mart (Edappally) has fresh ${c.favorite_category} offers ready this week!`}
-                      label="Send WhatsApp Greeting"
-                      className="w-full"
-                    />
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <RecommendationPanel recommendation={data.top_recommendation} />
-          </>
-        )}
-      </StateBoundary>
-    </div>
+          <RecommendationPanel recommendation={data.top_recommendation} />
+        </div>
+      )}
+    </StateBoundary>
   );
 }

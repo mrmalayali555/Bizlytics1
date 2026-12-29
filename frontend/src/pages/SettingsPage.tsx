@@ -25,70 +25,60 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('settings.title')}</h1>
-        <p className="text-sm text-slate-600">
-          {meQ.data?.supermarket.store_name || 'Malabar Fresh Mart'} ·{' '}
-          {meQ.data?.supermarket.location || 'Edappally, Kochi'}
-        </p>
-      </header>
-
-      <StateBoundary isLoading={meQ.isLoading} isError={meQ.isError} onRetry={() => void meQ.refetch()}>
-        {/* Store Config */}
+    <StateBoundary isLoading={meQ.isLoading} isError={meQ.isError} onRetry={() => void meQ.refetch()}>
+      <div className="flex flex-col gap-6">
         {meQ.data && (
-          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2 text-xs text-slate-700">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <Store className="h-4 w-4 text-brand-600" />
-              <span>Supermarket Profile</span>
+          <section className="card-surface p-5 space-y-2 text-[13px] text-text-secondary">
+            <div className="flex items-center gap-2 text-[15px] font-semibold text-on-surface">
+              <Store className="h-4 w-4 text-primary" />
+              <span>Supermarket Store Configuration</span>
             </div>
             <p>
-              <strong>Store:</strong> {meQ.data.supermarket.store_name} ({meQ.data.supermarket.location},{' '}
-              {meQ.data.supermarket.state})
+              <strong className="text-on-surface">Store:</strong> {meQ.data.supermarket.store_name} (
+              {meQ.data.supermarket.location}, {meQ.data.supermarket.state})
             </p>
             <p>
-              <strong>Format:</strong> Medium grocery supermarket · Currency: {meQ.data.supermarket.currency} ·
-              Active SKUs: {meQ.data.supermarket.sku_count}
+              <strong className="text-on-surface">Profile:</strong> {meQ.data.supermarket.store_size} grocery
+              supermarket · Currency: {meQ.data.supermarket.currency} · Active SKUs:{' '}
+              {meQ.data.supermarket.sku_count}
             </p>
           </section>
         )}
 
-        {/* Multi-Language Switcher */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+        <section className="card-surface p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Globe className="h-5 w-5 text-brand-600" />
-            <h2 className="text-base font-bold text-slate-900">{t('settings.languageTitle')}</h2>
+            <Globe className="h-5 w-5 text-accent" />
+            <h2 className="text-[15px] font-semibold text-on-surface">{t('settings.languageTitle')}</h2>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {SUPPORTED_LANGUAGES.map((l) => (
               <button
                 key={l.code}
                 type="button"
                 onClick={() => setAppLanguage(l.code as LanguageCode)}
-                className={`touch-target rounded-xl border p-2.5 text-left ${
+                className={`touch-target rounded-xl border p-3 text-left transition ${
                   i18n.language === l.code
-                    ? 'border-brand-600 bg-brand-50 text-brand-900 ring-1 ring-brand-600'
-                    : 'border-slate-200 bg-white'
+                    ? 'border-accent bg-accent-soft text-primary ring-1 ring-accent'
+                    : 'border-border bg-white hover:bg-surface'
                 }`}
               >
-                <p className="text-sm font-bold">{l.nativeLabel}</p>
-                <p className="text-[11px] text-slate-500">{l.label}</p>
+                <p className="text-[13px] font-semibold">{l.nativeLabel}</p>
+                <p className="text-[11px] text-text-secondary">{l.label}</p>
               </button>
             ))}
           </div>
 
-          <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
-            <strong>Sarvam AI Status:</strong>{' '}
+          <p className="rounded-lg bg-surface px-3 py-2 text-[12px] text-text-secondary">
+            <strong className="text-on-surface">Sarvam AI Status:</strong>{' '}
             {isSarvamConfigured()
-              ? 'Active via VITE_SARVAM_API_KEY (dynamic translation cached locally + Saaras voice STT)'
-              : 'Instant static translations active (add VITE_SARVAM_API_KEY in .env.local for live dynamic translation)'}
+              ? 'Enabled via VITE_SARVAM_API_KEY (dynamic translation cached locally + Saaras voice STT)'
+              : 'Instant static translations active (add VITE_SARVAM_API_KEY in .env.local for dynamic translation)'}
           </p>
         </section>
 
-        {/* UI State Simulator for QA / Judges */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
-          <h2 className="text-sm font-bold text-slate-900">Screen State Preview (QA / Demo)</h2>
+        <section className="card-surface p-5 space-y-3">
+          <h2 className="text-[15px] font-semibold text-on-surface">Screen State Preview (QA / Demo)</h2>
           <div className="flex flex-wrap gap-2">
             {(
               [
@@ -103,10 +93,10 @@ export function SettingsPage() {
                 key={m.id}
                 type="button"
                 onClick={() => setPreviewMode(m.id)}
-                className={`touch-target rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                className={`touch-target rounded-lg border px-3 py-1.5 text-[12px] font-semibold ${
                   previewMode === m.id
-                    ? 'border-brand-600 bg-brand-600 text-white'
-                    : 'border-slate-200 bg-slate-50 text-slate-700'
+                    ? 'border-primary bg-primary text-white'
+                    : 'border-border bg-surface text-on-surface-subtle'
                 }`}
               >
                 {m.label}
@@ -115,27 +105,28 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {/* Backend Status */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs text-slate-700 space-y-1">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Shield className="h-4 w-4 text-brand-600" />
+        <section className="card-surface p-5 text-[13px] text-text-secondary space-y-1">
+          <div className="flex items-center gap-2 text-[15px] font-semibold text-on-surface">
+            <Shield className="h-4 w-4 text-primary" />
             <span>API Connection</span>
           </div>
           <p>
-            Active source: <strong>{isMockMode ? 'MSW Mock Server (/mock-data)' : 'FastAPI Backend (VITE_API_URL)'}</strong>
+            Active source:{' '}
+            <strong className="text-on-surface">
+              {isMockMode ? 'MSW Mock Server (/mock-data)' : 'FastAPI Backend (VITE_API_URL)'}
+            </strong>
           </p>
         </section>
 
-        {/* DPDP Deletion */}
-        <section className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 shadow-sm space-y-3">
-          <div className="flex items-center gap-2 text-rose-900">
-            <Trash2 className="h-5 w-5 text-rose-600" />
-            <h2 className="text-base font-bold">{t('settings.deleteTitle')}</h2>
+        <section className="rounded-xl border border-error/25 bg-error-soft/50 p-5 space-y-3">
+          <div className="flex items-center gap-2 text-on-error-soft">
+            <Trash2 className="h-5 w-5 text-error" />
+            <h2 className="text-[15px] font-semibold">{t('settings.deleteTitle')}</h2>
           </div>
 
           {receipt && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
-              <p className="font-bold">Erased ({receipt.deletion_id})</p>
+            <div className="rounded-lg border border-success/30 bg-success-soft p-3 text-[12px] text-on-success-soft">
+              <p className="font-semibold">Erased ({receipt.deletion_id})</p>
               <p>{receipt.dpdp_notice}</p>
               <p>
                 Records removed: {receipt.deleted_records_count.toLocaleString('en-IN')} on{' '}
@@ -147,16 +138,16 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setConfirmOpen(true)}
-            className="touch-target rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-700"
+            className="touch-target rounded-lg bg-error px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90"
           >
             Delete All My Store Data
           </button>
         </section>
-      </StateBoundary>
+      </div>
 
       <BottomDrawer open={confirmOpen} onClose={() => setConfirmOpen(false)} title="Confirm DPDP Data Erasure">
         <div className="space-y-4">
-          <p className="text-sm text-slate-700">
+          <p className="text-[13px] text-on-surface-subtle">
             This permanently deletes uploaded POS sales, inventory batches, and forecasts via <code>DELETE /data</code>.
           </p>
           <div className="flex gap-2">
@@ -164,20 +155,20 @@ export function SettingsPage() {
               type="button"
               disabled={deleteMut.isPending}
               onClick={() => void handleDelete()}
-              className="touch-target flex-1 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white"
+              className="touch-target flex-1 rounded-lg bg-error px-4 py-2 text-[13px] font-semibold text-white"
             >
               {deleteMut.isPending ? 'Erasing...' : 'Yes, Delete Data'}
             </button>
             <button
               type="button"
               onClick={() => setConfirmOpen(false)}
-              className="touch-target rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700"
+              className="touch-target rounded-lg border border-border px-4 py-2 text-[13px] font-semibold text-on-surface"
             >
               {t('common.cancel')}
             </button>
           </div>
         </div>
       </BottomDrawer>
-    </div>
+    </StateBoundary>
   );
 }

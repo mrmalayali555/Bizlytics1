@@ -5,32 +5,36 @@ import {
   BarChart,
   CartesianGrid,
   ComposedChart,
-  Legend,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertCircle, PackageSearch } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import { AlertCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { ForecastHorizon } from '@contracts/types';
-import { useDemandForecast, useProductForecast } from '@/api/hooks';
-import { ChartWrapper, RecommendationPanel, StatCard, StateBoundary } from '@/components/ui';
+import { useDemandForecast, useInventoryOverview, useProductForecast } from '@/api/hooks';
+import { ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact } from '@/utils/formatters';
 
 export function ForecastPage() {
-  const { t } = useTranslation();
-  const [horizon, setHorizon] = useState<ForecastHorizon>('7d');
+  const [horizon, setHorizon] = useState<ForecastHorizon>('30d');
   const [category, setCategory] = useState<string>('all');
   const [selectedProduct, setSelectedProduct] = useState<string>('PRD-001');
 
-  const forecastQ = useDemandForecast(horizon, category);
+  const forecast7Q = useDemandForecast('7d', category);
+  const forecastActiveQ = useDemandForecast(horizon, category);
   const prodQ = useProductForecast(selectedProduct, horizon);
+  const invQ = useInventoryOverview({ filter: 'stockout_risk', page: 1, limit: 20 });
 
-  const data = forecastQ.data;
+  const data = forecastActiveQ.data;
+  const f7 = forecast7Q.data;
   const prod = prodQ.data;
-  const isEmpty = !forecastQ.isLoading && !forecastQ.isError && (!data || data.series.length === 0);
+  const stockoutItems = invQ.data?.items || [];
+
+  const isEmpty = !forecastActiveQ.isLoading && !forecastActiveQ.isError && (!data || data.series.length === 0);
 
   const chartData =
     data?.series.map((pt) => ({
@@ -41,292 +45,278 @@ export function ForecastPage() {
           : null,
     })) || [];
 
+  const todayLabel = data?.series.find((s) => s.actual_inr !== null && s.predicted_inr === null)
+    ? data.series.filter((s) => s.actual_inr !== null).slice(-1)[0]?.label
+    : undefined;
+
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('forecast.title')}</h1>
-          <p className="text-sm text-slate-600">{t('forecast.subtitle')}</p>
-        </div>
+    <StateBoundary
+      isLoading={forecastActiveQ.isLoading}
+      isError={forecastActiveQ.isError}
+      isEmpty={isEmpty}
+      dataQuality={data?.data_quality}
+      onRetry={() => void forecastActiveQ.refetch()}
+    >
+      {data && (
+        <div className="flex flex-col gap-6">
+          {/* Top 4 KPIs (matching Stitch 8._forecasting) */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Predicted Next 7-Day Sales"
+              value={formatINR(f7?.total_forecast_inr || data.total_forecast_inr)}
+              helperText={`MAPE ${data.accuracy.mape_pct}% · ${data.accuracy.history_days_used}d POS history`}
+            />
+            <StatCard
+              label={`Predicted ${horizon === '30d' ? 'Next 30-Day' : 'Selected'} Sales`}
+              value={formatINR(data.total_forecast_inr)}
+              helperText={`${data.accuracy.confidence_level_pct}% confidence interval`}
+            />
+            <StatCard
+              label="Expected Product Demand"
+              value={prod ? `${prod.suggested_purchase_qty || Math.round(prod.reorder_point)} ${prod.unit}` : '—'}
+              valueTone="accent"
+              helperText={prod ? `${prod.name} (${horizon})` : 'Select product below'}
+            />
+            <StatCard
+              label="Products at Risk of Stockout"
+              value={`${stockoutItems.length} SKUs`}
+              valueTone="error"
+              helperText="Days of cover ≤ supplier lead time"
+            />
+          </section>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
-            {(['7d', '30d'] as ForecastHorizon[]).map((h) => (
-              <button
-                key={h}
-                type="button"
-                onClick={() => setHorizon(h)}
-                className={`touch-target rounded-md px-3 py-1.5 text-xs font-bold ${
-                  horizon === h ? 'bg-brand-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                Next {h === '7d' ? '7 Days' : '30 Days'}
-              </button>
-            ))}
-          </div>
-
-          <select
-            aria-label="Category filter"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="touch-target rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
-          >
-            <option value="all">All Categories</option>
-            {data?.category_forecasts.map((c) => (
-              <option key={c.category} value={c.category}>
-                {c.category}
-              </option>
-            ))}
-          </select>
-        </div>
-      </header>
-
-      <StateBoundary
-        isLoading={forecastQ.isLoading}
-        isError={forecastQ.isError}
-        isEmpty={isEmpty}
-        dataQuality={data?.data_quality}
-        onRetry={() => void forecastQ.refetch()}
-      >
-        {data && (
-          <>
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <StatCard
-                label={`Predicted Sales (${horizon})`}
-                value={formatINRCompact(data.total_forecast_inr)}
-                helperText={category === 'all' ? 'All store categories' : category}
-              />
-              <StatCard
-                label="Backtest Error (MAPE)"
-                value={`${data.accuracy.mape_pct}%`}
-                helperText={`MAE ±${formatINR(data.accuracy.mae_inr)}/day`}
-              />
-              <StatCard
-                label="Confidence Interval"
-                value={`${data.accuracy.confidence_level_pct}%`}
-                helperText={data.accuracy.confidence_label}
-              />
-              <StatCard
-                label="Training History"
-                value={`${data.accuracy.history_days_used} days`}
-                helperText="Actual POS ledger"
-              />
-            </section>
-
-            {/* Actual vs Predicted with Confidence Band */}
-            <ChartWrapper
-              title="Actual Historical Sales vs Predicted Demand"
-              subtitle="Solid dark line = Actual POS sales · Dashed emerald line = Predicted sales · Shaded area = Uncertainty range"
-            >
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={16} />
-                    <YAxis
-                      tick={{ fontSize: 10 }}
-                      width={50}
-                      tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                    />
-                    <Tooltip
-                      formatter={(val: unknown, name: string) => {
-                        if (Array.isArray(val)) {
-                          return [
-                            `${formatINR(Number(val[0]))} – ${formatINR(Number(val[1]))}`,
-                            `${data.accuracy.confidence_level_pct}% Range`,
-                          ];
-                        }
-                        return [formatINR(Number(val)), name];
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Area
-                      type="monotone"
-                      dataKey="confidenceBand"
-                      stroke="none"
-                      fill="#99f6e4"
-                      fillOpacity={0.5}
-                      name="Uncertainty Band"
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="actual_inr"
-                      stroke="#0f172a"
-                      strokeWidth={2.5}
-                      dot={{ r: 2.5 }}
-                      name="Actual Sales"
-                      connectNulls={false}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="predicted_inr"
-                      stroke="#0f766e"
-                      strokeWidth={2.5}
-                      strokeDasharray="5 5"
-                      dot={{ r: 2.5 }}
-                      name="Predicted Sales"
-                      connectNulls={false}
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
-            </ChartWrapper>
-
-            {/* Category Forecasts & Day-of-Week Pattern */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ChartWrapper
-                title="Category-Level 7-Day Demand Forecast"
-                subtitle="Expected rupee demand across the 8 supermarket categories"
-              >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={data.category_forecasts}
-                      layout="vertical"
-                      margin={{ top: 4, right: 12, left: 8, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis
-                        type="number"
-                        tick={{ fontSize: 10 }}
-                        tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`}
-                      />
-                      <YAxis dataKey="category" type="category" width={128} tick={{ fontSize: 10 }} />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), '7-Day Forecast']} />
-                      <Bar dataKey="forecast_total_inr" fill="#0f766e" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </ChartWrapper>
-
-              <ChartWrapper
-                title="Day-of-Week Shopping Pattern"
-                subtitle="Average daily sales showing Fri–Sun supermarket peak"
-              >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.weekday_pattern} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="weekday" tick={{ fontSize: 11 }} />
-                      <YAxis
-                        tick={{ fontSize: 10 }}
-                        width={48}
-                        tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                      />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Avg Daily Sales']} />
-                      <Bar dataKey="avg_sales_inr" fill="#0284c7" radius={[6, 6, 0, 0]} name="Avg Sales" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </ChartWrapper>
-            </div>
-
-            {/* Product-Level Demand Forecast Drill-Down */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <PackageSearch className="h-5 w-5 text-brand-600" />
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">Product-Level Demand Forecast</h2>
-                    <p className="text-xs text-slate-600">Select any of the 90 supermarket SKUs</p>
-                  </div>
-                </div>
+          {/* Hero Chart: Historical Sales vs Predicted Sales */}
+          <ChartWrapper
+            title="Historical Sales vs Predicted Sales"
+            subtitle="Solid navy line shows actual POS billing; dashed indigo line and shaded band show forecast range"
+            rightSlot={
+              <div className="flex flex-wrap items-center gap-2">
                 <select
-                  aria-label="Choose product"
-                  value={selectedProduct}
-                  onChange={(e) => setSelectedProduct(e.target.value)}
-                  className="touch-target max-w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900"
+                  aria-label="Category filter"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] font-medium text-on-surface"
                 >
-                  {data.product_options.map((p) => (
-                    <option key={p.product_id} value={p.product_id}>
-                      {p.name} ({p.category})
+                  <option value="all">All Store Products</option>
+                  {data.category_forecasts.map((c) => (
+                    <option key={c.category} value={c.category}>
+                      {c.category}
                     </option>
                   ))}
                 </select>
+                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                  {(['7d', '30d'] as ForecastHorizon[]).map((h) => (
+                    <button
+                      key={h}
+                      type="button"
+                      onClick={() => setHorizon(h)}
+                      className={`rounded-md px-3 py-1 text-[12px] font-semibold ${
+                        horizon === h ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'
+                      }`}
+                    >
+                      Next {h === '7d' ? '7 Days' : '30 Days'}
+                    </button>
+                  ))}
+                </div>
               </div>
-
-              {prod && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <StatCard label="Current Stock" value={`${prod.current_stock} ${prod.unit}`} />
-                    <StatCard label="Days of Cover" value={`${prod.days_of_cover} days`} />
-                    <StatCard label="Reorder Point" value={`${prod.reorder_point} ${prod.unit}`} />
-                    <StatCard
-                      label="Suggested Order"
-                      value={
-                        prod.suggested_purchase_qty > 0
-                          ? `${prod.suggested_purchase_qty} ${prod.unit}`
-                          : 'Healthy'
+            }
+            footerSlot={
+              <div className="flex flex-wrap items-center gap-5">
+                <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
+                  <span className="h-0.5 w-4 bg-primary inline-block" />
+                  Historical Actuals
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium text-accent">
+                  <span className="h-0.5 w-4 border-t-2 border-dashed border-accent inline-block" />
+                  Predicted Sales
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
+                  <span className="h-3 w-3 rounded-full bg-accent-soft border border-accent/30 inline-block" />
+                  {data.accuracy.confidence_level_pct}% Confidence Band
+                </span>
+              </div>
+            }
+          >
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={chartData} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    width={52}
+                    tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
+                  />
+                  <Tooltip
+                    formatter={(val: unknown, name: string) => {
+                      if (Array.isArray(val)) {
+                        return [
+                          `${formatINR(Number(val[0]))} – ${formatINR(Number(val[1]))}`,
+                          `${data.accuracy.confidence_level_pct}% Confidence`,
+                        ];
                       }
-                      tone={prod.suggested_purchase_qty > 0 ? 'warn' : 'good'}
+                      return [formatINR(Number(val)), name];
+                    }}
+                  />
+                  {todayLabel && (
+                    <ReferenceLine
+                      x={todayLabel}
+                      stroke="#CBD5E1"
+                      strokeWidth={1.5}
+                      label={{ value: 'Today', position: 'top', fontSize: 11, fill: '#64748B' }}
                     />
-                  </div>
+                  )}
+                  <Area
+                    type="monotone"
+                    dataKey="confidenceBand"
+                    stroke="none"
+                    fill="#EEF2FF"
+                    fillOpacity={0.9}
+                    name="Confidence Band"
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="actual_inr"
+                    stroke="#172554"
+                    strokeWidth={2.5}
+                    dot={{ r: 2.5, fill: '#172554' }}
+                    name="Historical Actuals"
+                    connectNulls={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="predicted_inr"
+                    stroke="#4F46E5"
+                    strokeWidth={2.5}
+                    strokeDasharray="6 4"
+                    dot={{ r: 2.5, fill: '#4F46E5' }}
+                    name="Predicted Sales"
+                    connectNulls={false}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </ChartWrapper>
 
+          {/* Row 2: Product-Level Forecast Drill-down + Day-of-Week Pattern */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-7">
+              <ChartWrapper
+                title="Product-Level Demand Forecast"
+                subtitle="Unit forecast across individual Kerala supermarket SKUs"
+                rightSlot={
+                  <select
+                    aria-label="Choose product"
+                    value={selectedProduct}
+                    onChange={(e) => setSelectedProduct(e.target.value)}
+                    className="max-w-xs rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-on-surface"
+                  >
+                    {data.product_options.map((p) => (
+                      <option key={p.product_id} value={p.product_id}>
+                        {p.name} ({p.category})
+                      </option>
+                    ))}
+                  </select>
+                }
+              >
+                {prod && (
                   <div className="h-52 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart
                         data={prod.series.map((s) => ({
                           ...s,
-                          unitBand:
+                          band:
                             s.lower_bound_units !== null && s.upper_bound_units !== null
                               ? [s.lower_bound_units, s.upper_bound_units]
                               : null,
                         }))}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={14} />
-                        <YAxis tick={{ fontSize: 10 }} width={36} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                        <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} minTickGap={14} />
+                        <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={34} />
                         <Tooltip />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
-                        <Area
-                          type="monotone"
-                          dataKey="unitBand"
-                          stroke="none"
-                          fill="#fde68a"
-                          fillOpacity={0.55}
-                          name="Unit Range"
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="actual_units"
-                          stroke="#0f172a"
-                          strokeWidth={2}
-                          name={`Actual (${prod.unit})`}
-                          connectNulls={false}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="predicted_units"
-                          stroke="#d97706"
-                          strokeWidth={2.5}
-                          strokeDasharray="5 5"
-                          name={`Forecast (${prod.unit})`}
-                          connectNulls={false}
-                        />
+                        <Area type="monotone" dataKey="band" stroke="none" fill="#E6F7F4" name="Unit Band" />
+                        <Line type="monotone" dataKey="actual_units" stroke="#172554" strokeWidth={2} name={`Actual (${prod.unit})`} connectNulls={false} />
+                        <Line type="monotone" dataKey="predicted_units" stroke="#0F9D8A" strokeWidth={2.5} strokeDasharray="5 4" name={`Forecast (${prod.unit})`} connectNulls={false} />
                       </ComposedChart>
                     </ResponsiveContainer>
                   </div>
+                )}
+              </ChartWrapper>
+            </div>
+
+            <div className="xl:col-span-5">
+              <ChartWrapper
+                title="Day-of-Week Traffic Pattern"
+                subtitle="Fri–Sun supermarket demand uplift"
+              >
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data.weekday_pattern} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="weekday" tick={{ fontSize: 11, fill: '#64748B' }} />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`} />
+                      <Tooltip formatter={(val: unknown) => [formatINRCompact(Number(val)), 'Avg Sales']} />
+                      <Bar dataKey="avg_sales_inr" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
-              )}
-            </section>
+              </ChartWrapper>
+            </div>
+          </section>
 
-            {/* Model Accuracy & Limitations Disclosure */}
-            <section className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 space-y-1.5">
-              <p className="flex items-center gap-1.5 font-bold text-slate-900">
-                <AlertCircle className="h-4 w-4 text-brand-700" />
-                Forecasting Model &amp; Honest Limitations ({data.accuracy.model_name})
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                {data.accuracy.limitations.map((lim, i) => (
-                  <li key={i}>{lim}</li>
-                ))}
-              </ul>
-            </section>
+          {/* Products at Risk of Stockout Table */}
+          <section className="card-surface overflow-hidden">
+            <div className="flex items-center justify-between border-b border-border p-4">
+              <h3 className="text-[15px] font-semibold text-on-surface">Products at Risk of Stockout</h3>
+              <Link to="/inventory?filter=stockout_risk" className="text-[12px] font-semibold text-accent hover:underline">
+                Open Reorder Queue
+              </Link>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead className="border-b border-border bg-surface-subtle text-[12px] text-on-surface-subtle">
+                  <tr>
+                    <th className="px-4 py-3">Product</th>
+                    <th className="px-4 py-3 text-right">Current Stock</th>
+                    <th className="px-4 py-3 text-right">Predicted 7D Demand</th>
+                    <th className="px-4 py-3 text-right">Estimated Stockout</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {stockoutItems.slice(0, 6).map((item) => (
+                    <tr key={item.product_id} className="hover:bg-surface">
+                      <td className="px-4 py-3 font-semibold text-on-surface">{item.name}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {item.current_stock} {item.unit}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {Math.round(item.avg_daily_demand * 7)} {item.unit}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold text-error tabular-nums">
+                        In {item.days_of_cover} days
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-            <RecommendationPanel recommendation={prod?.top_recommendation || data.top_recommendation} />
-          </>
-        )}
-      </StateBoundary>
-    </div>
+          {/* Honest Accuracy & Limitations */}
+          <section className="rounded-xl border border-border bg-surface-card p-4 text-[12px] text-text-secondary space-y-1">
+            <p className="flex items-center gap-1.5 font-semibold text-on-surface">
+              <AlertCircle className="h-4 w-4 text-accent" />
+              Model Accuracy &amp; Honest Limitations ({data.accuracy.model_name})
+            </p>
+            <ul className="list-disc pl-5 space-y-0.5">
+              {data.accuracy.limitations.map((l, idx) => (
+                <li key={idx}>{l}</li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
+    </StateBoundary>
   );
 }

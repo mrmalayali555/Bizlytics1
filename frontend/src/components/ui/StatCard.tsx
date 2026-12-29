@@ -1,47 +1,52 @@
 interface StatCardProps {
   label: string;
   value: string;
-  deltaText?: string;
-  deltaPositive?: boolean;
+  badgeText?: string;
+  badgeTone?: 'teal' | 'warning' | 'error' | 'accent' | 'neutral';
   helperText?: string;
-  tone?: 'default' | 'good' | 'warn' | 'danger';
+  valueTone?: 'default' | 'error' | 'warning' | 'accent' | 'teal';
 }
 
-const TONE_RING = {
-  default: 'border-slate-200 bg-white',
-  good: 'border-emerald-200 bg-emerald-50/40',
-  warn: 'border-amber-200 bg-amber-50/40',
-  danger: 'border-rose-200 bg-rose-50/40',
+const BADGE_CLASSES = {
+  teal: 'bg-teal-soft text-on-teal-soft',
+  warning: 'bg-warning-soft text-on-warning-soft',
+  error: 'bg-error-soft text-on-error-soft',
+  accent: 'bg-accent-soft text-on-accent-soft',
+  neutral: 'bg-surface-subtle text-on-surface-subtle',
+};
+
+const VALUE_CLASSES = {
+  default: 'text-on-surface',
+  error: 'text-error',
+  warning: 'text-warning',
+  accent: 'text-accent',
+  teal: 'text-teal',
 };
 
 export function StatCard({
   label,
   value,
-  deltaText,
-  deltaPositive,
+  badgeText,
+  badgeTone = 'teal',
   helperText,
-  tone = 'default',
+  valueTone = 'default',
 }: StatCardProps) {
   return (
-    <div className={`rounded-xl border p-3.5 shadow-sm ${TONE_RING[tone]}`}>
-      <p className="text-xs font-medium text-slate-600 truncate">{label}</p>
-      <div className="mt-1.5 flex items-baseline justify-between gap-2">
-        <p className="text-xl font-extrabold tracking-tight text-slate-900 tabular-nums">{value}</p>
-        {deltaText && (
+    <article className="card-surface flex h-full flex-col justify-between gap-2 p-5">
+      <header className="flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-text-secondary truncate">{label}</h2>
+        {badgeText && (
           <span
-            className={`text-xs font-bold tabular-nums ${
-              deltaPositive === undefined
-                ? 'text-slate-600'
-                : deltaPositive
-                ? 'text-emerald-700'
-                : 'text-rose-700'
-            }`}
+            className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[12px] font-medium tabular-nums ${BADGE_CLASSES[badgeTone]}`}
           >
-            {deltaText}
+            {badgeText}
           </span>
         )}
-      </div>
-      {helperText && <p className="mt-1 text-[11px] text-slate-500">{helperText}</p>}
-    </div>
+      </header>
+      <p className={`text-[26px] font-bold leading-tight tracking-tight tabular-nums lg:text-[30px] ${VALUE_CLASSES[valueTone]}`}>
+        {value}
+      </p>
+      {helperText && <p className="text-[13px] text-text-secondary">{helperText}</p>}
+    </article>
   );
 }

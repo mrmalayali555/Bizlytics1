@@ -4,7 +4,10 @@ import { useAppState } from '@/context/AppStateContext';
 import { LoginPage } from '@/pages/LoginPage';
 import { UploadPage } from '@/pages/UploadPage';
 import { OverviewPage } from '@/pages/OverviewPage';
+import { ProductsPage } from '@/pages/ProductsPage';
 import { InventoryPage } from '@/pages/InventoryPage';
+import { SalesPage } from '@/pages/SalesPage';
+import { SuppliersPage } from '@/pages/SuppliersPage';
 import { ForecastPage } from '@/pages/ForecastPage';
 import { ProfitPage } from '@/pages/ProfitPage';
 import { CustomersPage } from '@/pages/CustomersPage';
@@ -36,7 +39,10 @@ export function App() {
         }
       >
         <Route path="/overview" element={<OverviewPage />} />
+        <Route path="/products" element={<ProductsPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/sales" element={<SalesPage />} />
+        <Route path="/suppliers" element={<SuppliersPage />} />
         <Route path="/forecast" element={<ForecastPage />} />
         <Route path="/profit" element={<ProfitPage />} />
         <Route path="/customers" element={<CustomersPage />} />

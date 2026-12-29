@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, FileSpreadsheet, FlaskConical, Info, UploadCloud } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
 import type { DatasetUploadResponse } from '@contracts/types';
 import { useQualityReport, useSubmitColumnMapping, useUploadDataset } from '@/api/hooks';
 import { StateBoundary } from '@/components/ui';
@@ -28,7 +27,6 @@ const SUPERMARKET_FIELDS: Array<{ key: string; label: string; required?: boolean
 ];
 
 export function UploadPage() {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const uploadMut = useUploadDataset();
   const mappingMut = useSubmitColumnMapping();
@@ -65,52 +63,53 @@ export function UploadPage() {
   const report = qualityQ.data;
 
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('upload.title')}</h1>
-        <p className="text-sm text-slate-600">{t('upload.subtitle')}</p>
-      </header>
+    <StateBoundary
+      isLoading={uploadMut.isPending}
+      isError={uploadMut.isError}
+      errorMessage={uploadMut.error?.message}
+      onRetry={() => void handleLoadSyntheticDemo()}
+    >
+      <div className="flex flex-col gap-6">
+        <section className="card-surface p-5 space-y-4">
+          <div>
+            <h2 className="text-[16px] font-semibold text-on-surface">Import Supermarket POS or Inventory Sheet</h2>
+            <p className="text-[13px] text-text-secondary">
+              Upload CSV or Excel exports, verify column mappings, or explore the synthetic Kerala supermarket demo.
+            </p>
+          </div>
 
-      <StateBoundary
-        isLoading={uploadMut.isPending}
-        isError={uploadMut.isError}
-        errorMessage={uploadMut.error?.message}
-        onRetry={() => void handleLoadSyntheticDemo()}
-      >
-        {/* Upload & Synthetic Demo Selector */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="touch-target flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center transition hover:border-brand-500 hover:bg-brand-50/40">
-              <UploadCloud className="h-7 w-7 text-brand-600" />
-              <span className="text-sm font-bold text-slate-900">Upload Supermarket CSV / Excel</span>
-              <span className="text-xs text-slate-600">.csv, .xlsx, .xls · POS &amp; Tally exports</span>
+            <label className="touch-target flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border-strong bg-surface p-6 text-center transition hover:border-accent hover:bg-accent-soft/30">
+              <UploadCloud className="h-7 w-7 text-accent" />
+              <span className="text-[14px] font-semibold text-on-surface">Upload CSV / Excel</span>
+              <span className="text-[12px] text-text-secondary">.csv, .xlsx, .xls · POS &amp; Tally exports</span>
               <input type="file" accept=".csv,.xlsx,.xls" onChange={(e) => void handleFile(e)} className="sr-only" />
             </label>
 
             <button
               type="button"
               onClick={() => void handleLoadSyntheticDemo()}
-              className="touch-target flex flex-col items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 p-6 text-center transition hover:bg-sky-100"
+              className="touch-target flex flex-col items-center justify-center gap-2 rounded-xl border border-accent/30 bg-accent-soft/50 p-6 text-center transition hover:bg-accent-soft"
             >
-              <FlaskConical className="h-7 w-7 text-sky-700" />
-              <span className="text-sm font-bold text-sky-950">Load Synthetic Kerala Supermarket Demo</span>
-              <span className="text-xs text-sky-800">
+              <FlaskConical className="h-7 w-7 text-accent" />
+              <span className="text-[14px] font-semibold text-primary">Load Synthetic Kerala Supermarket Demo</span>
+              <span className="text-[12px] text-on-accent-soft">
                 Malabar Fresh Mart · 90 products · 8 categories · Batch expiries
               </span>
             </button>
           </div>
 
           {uploaded && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/30 bg-success-soft px-3.5 py-2.5 text-[12px] text-on-success-soft">
               <div className="flex items-center gap-2">
-                <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+                <FileSpreadsheet className="h-4 w-4 text-success" />
                 <span>
                   Loaded <strong>{uploaded.filename}</strong> ({uploaded.row_count.toLocaleString('en-IN')} rows,{' '}
                   {uploaded.product_count} products)
                 </span>
               </div>
               {uploaded.is_synthetic_demo && (
-                <span className="rounded bg-sky-100 px-2 py-0.5 font-bold text-sky-900">
+                <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-accent">
                   Synthetic Demo Dataset
                 </span>
               )}
@@ -118,49 +117,46 @@ export function UploadPage() {
           )}
         </section>
 
-        {/* Data Quality Report & Unsupported Fields */}
         {uploaded && report && (
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Data Quality Report — {report.overall_score}/100 ({report.status.toUpperCase()})
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Preserved {report.preserved_records_count.toLocaleString('en-IN')} /{' '}
-                  {report.row_count.toLocaleString('en-IN')} records (zero silent drops) ·{' '}
-                  {report.date_range.start_date} to {report.date_range.end_date}
-                </p>
-              </div>
+          <section className="card-surface p-5 space-y-4">
+            <div>
+              <h3 className="text-[15px] font-semibold text-on-surface">
+                Data Quality Report — {report.overall_score}/100 ({report.status.toUpperCase()})
+              </h3>
+              <p className="text-[12px] text-text-secondary">
+                Preserved {report.preserved_records_count.toLocaleString('en-IN')} /{' '}
+                {report.row_count.toLocaleString('en-IN')} records (zero silent drops) · {report.date_range.start_date} to{' '}
+                {report.date_range.end_date}
+              </p>
             </div>
 
-            <p className="text-sm text-slate-700">{report.summary_message}</p>
+            <p className="text-[13px] text-on-surface-subtle">{report.summary_message}</p>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {report.checks.map((chk) => (
-                <div key={chk.check_id} className="flex items-start gap-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
+                <div key={chk.check_id} className="flex items-start gap-2 rounded-lg border border-border bg-surface p-3 text-[12px]">
                   {chk.status === 'pass' ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                   ) : (
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                   )}
                   <div>
-                    <p className="font-bold text-slate-900">{chk.label}</p>
-                    <p className="text-slate-600">{chk.details}</p>
+                    <p className="font-semibold text-on-surface">{chk.label}</p>
+                    <p className="text-text-secondary">{chk.details}</p>
                   </div>
                 </div>
               ))}
             </div>
 
             {report.unsupported_fields.length > 0 && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
-                <p className="flex items-center gap-1.5 font-bold text-slate-800">
-                  <Info className="h-4 w-4 text-slate-600" />
-                  Unsupported or Unmapped Columns Explained
+              <div className="rounded-lg border border-border bg-surface p-3 text-[12px] space-y-1">
+                <p className="flex items-center gap-1.5 font-semibold text-on-surface">
+                  <Info className="h-4 w-4 text-accent" />
+                  Unsupported Columns Explained (Preserved Safely)
                 </p>
                 {report.unsupported_fields.map((u) => (
-                  <p key={u.column_name} className="text-slate-700">
-                    <code>{u.column_name}</code>: {u.reason}
+                  <p key={u.column_name} className="text-text-secondary">
+                    <code className="font-mono text-on-surface">{u.column_name}</code>: {u.reason}
                   </p>
                 ))}
               </div>
@@ -168,19 +164,18 @@ export function UploadPage() {
           </section>
         )}
 
-        {/* Column Mapping Editor */}
         {uploaded && (
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-            <h2 className="text-base font-bold text-slate-900">Verify Supermarket Column Mapping</h2>
+          <section className="card-surface p-5 space-y-4">
+            <h3 className="text-[15px] font-semibold text-on-surface">Verify Supermarket Column Mapping</h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {SUPERMARKET_FIELDS.map((f) => (
-                <label key={f.key} className="block text-xs font-semibold text-slate-700">
+                <label key={f.key} className="block text-[12px] font-semibold text-on-surface-subtle">
                   {f.label}
-                  {f.required && <span className="text-rose-600"> *</span>}
+                  {f.required && <span className="text-error"> *</span>}
                   <select
                     value={mappings[f.key] || ''}
                     onChange={(e) => setMappings((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                    className="touch-target mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-2 text-[12px] text-on-surface"
                   >
                     <option value="">-- Not mapped --</option>
                     {uploaded.detected_columns.map((col) => (
@@ -193,44 +188,17 @@ export function UploadPage() {
               ))}
             </div>
 
-            {uploaded.sample_rows.length > 0 && (
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
-                <table className="min-w-full text-left text-xs">
-                  <thead className="bg-slate-100 text-slate-700">
-                    <tr>
-                      {uploaded.detected_columns.slice(0, 7).map((col) => (
-                        <th key={col} className="px-3 py-2 font-bold whitespace-nowrap">
-                          {col}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {uploaded.sample_rows.map((row, idx) => (
-                      <tr key={idx}>
-                        {uploaded.detected_columns.slice(0, 7).map((col) => (
-                          <td key={col} className="px-3 py-2 text-slate-700 whitespace-nowrap">
-                            {row[col] || '—'}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
             <button
               type="button"
               disabled={mappingMut.isPending}
               onClick={() => void handleSaveMapping()}
-              className="touch-target w-full rounded-xl bg-brand-600 px-4 py-3 text-sm font-bold text-white hover:bg-brand-700 sm:w-auto"
+              className="touch-target rounded-lg bg-accent px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-primary"
             >
-              {mappingMut.isPending ? 'Applying mapping...' : 'Confirm Mapping & Open Business Overview'}
+              {mappingMut.isPending ? 'Applying mapping...' : 'Confirm Mapping & Open Overview'}
             </button>
           </section>
         )}
-      </StateBoundary>
-    </div>
+      </div>
+    </StateBoundary>
   );
 }

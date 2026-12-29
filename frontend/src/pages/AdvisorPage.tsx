@@ -1,29 +1,30 @@
 import { useRef, useState } from 'react';
-import { Bot, CheckCircle2, Globe, Mic, MicOff, Send, Sparkles } from 'lucide-react';
+import { CheckCircle2, Globe, Mic, MicOff, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ActionDecision, AdvisorAskResponse, LanguageCode } from '@contracts/types';
 import {
   useAdvisorRecommendations,
   useAskAdvisor,
+  useProfitIntelligence,
   useRespondAdvisorAction,
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import { isSarvamConfigured, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
 import { RecommendationPanel, StateBoundary } from '@/components/ui';
-import { formatShortDate } from '@/utils/formatters';
+import { formatINR } from '@/utils/formatters';
 
 const SUPERMARKET_PROMPTS = [
+  'Why did my profit decrease?',
   'What should I reorder tomorrow?',
   'Which products are approaching expiry?',
-  'Why did my profit decrease?',
   'Which products are not selling?',
   'Which products have the highest profit margins?',
-  'How can I reduce inventory costs?',
 ];
 
 export function AdvisorPage() {
   const { t, i18n } = useTranslation();
   const recQ = useAdvisorRecommendations();
+  const profitQ = useProfitIntelligence('30d');
   const askMut = useAskAdvisor();
   const respondMut = useRespondAdvisorAction();
 
@@ -32,10 +33,22 @@ export function AdvisorPage() {
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
 
+  // Interactive What-If Profit Simulator state
+  const [pricePct, setPricePct] = useState(0);
+  const [costPct, setCostPct] = useState(0);
+  const [demandPct, setDemandPct] = useState(0);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const lang = (i18n.language || 'en') as LanguageCode;
   const sarvamReady = isSarvamConfigured();
+
+  const baseSales = profitQ.data?.summary.net_sales_inr || 4694834;
+  const baseCogs = profitQ.data?.summary.cogs_inr || 3639560;
+  const simSales = Math.round(baseSales * (1 + pricePct / 100) * (1 + demandPct / 100));
+  const simCogs = Math.round(baseCogs * (1 + costPct / 100) * (1 + demandPct / 100));
+  const simProfit = simSales - simCogs;
+  const simMargin = simSales > 0 ? ((simProfit / simSales) * 100).toFixed(1) : '0.0';
 
   const handleAsk = async (qText: string) => {
     const clean = qText.trim();
@@ -65,7 +78,7 @@ export function AdvisorPage() {
         const chunks: BlobPart[] = [];
         mediaRecorderRef.current = rec;
         setListening(true);
-        setVoiceNote('Listening via Sarvam Saaras voice AI... tap Voice again to stop.');
+        setVoiceNote('Recording via Sarvam Saaras voice AI... tap Voice again to stop.');
         rec.ondataavailable = (ev) => {
           if (ev.data.size > 0) chunks.push(ev.data);
         };
@@ -89,8 +102,8 @@ export function AdvisorPage() {
     };
     const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Rec) {
-      setQuestion(SUPERMARKET_PROMPTS[0]);
-      setVoiceNote('Microphone unavailable in browser — filled sample supermarket prompt.');
+      setQuestion(SUPERMARKET_PROMPTS[1]);
+      setVoiceNote('Browser mic unavailable here — filled sample supermarket question.');
       return;
     }
     const r = new Rec();
@@ -110,84 +123,63 @@ export function AdvisorPage() {
       actionId: payload.actionId,
       body: { decision: payload.decision, note: payload.note },
     });
-    setToastMsg(`Decision "${rec.status}" saved for "${rec.title}".`);
+    setToastMsg(`Decision "${rec.status}" recorded for "${rec.title}".`);
   };
 
   const data = recQ.data;
   const isEmpty = !recQ.isLoading && !recQ.isError && (!data || data.recommendations.length === 0);
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('advisor.title')}</h1>
-          <p className="text-sm text-slate-600">{t('advisor.subtitle')}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {data && (
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-bold ${
-                data.ai_engine === 'gemini'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-slate-200 text-slate-800'
-              }`}
-            >
-              {data.ai_engine === 'gemini'
-                ? 'Gemini AI Grounded in Python Analytics'
-                : 'Deterministic Analytics Mode (Gemini fallback)'}
+    <StateBoundary
+      isLoading={recQ.isLoading}
+      isError={recQ.isError}
+      isEmpty={isEmpty}
+      dataQuality={data?.data_quality}
+      onRetry={() => void recQ.refetch()}
+    >
+      <div className="flex flex-col gap-6">
+        {toastMsg && (
+          <div role="status" className="flex items-center justify-between rounded-xl border border-success/30 bg-success-soft px-4 py-2.5 text-[13px] font-medium text-on-success-soft">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-success" />
+              {toastMsg}
             </span>
-          )}
-          <div className="relative flex items-center">
-            <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-500" />
-            <select
-              aria-label="Advisor language"
-              value={lang}
-              onChange={(e) => setAppLanguage(e.target.value as LanguageCode)}
-              className="touch-target rounded-lg border border-slate-300 bg-white pl-7 pr-2.5 py-1.5 text-xs font-semibold"
-            >
-              {SUPPORTED_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.nativeLabel}
-                </option>
-              ))}
-            </select>
+            <button type="button" onClick={() => setToastMsg(null)} className="text-xs font-semibold underline">
+              Dismiss
+            </button>
           </div>
-        </div>
-      </header>
+        )}
 
-      {toastMsg && (
-        <div role="status" className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            {toastMsg}
-          </span>
-          <button type="button" onClick={() => setToastMsg(null)} className="underline">
-            Dismiss
-          </button>
-        </div>
-      )}
+        {/* Top Ask Bizlytics Card (matching Stitch 9._ai_business_advisor) */}
+        <section className="card-surface p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-accent" />
+              <h2 className="text-[15px] font-semibold text-on-surface">Ask Bizlytics about your business...</h2>
+            </div>
 
-      <StateBoundary
-        isLoading={recQ.isLoading}
-        isError={recQ.isError}
-        isEmpty={isEmpty}
-        dataQuality={data?.data_quality}
-        onRetry={() => void recQ.refetch()}
-      >
-        {/* Natural-Language Ask Box */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {SUPERMARKET_PROMPTS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => void handleAsk(p)}
-                className="touch-target rounded-lg border border-brand-200 bg-brand-50/70 px-3 py-1.5 text-xs font-semibold text-brand-900 hover:bg-brand-100"
-              >
-                {p}
-              </button>
-            ))}
+            <div className="flex items-center gap-2">
+              {data && (
+                <span className="rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                  {data.ai_engine === 'gemini' ? 'Gemini AI + Python Analytics' : 'Deterministic Analytics Mode'}
+                </span>
+              )}
+              <div className="relative flex items-center">
+                <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-secondary" />
+                <select
+                  aria-label="Advisor language"
+                  value={lang}
+                  onChange={(e) => setAppLanguage(e.target.value as LanguageCode)}
+                  className="h-8 rounded-lg border border-border bg-surface pl-7 pr-2 text-[12px] font-medium"
+                >
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.nativeLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           </div>
 
           <form
@@ -195,46 +187,59 @@ export function AdvisorPage() {
               e.preventDefault();
               void handleAsk(question);
             }}
-            className="flex flex-wrap gap-2"
+            className="flex flex-col sm:flex-row gap-2.5"
           >
             <input
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder={t('advisor.placeholder')}
-              className="touch-target min-w-[200px] flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              className="flex-1 rounded-lg border border-border bg-surface px-4 py-2.5 text-[14px] text-on-surface placeholder:text-text-secondary focus:border-accent focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={() => void handleVoice()}
-              aria-label={t('advisor.voiceBtn')}
-              className={`touch-target inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold ${
-                listening ? 'bg-rose-600 text-white' : 'border border-slate-300 bg-white text-slate-800'
-              }`}
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              <span>{t('advisor.voiceBtn')}</span>
-            </button>
-            <button
-              type="submit"
-              disabled={!question.trim() || askMut.isPending}
-              className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-              <span>{t('advisor.askBtn')}</span>
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void handleVoice()}
+                className={`touch-target inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2.5 text-[13px] font-semibold ${
+                  listening
+                    ? 'bg-error text-white'
+                    : 'border border-border bg-white text-on-surface hover:bg-surface-subtle'
+                }`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                <span>{t('advisor.voiceBtn')}</span>
+              </button>
+              <button
+                type="submit"
+                disabled={!question.trim() || askMut.isPending}
+                className="touch-target rounded-lg bg-accent px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-primary disabled:opacity-50"
+              >
+                {askMut.isPending ? 'Thinking...' : t('advisor.askBtn')}
+              </button>
+            </div>
           </form>
-          {voiceNote && <p className="text-xs font-semibold text-brand-700">{voiceNote}</p>}
+
+          {voiceNote && <p className="text-[12px] font-medium text-accent">{voiceNote}</p>}
+
+          <div className="flex flex-wrap gap-2">
+            {SUPERMARKET_PROMPTS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => void handleAsk(p)}
+                className="rounded-full border border-border bg-surface px-3 py-1.5 text-[12px] font-medium text-on-surface hover:border-accent"
+              >
+                {p}
+              </button>
+            ))}
+          </div>
 
           {thread.length > 0 && (
-            <div className="space-y-4 pt-2 border-t border-slate-100">
+            <div className="space-y-4 border-t border-border pt-4">
               {thread.map((msg) => (
-                <div key={msg.query_id} className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-slate-500">
-                    <Bot className="h-4 w-4 text-brand-600" />
-                    <span>Q: {msg.question}</span>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-sm leading-relaxed text-slate-900">
+                <div key={msg.query_id} className="space-y-2.5">
+                  <p className="text-[12px] font-semibold text-text-secondary">Q: {msg.question}</p>
+                  <div className="rounded-xl border border-border bg-surface p-3.5 text-[14px] leading-relaxed text-on-surface">
                     {msg.answer}
                   </div>
                   <RecommendationPanel
@@ -249,50 +254,130 @@ export function AdvisorPage() {
           )}
         </section>
 
-        {/* All Structured 5-Part Recommendations */}
-        {data && (
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-brand-600" />
-              <h2 className="text-base font-extrabold text-slate-900">
-                Actionable Recommendations (Calculated from POS &amp; Batch Ledger)
-              </h2>
-            </div>
-            <div className="space-y-4">
-              {data.recommendations.map((rec) => (
-                <RecommendationPanel
-                  key={rec.action_id}
-                  recommendation={rec}
-                  showDecisionControls
-                  isSubmitting={respondMut.isPending}
-                  onRespond={(payload) => void handleDecision(payload)}
-                />
-              ))}
-            </div>
-          </section>
-        )}
+        {/* 2-Column Workspace: Analyst Findings (7 cols) + What-If Profit Simulator (5 cols) */}
+        <section className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
+          <div className="xl:col-span-7 flex flex-col gap-4">
+            <h2 className="text-[15px] font-semibold text-on-surface">Analyst Findings &amp; Action Plan</h2>
+            {data?.recommendations.map((rec) => (
+              <RecommendationPanel
+                key={rec.action_id}
+                recommendation={rec}
+                showDecisionControls
+                isSubmitting={respondMut.isPending}
+                onRespond={(payload) => void handleDecision(payload)}
+              />
+            ))}
+          </div>
 
-        {/* Decision Log */}
-        {data && data.decision_log.length > 0 && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
-            <h2 className="text-base font-bold text-slate-900">Store Decision Log</h2>
-            {data.decision_log.map((d) => (
-              <div key={d.decision_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+          {/* Interactive What-If Profit Simulator */}
+          <div className="xl:col-span-5 flex flex-col gap-4">
+            <article className="card-surface p-5 space-y-5">
+              <header>
+                <h2 className="text-[15px] font-semibold text-on-surface">What-If Profit Simulator</h2>
+                <p className="text-[12px] text-text-secondary">
+                  Test selling price, supplier cost, and demand changes against your 30-day store numbers
+                </p>
+              </header>
+
+              <div className="space-y-4">
                 <div>
-                  <span className="font-bold text-slate-900">{d.title}</span>
-                  {d.note && <p className="text-slate-600">{d.note}</p>}
+                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
+                    <span>Selling Price Adjustment</span>
+                    <span className="text-accent tabular-nums">
+                      {pricePct > 0 ? '+' : ''}
+                      {pricePct}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-5}
+                    max={10}
+                    value={pricePct}
+                    onChange={(e) => setPricePct(Number(e.target.value))}
+                    className="w-full accent-accent cursor-pointer"
+                  />
                 </div>
-                <div className="text-right">
-                  <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 font-bold uppercase text-slate-700">
-                    {d.status}
-                  </span>
-                  <p className="mt-0.5 text-[11px] text-slate-500">{formatShortDate(d.recorded_at_ist)}</p>
+
+                <div>
+                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
+                    <span>Supplier Purchase Cost Change</span>
+                    <span className="text-warning tabular-nums">
+                      {costPct > 0 ? '+' : ''}
+                      {costPct}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-5}
+                    max={10}
+                    value={costPct}
+                    onChange={(e) => setCostPct(Number(e.target.value))}
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex justify-between text-[12px] font-semibold">
+                    <span>Expected Customer Demand</span>
+                    <span className="text-on-teal-soft tabular-nums">
+                      {demandPct > 0 ? '+' : ''}
+                      {demandPct}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-15}
+                    max={20}
+                    value={demandPct}
+                    onChange={(e) => setDemandPct(Number(e.target.value))}
+                    className="w-full accent-teal cursor-pointer"
+                  />
                 </div>
               </div>
-            ))}
-          </section>
-        )}
-      </StateBoundary>
-    </div>
+
+              <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-[11px] font-medium text-text-secondary">Projected 30D Revenue</p>
+                    <p className="mt-0.5 text-[20px] font-bold text-primary tabular-nums">
+                      {formatINR(simSales)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-text-secondary">Projected Gross Profit</p>
+                    <p className="mt-0.5 text-[20px] font-bold text-teal tabular-nums">
+                      {formatINR(simProfit)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between border-t border-border pt-2.5 text-[12px]">
+                  <span className="text-text-secondary">Estimated Gross Margin</span>
+                  <span className="font-bold text-on-surface tabular-nums">{simMargin}%</span>
+                </div>
+              </div>
+            </article>
+
+            {data && data.decision_log.length > 0 && (
+              <article className="card-surface p-5 space-y-3">
+                <h3 className="text-[15px] font-semibold text-on-surface">Store Decision Log</h3>
+                <div className="space-y-2">
+                  {data.decision_log.map((d) => (
+                    <div
+                      key={d.decision_id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
+                    >
+                      <span className="font-medium text-on-surface truncate">{d.title}</span>
+                      <span className="shrink-0 rounded-full bg-white border border-border px-2 py-0.5 font-semibold uppercase text-text-secondary">
+                        {d.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            )}
+          </div>
+        </section>
+      </div>
+    </StateBoundary>
   );
 }

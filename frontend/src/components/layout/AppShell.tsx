@@ -1,17 +1,23 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3,
-  Bot,
+  Bell,
   Boxes,
   FileSpreadsheet,
   Globe,
-  IndianRupee,
+  Group,
   LayoutDashboard,
   Menu,
+  Package2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ReceiptText,
+  Search,
   Settings,
-  ShoppingBasket,
+  Sparkles,
   TrendingUp,
+  Truck,
+  Wallet,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { LanguageCode } from '@contracts/types';
@@ -21,78 +27,177 @@ import { BottomDrawer } from '@/components/ui';
 
 export function AppShell() {
   const { t, i18n } = useTranslation();
-  const { isMockMode, previewMode, setPreviewMode } = useAppState();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const { previewMode, setPreviewMode } = useAppState();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const location = useLocation();
+  const navigate = useNavigate();
 
   const navItems = [
-    { to: '/overview', label: t('nav.overview'), icon: LayoutDashboard },
-    { to: '/inventory', label: t('nav.inventory'), icon: Boxes },
-    { to: '/forecast', label: t('nav.forecast'), icon: TrendingUp },
-    { to: '/profit', label: t('nav.profit'), icon: IndianRupee },
-    { to: '/customers', label: t('nav.customers'), icon: ShoppingBasket },
-    { to: '/advisor', label: t('nav.advisor'), icon: Bot },
-    { to: '/upload', label: t('nav.upload'), icon: FileSpreadsheet },
-    { to: '/settings', label: t('nav.settings'), icon: Settings },
+    { to: '/overview', label: t('nav.overview'), title: t('overview.title'), icon: LayoutDashboard },
+    { to: '/products', label: 'Products', title: 'Product Catalog', icon: Package2 },
+    { to: '/inventory', label: t('nav.inventory'), title: 'Inventory Intelligence', icon: Boxes },
+    { to: '/sales', label: 'Sales', title: 'Sales Analytics', icon: ReceiptText },
+    { to: '/suppliers', label: 'Suppliers', title: 'Suppliers & Distributors', icon: Truck },
+    { to: '/profit', label: 'Finance', title: 'Finance & Profitability', icon: Wallet },
+    { to: '/customers', label: t('nav.customers'), title: 'Customer Intelligence', icon: Group },
+    { to: '/forecast', label: t('nav.forecast'), title: 'Demand & Sales Forecasting', icon: TrendingUp },
+    { to: '/advisor', label: t('nav.advisor'), title: 'AI Business Advisor', icon: Sparkles },
+    { to: '/upload', label: t('nav.upload'), title: t('upload.title'), icon: FileSpreadsheet },
   ];
+
+  const activeNav =
+    navItems.find((n) => location.pathname.startsWith(n.to)) ||
+    (location.pathname.startsWith('/settings')
+      ? { label: t('nav.settings'), title: t('settings.title') }
+      : navItems[0]);
 
   const mobileTabs = [
-    { to: '/overview', label: t('nav.overview'), icon: LayoutDashboard },
-    { to: '/inventory', label: t('nav.inventory'), icon: Boxes },
-    { to: '/forecast', label: t('nav.forecast'), icon: TrendingUp },
-    { to: '/advisor', label: t('nav.advisor'), icon: Bot },
+    { to: '/overview', label: 'Overview', icon: LayoutDashboard },
+    { to: '/products', label: 'Products', icon: Package2 },
+    { to: '/inventory', label: 'Inventory', icon: Boxes },
+    { to: '/advisor', label: 'AI Advisor', icon: Sparkles },
   ];
 
-  const isMoreActive = ['/profit', '/customers', '/upload', '/settings'].some((r) =>
-    location.pathname.startsWith(r)
-  );
+  const handleGlobalSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    navigate(q ? `/products?q=${encodeURIComponent(q)}` : '/products');
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top SaaS Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-3 py-2.5 sm:px-6">
-          <Link to="/overview" className="flex items-center gap-2.5 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
-              <BarChart3 className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-tight text-slate-900">
-                  {t('app.name')}
+    <div className="min-h-screen flex bg-surface text-on-surface">
+      {/* Desktop Fixed Left Sidebar (240px or 72px collapsed) */}
+      <aside
+        className={`hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:justify-between border-r border-border bg-surface-card shrink-0 transition-all duration-200 ${
+          collapsed ? 'w-[72px]' : 'w-60'
+        }`}
+      >
+        <div className="flex flex-col overflow-y-auto">
+          {/* Brand Header */}
+          <div className="h-16 px-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
+            <Link to="/overview" className="flex items-center gap-2.5 min-w-0">
+              <svg width="28" height="28" viewBox="0 0 28 28" fill="none" className="shrink-0" aria-hidden="true">
+                <rect width="28" height="28" rx="8" fill="#172554" />
+                <path d="M8 18V12M14 18V8M20 18V14" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="20" cy="9" r="2" fill="#0F9D8A" />
+              </svg>
+              {!collapsed && (
+                <span className="text-[15px] font-bold tracking-tight text-primary truncate">
+                  BIZLYTICS
                 </span>
-                <span
-                  className={`hidden rounded px-2 py-0.5 text-[10px] font-bold sm:inline-block ${
-                    isMockMode ? 'bg-slate-100 text-slate-700' : 'bg-emerald-100 text-emerald-800'
-                  }`}
-                >
-                  {isMockMode ? t('common.mockMode') : t('common.liveMode')}
-                </span>
-              </div>
-              <p className="truncate text-[11px] text-slate-500">
-                Malabar Fresh Mart · Edappally, Kochi
-              </p>
-            </div>
-          </Link>
+              )}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-subtle hover:text-on-surface"
+            >
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
+          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Primary Nav */}
+          <nav aria-label="Main navigation" className="p-3 flex flex-col gap-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  title={collapsed ? item.label : undefined}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-[10px] px-3 py-2 text-[13px] font-semibold transition-colors ${
+                      isActive
+                        ? 'bg-primary text-on-primary'
+                        : 'text-on-surface-subtle hover:bg-surface-subtle'
+                    } ${collapsed ? 'justify-center px-2' : ''}`
+                  }
+                >
+                  <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Settings */}
+        <div className="p-3 border-t border-border">
+          <NavLink
+            to="/settings"
+            title={collapsed ? t('nav.settings') : undefined}
+            className={({ isActive }) =>
+              `flex items-center gap-3 rounded-[10px] px-3 py-2 text-[13px] font-semibold transition-colors ${
+                isActive ? 'bg-primary text-on-primary' : 'text-on-surface-subtle hover:bg-surface-subtle'
+              } ${collapsed ? 'justify-center px-2' : ''}`
+            }
+          >
+            <Settings className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            {!collapsed && <span className="truncate">{t('nav.settings')}</span>}
+          </NavLink>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Sticky 64px Header */}
+        <header className="h-16 bg-surface-card border-b border-border sticky top-0 z-30 px-4 lg:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border text-on-surface hover:bg-surface-subtle"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
+                <span>BIZLYTICS</span>
+                <span>/</span>
+                <span className="text-on-surface truncate">{activeNav.label}</span>
+              </div>
+              <h1 className="text-[17px] font-semibold text-on-surface truncate leading-tight">
+                {activeNav.title}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
             {previewMode !== 'normal' && (
               <button
                 type="button"
                 onClick={() => setPreviewMode('normal')}
-                className="rounded-lg bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-800"
+                className="rounded-lg bg-error-soft px-2.5 py-1 text-xs font-semibold text-on-error-soft"
               >
                 State: {previewMode} ×
               </button>
             )}
 
+            {/* Global Search */}
+            <form onSubmit={handleGlobalSearch} className="hidden md:block relative w-52">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search SKU, product..."
+                className="w-full rounded-lg border border-border bg-surface pl-9 pr-3 py-1.5 text-[13px] text-on-surface placeholder:text-text-secondary focus:border-accent focus:outline-none"
+              />
+            </form>
+
+            {/* Language Selector */}
             <div className="relative flex items-center">
-              <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-500" />
+              <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-secondary" />
               <select
-                aria-label="Language selector"
+                aria-label="Select language"
                 value={i18n.language}
                 onChange={(e) => setAppLanguage(e.target.value as LanguageCode)}
-                className="touch-target rounded-lg border border-slate-200 bg-white pl-7 pr-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-slate-300"
+                className="h-9 rounded-lg border border-border bg-surface pl-7 pr-2.5 text-[12px] font-medium text-on-surface hover:border-border-strong cursor-pointer"
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -101,37 +206,35 @@ export function AppShell() {
                 ))}
               </select>
             </div>
+
+            {/* Alerts Bell */}
+            <Link
+              to="/inventory?filter=stockout_risk"
+              aria-label="Stockout and expiry alerts"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface-card text-on-surface-subtle hover:bg-surface-subtle"
+            >
+              <Bell className="h-[18px] w-[18px]" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-error" />
+            </Link>
+
+            {/* Store Owner Profile */}
+            <Link
+              to="/settings"
+              className="flex items-center gap-2 border-l border-border pl-2.5"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-[12px] font-semibold text-on-primary">
+                AM
+              </div>
+              <div className="hidden xl:block leading-tight">
+                <p className="text-[13px] font-semibold text-on-surface">Anand Menon</p>
+                <p className="text-[11px] text-text-secondary">Malabar Fresh Mart</p>
+              </div>
+            </Link>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Main Layout */}
-      <div className="mx-auto flex max-w-7xl gap-6 px-3 pb-24 pt-5 sm:px-6 md:pb-12">
-        <aside className="hidden w-56 shrink-0 md:block" aria-label="Supermarket navigation">
-          <nav className="sticky top-20 space-y-1 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={({ isActive }) =>
-                    `touch-target flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
-                      isActive
-                        ? 'bg-brand-600 text-white'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`
-                  }
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </NavLink>
-              );
-            })}
-          </nav>
-        </aside>
-
-        <main className="min-w-0 flex-1">
+        {/* Workspace */}
+        <main className="flex-1 p-4 lg:p-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
           <Outlet />
         </main>
       </div>
@@ -139,7 +242,7 @@ export function AppShell() {
       {/* Mobile Bottom Nav */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-surface-card lg:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-5">
           {mobileTabs.map((item) => {
@@ -150,7 +253,7 @@ export function AppShell() {
                 to={item.to}
                 className={({ isActive }) =>
                   `touch-target flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold ${
-                    isActive ? 'text-brand-700' : 'text-slate-500'
+                    isActive ? 'text-accent' : 'text-text-secondary'
                   }`
                 }
               >
@@ -161,10 +264,8 @@ export function AppShell() {
           })}
           <button
             type="button"
-            onClick={() => setMoreOpen(true)}
-            className={`touch-target flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold ${
-              isMoreActive ? 'text-brand-700' : 'text-slate-500'
-            }`}
+            onClick={() => setMobileMenuOpen(true)}
+            className="touch-target flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold text-text-secondary"
           >
             <Menu className="h-5 w-5" />
             <span>More</span>
@@ -172,28 +273,30 @@ export function AppShell() {
         </div>
       </nav>
 
-      <BottomDrawer open={moreOpen} onClose={() => setMoreOpen(false)} title="All Bizlytics Modules">
-        <div className="grid grid-cols-2 gap-2.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={() => setMoreOpen(false)}
-                className={({ isActive }) =>
-                  `touch-target flex items-center gap-2.5 rounded-xl border p-3 text-sm font-semibold ${
-                    isActive
-                      ? 'border-brand-600 bg-brand-50 text-brand-900'
-                      : 'border-slate-200 bg-white text-slate-800'
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0 text-brand-600" />
-                <span className="truncate">{item.label}</span>
-              </NavLink>
-            );
-          })}
+      <BottomDrawer open={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} title="BIZLYTICS Navigation">
+        <div className="grid grid-cols-2 gap-2">
+          {[...navItems, { to: '/settings', label: t('nav.settings'), title: t('settings.title'), icon: Settings }].map(
+            (item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `touch-target flex items-center gap-2.5 rounded-xl border p-3 text-[13px] font-semibold ${
+                      isActive
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-border bg-white text-on-surface hover:bg-surface-subtle'
+                    }`
+                  }
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </NavLink>
+              );
+            }
+          )}
         </div>
       </BottomDrawer>
     </div>

@@ -1,0 +1,280 @@
+import { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Apple,
+  Coffee,
+  Cookie,
+  Milk,
+  Plus,
+  Search,
+  Snowflake,
+  Sparkles,
+  SprayCan,
+  Wheat,
+} from 'lucide-react';
+import { useInventoryOverview } from '@/api/hooks';
+import { StatCard, StateBoundary } from '@/components/ui';
+import { formatINR, formatShortDate } from '@/utils/formatters';
+
+const CATEGORY_ICON_MAP: Record<string, { icon: typeof Wheat; box: string }> = {
+  'Rice, Flour & Staples': { icon: Wheat, box: 'bg-warning-soft text-on-warning-soft' },
+  'Fruits & Vegetables': { icon: Apple, box: 'bg-success-soft text-on-success-soft' },
+  'Milk & Dairy Products': { icon: Milk, box: 'bg-primary-soft text-primary' },
+  'Snacks & Packaged Foods': { icon: Cookie, box: 'bg-accent-soft text-accent' },
+  Beverages: { icon: Coffee, box: 'bg-teal-soft text-on-teal-soft' },
+  'Personal Care': { icon: Sparkles, box: 'bg-accent-soft text-accent' },
+  'Household Essentials': { icon: SprayCan, box: 'bg-primary-soft text-primary' },
+  'Frozen & Refrigerated': { icon: Snowflake, box: 'bg-teal-soft text-on-teal-soft' },
+};
+
+export function ProductsPage() {
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(searchParams.get('q') || '');
+  const [selectedCat, setSelectedCat] = useState<string>('All');
+  const [statusFilter, setStatusFilter] = useState<string>('All');
+
+  const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
+  const data = invQ.data;
+
+  const expiringSet = useMemo(() => {
+    const s = new Set<string>();
+    data?.expiring_batches.forEach((b) => s.add(b.product_id));
+    return s;
+  }, [data]);
+
+  const catCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    data?.items.forEach((item) => {
+      map.set(item.category, (map.get(item.category) || 0) + 1);
+    });
+    return Array.from(map.entries());
+  }, [data]);
+
+  const filteredItems = useMemo(() => {
+    if (!data) return [];
+    return data.items.filter((item) => {
+      const q = search.trim().toLowerCase();
+      const matchQ =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.sku.toLowerCase().includes(q) ||
+        item.supplier_name.toLowerCase().includes(q);
+      const matchCat = selectedCat === 'All' || item.category === selectedCat;
+      const isExp = expiringSet.has(item.product_id);
+      const matchStatus =
+        statusFilter === 'All' ||
+        (statusFilter === 'Low Stock' && (item.status === 'low_stock' || item.status === 'stockout_risk')) ||
+        (statusFilter === 'Near Expiry' && isExp) ||
+        (statusFilter === 'In Stock' && item.status === 'healthy' && !isExp) ||
+        (statusFilter === 'Slow Moving' && (item.status === 'slow_moving' || item.status === 'dead_stock'));
+      return matchQ && matchCat && matchStatus;
+    });
+  }, [data, search, selectedCat, statusFilter, expiringSet]);
+
+  return (
+    <StateBoundary
+      isLoading={invQ.isLoading}
+      isError={invQ.isError}
+      isEmpty={!invQ.isLoading && !invQ.isError && (!data || data.items.length === 0)}
+      dataQuality={data?.data_quality}
+      onRetry={() => void invQ.refetch()}
+    >
+      {data && (
+        <div className="flex flex-col gap-6">
+          {/* Header Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[18px] font-semibold text-on-surface">Supermarket SKUs &amp; Categories</h2>
+              <p className="text-[13px] text-text-secondary">
+                Track purchase cost, selling price, stock cover, and batch expiry across {data.summary.total_products} store items.
+              </p>
+            </div>
+            <Link
+              to="/upload"
+              className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Import POS Sheet</span>
+            </Link>
+          </div>
+
+          {/* 4 Metric Cards */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Total Products"
+              value={String(data.summary.total_products)}
+              helperText="Active store SKUs"
+            />
+            <StatCard
+              label="Total Categories"
+              value={String(catCounts.length)}
+              helperText="Supermarket departments"
+            />
+            <StatCard
+              label="Low & Stockout SKUs"
+              value={String(data.summary.low_stock_count + data.summary.stockout_risk_count)}
+              valueTone="error"
+              helperText="Below reorder point"
+            />
+            <StatCard
+              label="Near-Expiry Batches"
+              value={String(data.summary.approaching_expiry_count + data.summary.expired_count)}
+              valueTone="warning"
+              helperText="Expiring within 14 days / expired"
+            />
+          </section>
+
+          {/* Browse by Category Tiles */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[15px] font-semibold text-on-surface">Browse by Category</h3>
+              <button
+                type="button"
+                onClick={() => setSelectedCat('All')}
+                className="text-[12px] font-semibold text-accent hover:underline"
+              >
+                Show All ({data.summary.total_products})
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {catCounts.map(([catName, count]) => {
+                const cfg = CATEGORY_ICON_MAP[catName] || { icon: PackageFallback, box: 'bg-primary-soft text-primary' };
+                const Icon = cfg.icon;
+                const active = selectedCat === catName;
+                return (
+                  <button
+                    key={catName}
+                    type="button"
+                    onClick={() => setSelectedCat((prev) => (prev === catName ? 'All' : catName))}
+                    className={`card-surface flex items-center gap-3 p-3 text-left transition ${
+                      active ? 'border-accent ring-1 ring-accent' : 'hover:border-accent/60'
+                    }`}
+                  >
+                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${cfg.box}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-semibold text-on-surface">{catName}</p>
+                      <p className="text-[12px] text-text-secondary tabular-nums">{count} SKUs</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Searchable & Filterable Product Table */}
+          <section className="card-surface overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search product, barcode, supplier..."
+                  className="w-full rounded-lg border border-border bg-surface pl-9 pr-3 py-2 text-[13px] text-on-surface focus:border-accent focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filter category"
+                  value={selectedCat}
+                  onChange={(e) => setSelectedCat(e.target.value)}
+                  className="rounded-lg border border-border bg-surface px-3 py-2 text-[12px] font-medium text-on-surface"
+                >
+                  <option value="All">All Categories</option>
+                  {catCounts.map(([c]) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Filter stock status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="rounded-lg border border-border bg-surface px-3 py-2 text-[12px] font-medium text-on-surface"
+                >
+                  <option value="All">All Stock Status</option>
+                  <option value="In Stock">In Stock</option>
+                  <option value="Low Stock">Low Stock</option>
+                  <option value="Near Expiry">Near Expiry</option>
+                  <option value="Slow Moving">Slow Moving</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[960px] border-collapse text-left">
+                <thead className="border-b border-border bg-surface-subtle text-[12px] font-semibold text-on-surface-subtle">
+                  <tr>
+                    <th className="px-4 py-3">Product Name</th>
+                    <th className="px-4 py-3">SKU / Barcode</th>
+                    <th className="px-4 py-3">Category</th>
+                    <th className="px-4 py-3 text-right">Purchase Cost</th>
+                    <th className="px-4 py-3 text-right">Selling Price</th>
+                    <th className="px-4 py-3 text-right">Stock</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Supplier</th>
+                    <th className="px-4 py-3">Expiry Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border text-[13px]">
+                  {filteredItems.slice(0, 35).map((item) => {
+                    const isExpiring = expiringSet.has(item.product_id);
+                    const badge =
+                      item.status === 'stockout_risk' || item.status === 'low_stock'
+                        ? { text: 'Low Stock', cls: 'bg-error-soft text-on-error-soft' }
+                        : isExpiring
+                        ? { text: 'Near Expiry', cls: 'bg-warning-soft text-on-warning-soft' }
+                        : item.status === 'slow_moving' || item.status === 'dead_stock'
+                        ? { text: 'Slow Moving', cls: 'bg-surface-subtle text-text-secondary' }
+                        : { text: 'In Stock', cls: 'bg-success-soft text-on-success-soft' };
+                    return (
+                      <tr key={item.product_id} className="hover:bg-surface">
+                        <td className="px-4 py-3 font-semibold text-on-surface">{item.name}</td>
+                        <td className="px-4 py-3 font-mono text-[12px] text-text-secondary">{item.sku}</td>
+                        <td className="px-4 py-3 text-text-secondary">{item.category}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{formatINR(item.purchase_cost_inr)}</td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                          {formatINR(item.selling_price_inr)}
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                            item.status === 'stockout_risk' ? 'text-error' : 'text-on-surface'
+                          }`}
+                        >
+                          {item.current_stock} {item.unit}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-block rounded-full px-2.5 py-0.5 text-[12px] font-medium ${badge.cls}`}>
+                            {badge.text}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-on-surface">{item.supplier_name}</td>
+                        <td className="px-4 py-3 tabular-nums text-text-secondary">
+                          {item.nearest_expiry_date ? formatShortDate(item.nearest_expiry_date) : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-border px-4 py-3 text-[12px] text-text-secondary">
+              Showing {Math.min(35, filteredItems.length)} of {filteredItems.length} matching products
+            </div>
+          </section>
+        </div>
+      )}
+    </StateBoundary>
+  );
+}
+
+function PackageFallback(props: React.SVGProps<SVGSVGElement>) {
+  return <Wheat {...props} />;
+}

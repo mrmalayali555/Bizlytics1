@@ -1,256 +1,369 @@
 import { useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
+  Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+import { Sparkles } from 'lucide-react';
 import type { OverviewPeriod } from '@contracts/types';
-import { useOverviewSummary } from '@/api/hooks';
-import { ChartWrapper, RecommendationPanel, StatCard, StateBoundary } from '@/components/ui';
+import { useAdvisorRecommendations, useInventoryOverview, useOverviewSummary } from '@/api/hooks';
+import { ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
+const DONUT_COLORS = ['#172554', '#4F46E5', '#0F9D8A', '#CBD5E1'];
+
 export function OverviewPage() {
-  const { t } = useTranslation();
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
-  const [chartGranularity, setChartGranularity] = useState<'daily' | 'weekly'>('daily');
 
   const overviewQ = useOverviewSummary(period);
-  const data = overviewQ.data;
+  const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
+  const advQ = useAdvisorRecommendations();
 
+  const data = overviewQ.data;
+  const inv = invQ.data;
+  const recs = advQ.data?.recommendations || [];
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
-  const revenueSeries =
-    chartGranularity === 'weekly' ? data?.weekly_revenue_series || [] : data?.daily_revenue_series || [];
+
+  const top3Cats = data?.top_categories.slice(0, 3) || [];
+  const otherShare = Math.max(
+    0,
+    Number((100 - top3Cats.reduce((acc, c) => acc + c.share_pct, 0)).toFixed(1))
+  );
+  const donutData = [
+    ...top3Cats.map((c) => ({ name: c.category, value: c.share_pct })),
+    ...(otherShare > 0 ? [{ name: 'Other Departments', value: otherShare }] : []),
+  ];
+
+  const peakDay =
+    data?.daily_revenue_series.reduce(
+      (best, cur) => (cur.net_sales_inr > best.net_sales_inr ? cur : best),
+      data.daily_revenue_series[0]
+    ) || null;
+
+  // Target calculation grounded in 30d goal ₹50,00,000
+  const periodTarget = period === '7d' ? 1250000 : period === '90d' ? 15000000 : 5000000;
+  const targetPct = data
+    ? Math.min(100, Math.round((data.kpis.period_sales_inr / periodTarget) * 100))
+    : 0;
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('overview.title')}</h1>
-          <p className="text-sm text-slate-600">{data?.store_name || t('overview.subtitle')}</p>
-        </div>
+    <StateBoundary
+      isLoading={overviewQ.isLoading}
+      isError={overviewQ.isError}
+      isEmpty={isEmpty}
+      dataQuality={data?.data_quality}
+      errorMessage={overviewQ.error?.message}
+      onRetry={() => void overviewQ.refetch()}
+    >
+      {data && (
+        <div className="flex flex-col gap-6">
+          {/* Top 4 KPI Cards (exact Stitch 4-col grid) */}
+          <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Today's Revenue"
+              value={formatINR(data.kpis.todays_sales_inr)}
+              badgeText={`↑ ${formatPctDelta(data.kpis.sales_vs_previous_period_pct)}`}
+              badgeTone="teal"
+              helperText={`vs ${period} average daily sales`}
+            />
+            <StatCard
+              label={`Gross Profit (${period.toUpperCase()})`}
+              value={formatINR(data.kpis.gross_profit_inr)}
+              badgeText={formatPctDelta(data.kpis.profit_vs_previous_period_pct)}
+              badgeTone={data.kpis.profit_vs_previous_period_pct >= 0 ? 'teal' : 'warning'}
+              helperText={`${data.kpis.gross_margin_pct}% gross margin · Net Sales − COGS`}
+            />
+            <StatCard
+              label="Total Bills"
+              value={data.kpis.bills_count.toLocaleString('en-IN')}
+              badgeText={`Avg ${formatINR(data.kpis.avg_bill_value_inr)}`}
+              badgeTone="accent"
+              helperText={`Across ${period} POS checkouts`}
+            />
+            <StatCard
+              label="Stock & Expiry Alerts"
+              value={
+                inv
+                  ? `${inv.summary.stockout_risk_count + inv.summary.approaching_expiry_count} Items`
+                  : '—'
+              }
+              badgeText={inv ? `${inv.summary.expired_count} Expired` : undefined}
+              badgeTone="warning"
+              helperText={
+                inv
+                  ? `${inv.summary.stockout_risk_count} stockout risk · ${inv.summary.approaching_expiry_count} near expiry`
+                  : 'Checking inventory'
+              }
+            />
+          </section>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
-          {(['7d', '30d', '90d'] as OverviewPeriod[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPeriod(p)}
-              className={`touch-target rounded-md px-3 py-1.5 text-xs font-bold uppercase ${
-                period === p ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      <StateBoundary
-        isLoading={overviewQ.isLoading}
-        isError={overviewQ.isError}
-        isEmpty={isEmpty}
-        dataQuality={data?.data_quality}
-        errorMessage={overviewQ.error?.message}
-        onRetry={() => void overviewQ.refetch()}
-      >
-        {data && (
-          <>
-            {/* 6 Calculated KPIs */}
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <StatCard
-                label="Today's Sales"
-                value={formatINRCompact(data.kpis.todays_sales_inr)}
-                helperText="Latest POS close"
-              />
-              <StatCard
-                label={`Total Sales (${period})`}
-                value={formatINRCompact(data.kpis.period_sales_inr)}
-                deltaText={formatPctDelta(data.kpis.sales_vs_previous_period_pct)}
-                deltaPositive={data.kpis.sales_vs_previous_period_pct >= 0}
-                helperText="vs previous period"
-              />
-              <StatCard
-                label="Gross Profit"
-                value={formatINRCompact(data.kpis.gross_profit_inr)}
-                deltaText={formatPctDelta(data.kpis.profit_vs_previous_period_pct)}
-                deltaPositive={data.kpis.profit_vs_previous_period_pct >= 0}
-                helperText="Net Sales − COGS"
-                tone="good"
-              />
-              <StatCard
-                label="Gross Margin"
-                value={`${data.kpis.gross_margin_pct}%`}
-                helperText="Profit / Net Sales"
-              />
-              <StatCard
-                label="Number of Bills"
-                value={data.kpis.bills_count.toLocaleString('en-IN')}
-                helperText={`Selected ${period}`}
-              />
-              <StatCard
-                label="Avg Bill Value"
-                value={formatINR(data.kpis.avg_bill_value_inr)}
-                helperText="Per customer checkout"
-              />
-            </section>
-
-            {/* Charts Row 1: Daily/Weekly Revenue & Top Categories */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Row 2: Sales Performance Over Time (8 cols) + Target Ring & Category Donut (4 cols) */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-8">
               <ChartWrapper
-                title="Revenue & Gross Profit Trend"
-                subtitle="Compares net sales against actual gross profit across days or weeks"
+                title="Sales Performance Over Time"
+                subtitle="Daily store net sales in ₹ across POS counters"
                 rightSlot={
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                    {(['daily', 'weekly'] as const).map((g) => (
+                  <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                    {(['7d', '30d', '90d'] as OverviewPeriod[]).map((p) => (
                       <button
-                        key={g}
+                        key={p}
                         type="button"
-                        onClick={() => setChartGranularity(g)}
-                        className={`rounded px-2.5 py-1 text-xs font-semibold capitalize ${
-                          chartGranularity === g ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                        onClick={() => setPeriod(p)}
+                        className={`rounded-md px-3 py-1 text-[12px] font-semibold uppercase transition-colors ${
+                          period === p ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary hover:text-on-surface'
                         }`}
                       >
-                        {g}
+                        {p}
                       </button>
                     ))}
                   </div>
                 }
+                footerSlot={
+                  <>
+                    <div className="flex items-center gap-4">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
+                        <span className="h-0.5 w-3.5 bg-accent inline-block" />
+                        Net Sales (INR)
+                      </span>
+                    </div>
+                    {peakDay && (
+                      <span className="font-semibold text-on-teal-soft tabular-nums">
+                        Peak day: {formatINR(peakDay.net_sales_inr)} ({peakDay.label})
+                      </span>
+                    )}
+                  </>
+                }
               >
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={revenueSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={16} />
+                    <AreaChart data={data.daily_revenue_series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="indigoFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} />
+                          <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.01} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} />
                       <YAxis
-                        tick={{ fontSize: 11 }}
+                        tick={{ fontSize: 11, fill: '#64748B' }}
                         width={52}
                         tickFormatter={(v: number) =>
                           v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : `₹${Math.round(v / 1000)}k`
                         }
                       />
-                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="net_sales_inr" fill="#0f766e" radius={[4, 4, 0, 0]} name="Net Sales" />
-                      <Line
+                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Net Sales']} />
+                      <Area
                         type="monotone"
-                        dataKey="gross_profit_inr"
-                        stroke="#d97706"
+                        dataKey="net_sales_inr"
+                        stroke="#4F46E5"
                         strokeWidth={2.5}
-                        dot={false}
-                        name="Gross Profit"
+                        fill="url(#indigoFill)"
                       />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </ChartWrapper>
-
-              <ChartWrapper
-                title="Top-Selling Categories"
-                subtitle="30-day Net Sales vs Gross Profit across 8 supermarket categories"
-              >
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={data.top_categories}
-                      layout="vertical"
-                      margin={{ top: 4, right: 12, left: 8, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis
-                        type="number"
-                        tick={{ fontSize: 10 }}
-                        tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`}
-                      />
-                      <YAxis dataKey="category" type="category" width={128} tick={{ fontSize: 10 }} />
-                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="net_sales_inr" fill="#0f766e" radius={[0, 4, 4, 0]} name="Net Sales" />
-                      <Bar dataKey="gross_profit_inr" fill="#34d399" radius={[0, 4, 4, 0]} name="Gross Profit" />
-                    </BarChart>
+                    </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </ChartWrapper>
             </div>
 
-            {/* Best-Performing Products Chart & Table */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ChartWrapper
-                title="Best-Performing Products (Net Sales)"
-                subtitle="Highest revenue contributors in the supermarket"
-              >
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={data.best_performing_products.slice(0, 6)}
-                      layout="vertical"
-                      margin={{ top: 4, right: 12, left: 8, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis
-                        type="number"
-                        tick={{ fontSize: 10 }}
-                        tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                      />
-                      <YAxis
-                        dataKey="name"
-                        type="category"
-                        width={145}
-                        tick={{ fontSize: 10 }}
-                        tickFormatter={(n: string) => (n.length > 22 ? `${n.slice(0, 20)}…` : n)}
-                      />
-                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Bar dataKey="net_sales_inr" fill="#0284c7" radius={[0, 4, 4, 0]} name="Net Sales" />
-                    </BarChart>
-                  </ResponsiveContainer>
+            <div className="xl:col-span-4 flex flex-col gap-4">
+              {/* Period Sales Target Donut Card */}
+              <article className="card-surface flex items-center justify-between gap-4 p-5">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-on-surface">
+                    {period.toUpperCase()} Sales Target
+                  </p>
+                  <p className="mt-1 text-[24px] font-bold tracking-tight text-primary tabular-nums">
+                    {formatINR(data.kpis.period_sales_inr)}
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-text-secondary">
+                    of {formatINR(periodTarget)} goal
+                  </p>
                 </div>
-              </ChartWrapper>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
-                <h3 className="text-base font-bold text-slate-900">Top Product Breakdown</h3>
-                <p className="mb-3 text-xs text-slate-600">Units sold, revenue, and actual gross profit</p>
-                <table className="min-w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="py-2 pr-2 font-semibold">Product</th>
-                      <th className="py-2 px-2 font-semibold text-right">Qty</th>
-                      <th className="py-2 px-2 font-semibold text-right">Sales</th>
-                      <th className="py-2 px-2 font-semibold text-right">Profit</th>
-                      <th className="py-2 pl-2 font-semibold text-right">Margin</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data.best_performing_products.map((prod) => (
-                      <tr key={prod.product_id}>
-                        <td className="py-2 pr-2 font-semibold text-slate-900">{prod.name}</td>
-                        <td className="py-2 px-2 text-right tabular-nums text-slate-700">
-                          {prod.units_sold.toLocaleString('en-IN')} {prod.unit}
-                        </td>
-                        <td className="py-2 px-2 text-right tabular-nums font-medium">
-                          {formatINR(prod.net_sales_inr)}
-                        </td>
-                        <td className="py-2 px-2 text-right tabular-nums font-bold text-emerald-700">
-                          {formatINR(prod.gross_profit_inr)}
-                        </td>
-                        <td className="py-2 pl-2 text-right tabular-nums">{prod.margin_pct}%</td>
-                      </tr>
+                <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+                  <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
+                    <circle cx="32" cy="32" r="26" fill="none" stroke="#E2E8F0" strokeWidth="6" />
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="26"
+                      fill="none"
+                      stroke="#0F9D8A"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      strokeDasharray={2 * Math.PI * 26}
+                      strokeDashoffset={2 * Math.PI * 26 * (1 - targetPct / 100)}
+                    />
+                  </svg>
+                  <span className="absolute text-[13px] font-bold text-on-surface tabular-nums">
+                    {targetPct}%
+                  </span>
+                </div>
+              </article>
+
+              {/* Sales by Category Donut */}
+              <article className="card-surface flex flex-1 flex-col justify-between gap-3 p-5">
+                <div>
+                  <h3 className="text-[15px] font-semibold text-on-surface">Sales by Category</h3>
+                  <p className="text-[12px] text-text-secondary">Share of {period} store revenue</p>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <div className="h-32 w-32 shrink-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={donutData}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={36}
+                          outerRadius={56}
+                          paddingAngle={2}
+                        >
+                          {donutData.map((_, idx) => (
+                            <Cell key={idx} fill={DONUT_COLORS[idx % DONUT_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip formatter={(val: unknown) => [`${val}%`, 'Share']} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <ul className="min-w-0 flex-1 space-y-2 text-[12px]">
+                    {donutData.map((d, idx) => (
+                      <li key={d.name} className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length] }}
+                          />
+                          <span className="truncate text-on-surface-subtle">{d.name}</span>
+                        </span>
+                        <span className="font-semibold text-on-surface tabular-nums">{d.value}%</span>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
-              </section>
+                  </ul>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          {/* Row 3: Revenue vs Gross Profit Bars (6 cols) + Bizlytics AI Insights & Store Alerts (6 cols) */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-6">
+              <ChartWrapper
+                title="Revenue vs Gross Profit"
+                subtitle="Weekly net sales vs gross profit across recent weeks"
+                rightSlot={
+                  <Link to="/profit" className="text-[12px] font-semibold text-accent hover:underline">
+                    Open Finance
+                  </Link>
+                }
+                footerSlot={
+                  <div className="flex items-center gap-4">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
+                      <span className="h-2.5 w-2.5 rounded-full bg-primary inline-block" />
+                      Net Sales
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
+                      <span className="h-2.5 w-2.5 rounded-full bg-teal inline-block" />
+                      Gross Profit
+                    </span>
+                  </div>
+                }
+              >
+                <div className="h-60 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data.weekly_revenue_series.slice(-6)} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} tickFormatter={(l: string) => l.split(' ')[0]} />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: '#64748B' }}
+                        width={46}
+                        tickFormatter={(v: number) => `${(v / 100000).toFixed(0)}L`}
+                      />
+                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
+                      <Bar dataKey="net_sales_inr" fill="#172554" radius={[4, 4, 0, 0]} name="Net Sales" barSize={18} />
+                      <Bar dataKey="gross_profit_inr" fill="#0F9D8A" radius={[4, 4, 0, 0]} name="Gross Profit" barSize={18} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </ChartWrapper>
             </div>
 
-            <RecommendationPanel recommendation={data.top_recommendation} />
-          </>
-        )}
-      </StateBoundary>
-    </div>
+            <article className="xl:col-span-6 card-surface flex flex-col justify-between gap-4 p-5">
+              <header className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-accent" />
+                  <h3 className="text-[15px] font-semibold text-on-surface">
+                    Bizlytics AI Insights &amp; Store Alerts
+                  </h3>
+                </div>
+                <Link to="/advisor" className="text-[12px] font-semibold text-accent hover:underline">
+                  Ask Bizlytics
+                </Link>
+              </header>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {recs.slice(0, 4).map((rec, i) => {
+                  const boxStyles = [
+                    'border-accent/20 bg-accent-soft/50',
+                    'border-error/20 bg-error-soft/55',
+                    'border-warning/25 bg-warning-soft/55',
+                    'border-teal/20 bg-teal-soft/55',
+                  ];
+                  const pillStyles = [
+                    'bg-accent-soft text-on-accent-soft',
+                    'bg-error-soft text-on-error-soft',
+                    'bg-warning-soft text-on-warning-soft',
+                    'bg-teal-soft text-on-teal-soft',
+                  ];
+                  return (
+                    <div
+                      key={rec.action_id}
+                      className={`flex flex-col justify-between gap-2 rounded-xl border p-3.5 ${boxStyles[i % 4]}`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${pillStyles[i % 4]}`}>
+                            {rec.category}
+                          </span>
+                          {rec.expected_impact_inr && (
+                            <span className="text-[11px] font-semibold text-text-secondary tabular-nums">
+                              +{formatINRCompact(rec.expected_impact_inr)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12px] leading-snug text-on-surface">{rec.observed}</p>
+                      </div>
+                      <Link
+                        to={rec.route}
+                        className="text-[12px] font-semibold text-accent hover:underline"
+                      >
+                        {rec.title} →
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            </article>
+          </section>
+        </div>
+      )}
+    </StateBoundary>
   );
 }

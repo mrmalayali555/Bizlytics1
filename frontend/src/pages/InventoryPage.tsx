@@ -3,331 +3,348 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { Calculator, Clock, Search } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import { CheckCircle2, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import type { InventoryFilter } from '@contracts/types';
 import { useInventoryOverview } from '@/api/hooks';
-import { ChartWrapper, RecommendationPanel, StatCard, StateBoundary } from '@/components/ui';
+import { ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact, formatShortDate } from '@/utils/formatters';
 
-const FILTER_OPTIONS: Array<{ id: InventoryFilter; label: string }> = [
-  { id: 'all', label: 'All SKUs' },
-  { id: 'stockout_risk', label: 'Stockout Risk' },
-  { id: 'low_stock', label: 'Low Stock & Reorder' },
-  { id: 'expiring', label: 'Expiring Soon' },
-  { id: 'expired', label: 'Expired' },
-  { id: 'slow_moving', label: 'Slow Moving' },
-  { id: 'dead_stock', label: 'Dead Stock' },
-];
-
 export function InventoryPage() {
-  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const initialFilter = (searchParams.get('filter') as InventoryFilter) || 'all';
 
   const [filter, setFilter] = useState<InventoryFilter>(initialFilter);
-  const [category, setCategory] = useState<string>('all');
-  const [search, setSearch] = useState<string>('');
+  const [search, setSearch] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [poToast, setPoToast] = useState<string | null>(null);
 
-  const invQ = useInventoryOverview({
-    filter,
-    category,
-    search: search.trim() || undefined,
-    page: 1,
-    limit: 100,
-  });
-
+  const invQ = useInventoryOverview({ filter, search: search.trim() || undefined, page: 1, limit: 100 });
   const data = invQ.data;
   const isEmpty = !invQ.isLoading && !invQ.isError && (!data || (data.items.length === 0 && !search && filter === 'all'));
 
+  const totalCatValuation = Math.max(
+    1,
+    data?.category_breakdown.reduce((a, c) => a + c.stock_valuation_inr, 0) || 1
+  );
+
+  const criticalItems =
+    data?.items.filter((i) => i.status === 'stockout_risk').slice(0, 4) || [];
+  const reorderQueue =
+    data?.items.filter((i) => i.suggested_purchase_qty > 0) || [];
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleCreatePo = () => {
+    const count = selectedIds.size || Math.min(3, reorderQueue.length);
+    setPoToast(`Purchase Order draft prepared for ${count} selected SKU(s) using Reorder Point calculations.`);
+  };
+
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('inventory.title')}</h1>
-        <p className="text-sm text-slate-600">{t('inventory.subtitle')}</p>
-      </header>
-
-      <StateBoundary
-        isLoading={invQ.isLoading}
-        isError={invQ.isError}
-        isEmpty={isEmpty}
-        dataQuality={data?.data_quality}
-        onRetry={() => void invQ.refetch()}
-      >
-        {data && (
-          <>
-            {/* Formula Transparency Bar */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-700">
-              <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
-                <Calculator className="h-4 w-4 text-brand-600" />
-                Inventory Formulas:
+    <StateBoundary
+      isLoading={invQ.isLoading}
+      isError={invQ.isError}
+      isEmpty={isEmpty}
+      dataQuality={data?.data_quality}
+      onRetry={() => void invQ.refetch()}
+    >
+      {data && (
+        <div className="flex flex-col gap-6">
+          {poToast && (
+            <div role="status" className="flex items-center justify-between rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-[13px] font-medium text-on-success-soft">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-success" />
+                {poToast}
               </span>
-              <span>
-                <code>Days of Cover = Current Stock ÷ Avg Daily Demand</code>
-              </span>
-              <span>
-                <code>Reorder Point = Avg Daily Demand × Lead Time + Safety Stock</code>
-              </span>
+              <button type="button" onClick={() => setPoToast(null)} className="text-xs font-semibold underline">
+                Dismiss
+              </button>
             </div>
+          )}
 
-            {/* Summary KPIs */}
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <StatCard
-                label="Stock Valuation"
-                value={formatINRCompact(data.summary.total_stock_valuation_inr)}
-                helperText={`${data.summary.total_products} active SKUs`}
-              />
-              <StatCard
-                label="Stockout Risk"
-                value={`${data.summary.stockout_risk_count} SKUs`}
-                helperText="Cover ≤ Supplier Lead Time"
-                tone="danger"
-              />
-              <StatCard
-                label="Low Stock (Reorder)"
-                value={`${data.summary.low_stock_count} SKUs`}
-                helperText={`PO est. ${formatINRCompact(data.summary.recommended_po_total_inr)}`}
-                tone="warn"
-              />
-              <StatCard
-                label="Expiring ≤14 Days"
-                value={`${data.summary.approaching_expiry_count} batches`}
-                helperText="Markdown recommended"
-                tone="warn"
-              />
-              <StatCard
-                label="Expired Batches"
-                value={`${data.summary.expired_count} batches`}
-                helperText="Remove from shelves"
-                tone="danger"
-              />
-              <StatCard
-                label="Slow & Dead Capital"
-                value={formatINRCompact(data.summary.dead_stock_value_inr)}
-                helperText={`${data.summary.slow_moving_count + data.summary.dead_stock_count} slow SKUs`}
-              />
-            </section>
+          {/* Top 4 KPIs */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Total Stock Value"
+              value={formatINR(data.summary.total_stock_valuation_inr)}
+              helperText={`Across ${data.summary.total_products} active SKUs`}
+            />
+            <StatCard
+              label="Stockout & Low-Stock Count"
+              value={`${data.summary.stockout_risk_count + data.summary.low_stock_count} SKUs`}
+              valueTone="error"
+              helperText={`${data.summary.stockout_risk_count} critical within lead time`}
+            />
+            <StatCard
+              label="Slow & Dead Stock"
+              value={`${data.summary.slow_moving_count + data.summary.dead_stock_count} SKUs`}
+              helperText={`${formatINR(data.summary.dead_stock_value_inr)} tied up ≥45 days`}
+            />
+            <StatCard
+              label="Near-Expiry Batches"
+              value={`${data.summary.approaching_expiry_count} Batches`}
+              valueTone="warning"
+              helperText={`${data.summary.expired_count} expired batch(es) to quarantine`}
+            />
+          </section>
 
-            {/* Inventory & Expiry Charts */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ChartWrapper
-                title="Category Stock Valuation vs At-Risk Capital"
-                subtitle="Compares total stock value against low-stock / stockout exposure"
-              >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.category_breakdown} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis
-                        dataKey="category"
-                        tick={{ fontSize: 9 }}
-                        tickFormatter={(c: string) => c.split(' ')[0]}
-                      />
-                      <YAxis
-                        tick={{ fontSize: 10 }}
-                        width={48}
-                        tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                      />
-                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="stock_valuation_inr" fill="#0f766e" radius={[4, 4, 0, 0]} name="Total Stock Value" />
-                      <Bar dataKey="at_risk_value_inr" fill="#f59e0b" radius={[4, 4, 0, 0]} name="Low-Stock Value" />
-                    </BarChart>
-                  </ResponsiveContainer>
+          {/* Row 2: Stock Distribution by Category + Fast vs Slow SKUs */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <article className="xl:col-span-6 card-surface p-5 space-y-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">Stock Distribution by Category</h3>
+                <p className="text-[12px] text-text-secondary">Closing inventory valuation in ₹</p>
+              </div>
+              <div className="space-y-3">
+                {data.category_breakdown.slice(0, 5).map((cat, idx) => {
+                  const pct = Math.round((cat.stock_valuation_inr / totalCatValuation) * 100);
+                  const colors = ['bg-primary', 'bg-accent', 'bg-teal', 'bg-primary', 'bg-teal'];
+                  return (
+                    <div key={cat.category} className="space-y-1">
+                      <div className="flex items-center justify-between text-[13px]">
+                        <span className="font-medium text-on-surface">{cat.category}</span>
+                        <span className="font-semibold text-on-surface tabular-nums">
+                          {formatINRCompact(cat.stock_valuation_inr)} ({pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                        <div
+                          className={`h-full rounded-full ${colors[idx % colors.length]}`}
+                          style={{ width: `${Math.max(8, pct * 2)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </article>
+
+            <article className="xl:col-span-6 card-surface p-5 space-y-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">Fast-Moving vs Slow-Moving SKUs</h3>
+                <p className="text-[12px] text-text-secondary">
+                  Inventory turnover velocity (`Days of Cover = Current Stock ÷ Avg Daily Demand`)
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-teal/20 bg-teal-soft/50 p-3.5">
+                  <p className="text-[12px] font-semibold text-on-teal-soft">Fast-Moving (&lt;7d cover)</p>
+                  <p className="mt-1 text-[22px] font-bold text-on-surface tabular-nums">
+                    {data.items.filter((i) => i.days_of_cover < 7).length} SKUs
+                  </p>
+                  <p className="text-[12px] text-text-secondary">Daily staples &amp; fresh items</p>
                 </div>
-              </ChartWrapper>
+                <div className="rounded-xl border border-border bg-surface p-3.5">
+                  <p className="text-[12px] font-semibold text-text-secondary">Slow-Moving (&gt;45d idle)</p>
+                  <p className="mt-1 text-[22px] font-bold text-on-surface tabular-nums">
+                    {data.summary.slow_moving_count + data.summary.dead_stock_count} SKUs
+                  </p>
+                  <p className="text-[12px] text-text-secondary">
+                    {formatINRCompact(data.summary.dead_stock_value_inr)} capital locked
+                  </p>
+                </div>
+              </div>
 
+              <div className="space-y-2 pt-1">
+                <p className="text-[12px] font-semibold text-on-surface">
+                  Current Stock vs Reorder Point (Critical Items)
+                </p>
+                {criticalItems.map((item) => (
+                  <div
+                    key={item.product_id}
+                    className="flex items-center justify-between gap-2 text-[13px] border-b border-border/60 pb-1.5"
+                  >
+                    <span className="truncate text-on-surface">{item.name}</span>
+                    <span className="shrink-0 font-semibold text-error tabular-nums">
+                      {item.current_stock} / {item.reorder_point} {item.unit}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </section>
+
+          {/* Row 3: Batch Expiry Risk Chart + Stockout & Expiry Risk Panel */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-7">
               <ChartWrapper
-                title="Batch Expiry Risk Buckets"
-                subtitle="Stock value across expired and 14-day expiring grocery/dairy batches"
+                title="Batch Expiry Risk Timeline"
+                subtitle="Stock value across expired and approaching-expiry batches (₹)"
               >
-                <div className="h-60 w-full">
+                <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data.expiry_buckets} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
                       <YAxis
-                        tick={{ fontSize: 10 }}
-                        width={48}
+                        tick={{ fontSize: 11, fill: '#64748B' }}
+                        width={46}
                         tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
                       />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Value at Risk']} />
-                      <Bar dataKey="value_inr" fill="#e11d48" radius={[6, 6, 0, 0]} name="Batch Value (INR)" />
+                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Batch Value']} />
+                      <Bar dataKey="value_inr" fill="#0F9D8A" radius={[6, 6, 0, 0]} barSize={36} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </ChartWrapper>
             </div>
 
-            {/* Batch Expiry Table */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 overflow-x-auto">
-              <div className="flex items-center gap-2">
-                <Clock className="h-5 w-5 text-rose-600" />
-                <h2 className="text-base font-bold text-slate-900">Batch-Level Expiry Tracker</h2>
+            <article className="xl:col-span-5 card-surface p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[15px] font-semibold text-on-surface">Stockout &amp; Expiry Risk Panel</h3>
+                <span className="rounded-full bg-error-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-error-soft">
+                  Action Needed
+                </span>
               </div>
-              <table className="min-w-full text-left text-xs">
-                <thead className="border-b border-slate-200 text-slate-500">
+
+              <div className="rounded-xl border border-error/20 bg-error-soft/55 p-3.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <p className="text-[13px] font-semibold text-on-surface">
+                    Stockout Risk: {data.summary.stockout_risk_count} Fast-Moving SKUs
+                  </p>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-error">
+                    Critical
+                  </span>
+                </div>
+                <p className="text-[12px] text-on-surface-subtle">
+                  {criticalItems.map((i) => i.name).slice(0, 2).join(' & ')} have cover ≤ supplier lead time.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-warning/25 bg-warning-soft/55 p-3.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <p className="text-[13px] font-semibold text-on-surface">
+                    Expiry Risk: {data.summary.approaching_expiry_count} Chilled &amp; Bakery Batches
+                  </p>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-warning">
+                    ≤14 Days
+                  </span>
+                </div>
+                <p className="text-[12px] text-on-surface-subtle">
+                  {data.expiring_batches
+                    .slice(0, 2)
+                    .map((b) => `${b.product_name} (${formatShortDate(b.expiry_date)})`)
+                    .join(' · ')}
+                </p>
+              </div>
+            </article>
+          </section>
+
+          {/* Row 4: Reorder Recommendations Table */}
+          <section className="card-surface overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">Reorder Recommendations</h3>
+                <p className="text-[12px] text-text-secondary">
+                  Calculated from average daily demand, supplier lead time, safety stock, and stock in transit
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-secondary" />
+                  <input
+                    type="search"
+                    placeholder="Filter SKU..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="rounded-lg border border-border bg-surface pl-8 pr-3 py-1.5 text-[12px]"
+                  />
+                </div>
+                <select
+                  aria-label="Filter inventory"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value as InventoryFilter)}
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[12px] font-medium"
+                >
+                  <option value="all">All Status</option>
+                  <option value="stockout_risk">Stockout Risk</option>
+                  <option value="low_stock">Low Stock</option>
+                  <option value="expiring">Expiring Soon</option>
+                  <option value="expired">Expired</option>
+                  <option value="dead_stock">Dead Stock</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleCreatePo}
+                  className="rounded-lg bg-accent px-3.5 py-2 text-[12px] font-semibold text-white hover:bg-primary"
+                >
+                  Create Reorder PO ({selectedIds.size || Math.min(3, reorderQueue.length)} Selected)
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse text-left text-[13px]">
+                <thead className="border-b border-border bg-surface-subtle text-[12px] font-semibold text-on-surface-subtle">
                   <tr>
-                    <th className="py-2 pr-3 font-semibold">Batch</th>
-                    <th className="py-2 pr-3 font-semibold">Product</th>
-                    <th className="py-2 px-2 font-semibold text-right">Qty</th>
-                    <th className="py-2 px-2 font-semibold">Expiry Date</th>
-                    <th className="py-2 px-2 font-semibold text-right">Value</th>
-                    <th className="py-2 pl-2 font-semibold">Status</th>
+                    <th className="w-10 px-4 py-3"></th>
+                    <th className="px-4 py-3">Product</th>
+                    <th className="px-4 py-3 text-right">Current Stock</th>
+                    <th className="px-4 py-3 text-right">Avg Daily Demand</th>
+                    <th className="px-4 py-3 text-right">Lead Time</th>
+                    <th className="px-4 py-3 text-right">Reorder Point</th>
+                    <th className="px-4 py-3 text-right">Suggested Reorder Qty</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.expiring_batches.map((b) => (
-                    <tr key={b.batch_id}>
-                      <td className="py-2 pr-3 font-mono font-semibold text-slate-700">{b.batch_no}</td>
-                      <td className="py-2 pr-3 font-semibold text-slate-900">{b.product_name}</td>
-                      <td className="py-2 px-2 text-right tabular-nums">
-                        {b.quantity} {b.unit}
+                <tbody className="divide-y divide-border">
+                  {data.items.slice(0, 20).map((item) => (
+                    <tr key={item.product_id} className="hover:bg-surface">
+                      <td className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${item.name}`}
+                          checked={selectedIds.has(item.product_id)}
+                          onChange={() => toggleSelect(item.product_id)}
+                          className="h-4 w-4 rounded border-border-strong text-accent"
+                        />
                       </td>
-                      <td className="py-2 px-2 whitespace-nowrap">{formatShortDate(b.expiry_date)}</td>
-                      <td className="py-2 px-2 text-right tabular-nums font-semibold">
-                        {formatINR(b.stock_value_inr)}
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-on-surface">{item.name}</p>
+                        <p className="text-[11px] text-text-secondary">{item.supplier_name}</p>
                       </td>
-                      <td className="py-2 pl-2">
-                        <span
-                          className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            b.status === 'expired'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-900'
-                          }`}
-                        >
-                          {b.days_to_expiry < 0
-                            ? `${Math.abs(b.days_to_expiry)}d expired`
-                            : b.days_to_expiry === 0
-                            ? 'Expires today'
-                            : `${b.days_to_expiry}d left`}
-                        </span>
+                      <td
+                        className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                          item.status === 'stockout_risk' ? 'text-error' : 'text-on-surface'
+                        }`}
+                      >
+                        {item.current_stock} {item.unit}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-text-secondary">
+                        {item.avg_daily_demand} / day
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-text-secondary">
+                        {item.supplier_lead_time_days} days
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {item.reorder_point} {item.unit}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-primary tabular-nums">
+                        {item.suggested_purchase_qty > 0
+                          ? `${item.suggested_purchase_qty} ${item.unit}`
+                          : 'Healthy'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </section>
-
-            {/* Filterable Reorder & Product Stock Table */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap gap-1.5">
-                  {FILTER_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setFilter(opt.id)}
-                      className={`touch-target rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
-                        filter === opt.id
-                          ? 'border-brand-600 bg-brand-600 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="relative flex-1 sm:w-52">
-                    <Search className="pointer-events-none absolute left-2.5 top-3 h-4 w-4 text-slate-400" />
-                    <input
-                      type="search"
-                      placeholder="Search product, SKU, supplier..."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      className="touch-target w-full rounded-lg border border-slate-300 pl-8 pr-3 py-2 text-xs"
-                    />
-                  </div>
-                  <select
-                    aria-label="Category filter"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="touch-target rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
-                  >
-                    <option value="all">All Categories</option>
-                    {data.category_breakdown.map((c) => (
-                      <option key={c.category} value={c.category}>
-                        {c.category}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="py-2 pr-3 font-semibold">Product &amp; Supplier</th>
-                      <th className="py-2 px-2 font-semibold text-right">Stock</th>
-                      <th className="py-2 px-2 font-semibold text-right">Days Cover</th>
-                      <th className="py-2 px-2 font-semibold text-right">Reorder Pt</th>
-                      <th className="py-2 px-2 font-semibold text-right">In Transit</th>
-                      <th className="py-2 px-2 font-semibold text-right">Order Qty</th>
-                      <th className="py-2 pl-2 font-semibold">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data.items.slice(0, 30).map((item) => (
-                      <tr key={item.product_id}>
-                        <td className="py-2.5 pr-3">
-                          <p className="font-bold text-slate-900">{item.name}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {item.category} · {item.supplier_name} ({item.supplier_lead_time_days}d lead)
-                          </p>
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums">
-                          {item.current_stock} {item.unit}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums font-bold">
-                          {item.days_of_cover > 90 ? '90+' : `${item.days_of_cover}d`}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums">
-                          {item.reorder_point} {item.unit}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums text-slate-600">
-                          {item.stock_in_transit}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums font-extrabold text-brand-700">
-                          {item.suggested_purchase_qty > 0
-                            ? `${item.suggested_purchase_qty} ${item.unit}`
-                            : '—'}
-                        </td>
-                        <td className="py-2.5 pl-2">
-                          <span
-                            className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                              item.status === 'stockout_risk'
-                                ? 'bg-rose-100 text-rose-800'
-                                : item.status === 'low_stock'
-                                ? 'bg-amber-100 text-amber-900'
-                                : item.status === 'dead_stock' || item.status === 'slow_moving'
-                                ? 'bg-slate-200 text-slate-700'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {item.status.replace('_', ' ')}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <RecommendationPanel recommendation={data.top_recommendation} />
-          </>
-        )}
-      </StateBoundary>
-    </div>
+            </div>
+          </section>
+        </div>
+      )}
+    </StateBoundary>
   );
 }

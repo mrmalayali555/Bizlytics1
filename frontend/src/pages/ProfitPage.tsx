@@ -1,205 +1,280 @@
 import { useState } from 'react';
 import {
-  Bar,
-  BarChart,
   CartesianGrid,
-  Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { useTranslation } from 'react-i18next';
 import type { OverviewPeriod } from '@contracts/types';
-import { useProfitIntelligence } from '@/api/hooks';
+import { useOverviewSummary, useProfitIntelligence } from '@/api/hooks';
 import { ChartWrapper, RecommendationPanel, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact } from '@/utils/formatters';
 
 export function ProfitPage() {
-  const { t } = useTranslation();
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
 
   const profitQ = useProfitIntelligence(period);
+  const overviewQ = useOverviewSummary(period);
+
   const data = profitQ.data;
+  const overview = overviewQ.data;
   const isEmpty = !profitQ.isLoading && !profitQ.isError && (!data || data.category_profits.length === 0);
 
+  const maxCatProfit = Math.max(1, ...(data?.category_profits.map((c) => c.gross_profit_inr) || [1]));
+
+  const trendSeries =
+    overview?.weekly_revenue_series.slice(-6).map((w) => ({
+      label: w.label.split(' ')[0],
+      net_sales_inr: w.net_sales_inr,
+      cogs_inr: w.net_sales_inr - w.gross_profit_inr,
+      gross_profit_inr: w.gross_profit_inr,
+    })) || [];
+
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">{t('profit.title')}</h1>
-          <p className="text-sm text-slate-600">{t('profit.subtitle')}</p>
-        </div>
+    <StateBoundary
+      isLoading={profitQ.isLoading}
+      isError={profitQ.isError}
+      isEmpty={isEmpty}
+      dataQuality={data?.data_quality}
+      onRetry={() => void profitQ.refetch()}
+    >
+      {data && (
+        <div className="flex flex-col gap-6">
+          {/* Header Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[18px] font-semibold text-on-surface">Profit &amp; Margin Intelligence</h2>
+              <p className="text-[13px] text-text-secondary">
+                Gross Profit = Net Sales − COGS · Revenue and profit are always tracked separately
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg border border-border bg-surface-card p-1">
+              {(['7d', '30d', '90d'] as OverviewPeriod[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPeriod(p)}
+                  className={`rounded-md px-3 py-1 text-[12px] font-semibold uppercase ${
+                    period === p ? 'bg-primary text-white' : 'text-text-secondary'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
-          {(['7d', '30d', '90d'] as OverviewPeriod[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPeriod(p)}
-              className={`touch-target rounded-md px-3 py-1.5 text-xs font-bold uppercase ${
-                period === p ? 'bg-brand-600 text-white' : 'text-slate-600'
-              }`}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      </header>
+          {/* 6 KPI Strip */}
+          <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
+            <StatCard label="Net Sales" value={formatINRCompact(data.summary.net_sales_inr)} />
+            <StatCard label="Cost of Goods (COGS)" value={formatINRCompact(data.summary.cogs_inr)} />
+            <StatCard
+              label="Gross Profit"
+              value={formatINRCompact(data.summary.gross_profit_inr)}
+              valueTone="teal"
+              helperText="Net Sales − COGS"
+            />
+            <StatCard label="Gross Margin" value={`${data.summary.gross_margin_pct}%`} helperText="Profit ÷ Net Sales" />
+            <StatCard
+              label="Discount Impact"
+              value={formatINR(data.summary.discount_impact_inr)}
+              valueTone="warning"
+            />
+            <StatCard
+              label="Returns & Spoilage"
+              value={formatINR(data.summary.return_impact_inr)}
+              valueTone="error"
+            />
+          </section>
 
-      <StateBoundary
-        isLoading={profitQ.isLoading}
-        isError={profitQ.isError}
-        isEmpty={isEmpty}
-        dataQuality={data?.data_quality}
-        onRetry={() => void profitQ.refetch()}
-      >
-        {data && (
-          <>
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <StatCard label="Net Sales" value={formatINRCompact(data.summary.net_sales_inr)} />
-              <StatCard label="Cost of Goods (COGS)" value={formatINRCompact(data.summary.cogs_inr)} />
-              <StatCard
-                label="Gross Profit"
-                value={formatINRCompact(data.summary.gross_profit_inr)}
-                helperText="Net Sales − COGS"
-                tone="good"
-              />
-              <StatCard
-                label="Gross Margin"
-                value={`${data.summary.gross_margin_pct}%`}
-                helperText="Profit / Net Sales"
-              />
-              <StatCard
-                label="Discount Impact"
-                value={formatINRCompact(data.summary.discount_impact_inr)}
-                tone="warn"
-              />
-              <StatCard
-                label="Returns + Slow Capital"
-                value={formatINRCompact(data.summary.return_impact_inr + data.summary.slow_moving_capital_inr)}
-                helperText={`Returns ${formatINRCompact(data.summary.return_impact_inr)}`}
-                tone="danger"
-              />
-            </section>
+          {/* 2-Col Highlight Cards (Capital Separation) */}
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <article className="card-surface p-5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-warning-soft">
+                  Margin Erosion Sources
+                </span>
+                <span className="text-[20px] font-bold text-warning tabular-nums">
+                  {formatINR(data.summary.discount_impact_inr + data.summary.return_impact_inr)}
+                </span>
+              </div>
+              <h3 className="text-[15px] font-semibold text-on-surface">Discounts &amp; Perishable Returns</h3>
+              <div className="flex justify-between text-[13px] text-text-secondary">
+                <span>POS &amp; promo discounts given</span>
+                <span className="font-semibold text-on-surface tabular-nums">
+                  {formatINR(data.summary.discount_impact_inr)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[13px] text-text-secondary">
+                <span>Produce &amp; dairy return / spoilage loss</span>
+                <span className="font-semibold text-error tabular-nums">
+                  {formatINR(data.summary.return_impact_inr)}
+                </span>
+              </div>
+            </article>
 
-            {/* Category Revenue vs Gross Profit vs Margin */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <article className="card-surface p-5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="rounded-full bg-teal-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-teal-soft">
+                  Working Capital Locked
+                </span>
+                <span className="text-[20px] font-bold text-primary tabular-nums">
+                  {formatINR(data.summary.slow_moving_capital_inr)}
+                </span>
+              </div>
+              <h3 className="text-[15px] font-semibold text-on-surface">Slow-Moving Inventory Capital</h3>
+              <p className="text-[13px] text-text-secondary">
+                {data.slow_moving_capital.length} slow/dead-stock items sitting ≥45 days restrict cash for daily staples.
+              </p>
+            </article>
+          </section>
+
+          {/* Chart Row: Multi-Line Revenue/COGS/Profit + Category Gross Profit Bars */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-7">
               <ChartWrapper
-                title="Category Revenue vs Gross Profit"
-                subtitle="Distinguishes high-revenue staples from high-profit categories"
+                title="Revenue vs COGS & Gross Profit Trend"
+                subtitle="Weekly trajectory separating total billing from actual store profit"
+                footerSlot={
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
+                      <span className="h-0.5 w-3.5 bg-primary inline-block" />
+                      Net Sales
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
+                      <span className="h-0.5 w-3.5 border-t-2 border-dashed border-text-secondary inline-block" />
+                      COGS
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-teal">
+                      <span className="h-0.5 w-3.5 bg-teal inline-block" />
+                      Gross Profit
+                    </span>
+                  </div>
+                }
               >
-                <div className="h-64 w-full">
+                <div className="h-60 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.category_profits} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis
-                        dataKey="category"
-                        tick={{ fontSize: 9 }}
-                        tickFormatter={(c: string) => c.split(' ')[0]}
-                      />
+                    <LineChart data={trendSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
                       <YAxis
-                        tick={{ fontSize: 10 }}
-                        width={48}
-                        tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`}
+                        tick={{ fontSize: 11, fill: '#64748B' }}
+                        width={46}
+                        tickFormatter={(v: number) => `${(v / 100000).toFixed(0)}L`}
                       />
                       <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="net_sales_inr" fill="#94a3b8" radius={[4, 4, 0, 0]} name="Net Sales" />
-                      <Bar dataKey="gross_profit_inr" fill="#059669" radius={[4, 4, 0, 0]} name="Gross Profit" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </ChartWrapper>
-
-              <ChartWrapper
-                title="Category Gross Margin (%)"
-                subtitle="Margin percentage earned per category"
-              >
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={data.category_profits}
-                      layout="vertical"
-                      margin={{ top: 4, right: 16, left: 8, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis type="number" tick={{ fontSize: 10 }} tickFormatter={(v: number) => `${v}%`} />
-                      <YAxis dataKey="category" type="category" width={128} tick={{ fontSize: 10 }} />
-                      <Tooltip formatter={(val: unknown) => [`${val}%`, 'Gross Margin']} />
-                      <Bar dataKey="margin_pct" fill="#0284c7" radius={[0, 4, 4, 0]} name="Margin %" />
-                    </BarChart>
+                      <Line type="monotone" dataKey="net_sales_inr" stroke="#172554" strokeWidth={2.5} dot={{ r: 3 }} name="Net Sales" />
+                      <Line type="monotone" dataKey="cogs_inr" stroke="#64748B" strokeWidth={2} strokeDasharray="4 4" dot={false} name="COGS" />
+                      <Line type="monotone" dataKey="gross_profit_inr" stroke="#0F9D8A" strokeWidth={2.5} dot={{ r: 3 }} name="Gross Profit" />
+                    </LineChart>
                   </ResponsiveContainer>
                 </div>
               </ChartWrapper>
             </div>
 
-            {/* Declining Margin Products & Top Profit Products */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <section className="rounded-2xl border border-rose-200 bg-white p-4 shadow-sm overflow-x-auto">
-                <h2 className="text-base font-bold text-slate-900">Products with Declining Margins</h2>
-                <p className="mb-3 text-xs text-slate-600">Margin erosion caused by discounting &amp; spoilage returns</p>
-                <table className="min-w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500">
+            <article className="xl:col-span-5 card-surface p-5 space-y-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">Gross Profit by Category</h3>
+                <p className="text-[12px] text-text-secondary">Margin % &amp; rupee profit contribution</p>
+              </div>
+              <div className="space-y-3">
+                {data.category_profits.slice(0, 6).map((cat, idx) => {
+                  const pct = Math.round((cat.gross_profit_inr / maxCatProfit) * 100);
+                  const colors = ['bg-primary', 'bg-accent', 'bg-teal', 'bg-primary', 'bg-teal', 'bg-accent'];
+                  return (
+                    <div key={cat.category} className="space-y-1">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-medium text-on-surface truncate">{cat.category}</span>
+                        <span className="font-semibold text-on-surface tabular-nums shrink-0">
+                          {formatINRCompact(cat.gross_profit_inr)} ({cat.margin_pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                        <div className={`h-full rounded-full ${colors[idx % colors.length]}`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </article>
+          </section>
+
+          {/* Declining Margin Products & Slow Capital Tables */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="card-surface overflow-hidden">
+              <div className="border-b border-border p-4">
+                <h3 className="text-[15px] font-semibold text-on-surface">Products with Declining Margins</h3>
+                <p className="text-[12px] text-text-secondary">Margin erosion from discounts and spoilage</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-border bg-surface-subtle text-[12px] text-on-surface-subtle">
                     <tr>
-                      <th className="py-2 pr-2 font-semibold">Product</th>
-                      <th className="py-2 px-2 font-semibold text-right">Margin</th>
-                      <th className="py-2 px-2 font-semibold text-right">Shift</th>
-                      <th className="py-2 pl-2 font-semibold text-right">Disc + Ret</th>
+                      <th className="px-4 py-2.5">Product</th>
+                      <th className="px-4 py-2.5 text-right">Margin</th>
+                      <th className="px-4 py-2.5 text-right">Shift</th>
+                      <th className="px-4 py-2.5 text-right">Disc + Ret</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-border">
                     {data.declining_margin_products.map((p) => (
-                      <tr key={p.product_id}>
-                        <td className="py-2 pr-2 font-semibold text-slate-900">{p.name}</td>
-                        <td className="py-2 px-2 text-right tabular-nums">{p.margin_pct}%</td>
-                        <td className="py-2 px-2 text-right tabular-nums font-bold text-rose-700">
+                      <tr key={p.product_id} className="hover:bg-surface">
+                        <td className="px-4 py-2.5 font-medium text-on-surface">{p.name}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{p.margin_pct}%</td>
+                        <td className="px-4 py-2.5 text-right font-semibold text-error tabular-nums">
                           {p.margin_change_pct}%
                         </td>
-                        <td className="py-2 pl-2 text-right tabular-nums text-slate-700">
+                        <td className="px-4 py-2.5 text-right tabular-nums text-text-secondary">
                           {formatINR(p.discount_given_inr + p.return_loss_inr)}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
+            </div>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
-                <h2 className="text-base font-bold text-slate-900">Slow-Moving Capital Tied Up</h2>
-                <p className="mb-3 text-xs text-slate-600">Stock sitting unsold ≥45 days that restricts cash</p>
-                <table className="min-w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500">
+            <div className="card-surface overflow-hidden">
+              <div className="border-b border-border p-4">
+                <h3 className="text-[15px] font-semibold text-on-surface">Slow-Moving Capital Tied Up</h3>
+                <p className="text-[12px] text-text-secondary">Stock idle ≥45 days locking store cash</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-border bg-surface-subtle text-[12px] text-on-surface-subtle">
                     <tr>
-                      <th className="py-2 pr-2 font-semibold">Product</th>
-                      <th className="py-2 px-2 font-semibold text-right">Days Idle</th>
-                      <th className="py-2 pl-2 font-semibold text-right">Capital Tied</th>
+                      <th className="px-4 py-2.5">Product</th>
+                      <th className="px-4 py-2.5 text-right">Days Idle</th>
+                      <th className="px-4 py-2.5 text-right">Capital Tied</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-border">
                     {data.slow_moving_capital.map((s) => (
-                      <tr key={s.product_id}>
-                        <td className="py-2 pr-2">
-                          <p className="font-semibold text-slate-900">{s.name}</p>
-                          <p className="text-[11px] text-slate-500">{s.suggested_clearance_action}</p>
+                      <tr key={s.product_id} className="hover:bg-surface">
+                        <td className="px-4 py-2.5">
+                          <p className="font-medium text-on-surface">{s.name}</p>
+                          <p className="text-[11px] text-text-secondary">{s.suggested_clearance_action}</p>
                         </td>
-                        <td className="py-2 px-2 text-right tabular-nums font-bold text-amber-800">
+                        <td className="px-4 py-2.5 text-right font-semibold text-warning tabular-nums">
                           {s.days_since_last_sale}d
                         </td>
-                        <td className="py-2 pl-2 text-right tabular-nums font-bold text-slate-900">
+                        <td className="px-4 py-2.5 text-right font-semibold text-on-surface tabular-nums">
                           {formatINR(s.tied_up_capital_inr)}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
             </div>
+          </section>
 
-            <RecommendationPanel recommendation={data.top_recommendation} />
-          </>
-        )}
-      </StateBoundary>
-    </div>
+          <RecommendationPanel recommendation={data.top_recommendation} />
+        </div>
+      )}
+    </StateBoundary>
   );
 }
