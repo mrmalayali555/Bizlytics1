@@ -63,6 +63,62 @@ function parseAnswer(text: string): string {
   return cleaned;
 }
 
+export async function fetchProviderModels(input: {
+  providerId: string;
+  apiKey: string;
+  baseUrl?: string;
+}): Promise<string[]> {
+  const defaults = PROVIDER_DEFAULTS[input.providerId] || { baseUrl: input.baseUrl || '', model: '' };
+  const baseUrl = (input.baseUrl || defaults.baseUrl || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) return [];
+
+  const apiKey = input.apiKey.trim();
+  try {
+    if (input.providerId === 'gemini') {
+      const url = apiKey
+        ? `${baseUrl}/models?key=${encodeURIComponent(apiKey)}`
+        : `${baseUrl}/models`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const data = (await res.json()) as { models?: Array<{ name?: string }> };
+      return (data.models || [])
+        .map((m) => (m.name || '').replace(/^models\//, ''))
+        .filter(Boolean);
+    }
+
+    if (input.providerId === 'anthropic') {
+      if (!apiKey) return [];
+      const res = await fetch(`${baseUrl}/models`, {
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as {
+        data?: Array<{ id?: string; name?: string }>;
+        models?: Array<{ id?: string; name?: string }>;
+      };
+      const list = data.data || data.models || [];
+      return list.map((m) => m.id || m.name || '').filter(Boolean);
+    }
+
+    if (!apiKey) return [];
+    const res = await fetch(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      data?: Array<{ id?: string }>;
+      models?: Array<{ id?: string; name?: string }>;
+    };
+    const list = data.data || data.models || [];
+    return list.map((m) => m.id || (m as { name?: string }).name || '').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export async function askProvider(input: ProviderCallInput): Promise<{ answer: string }> {
   const defaults = PROVIDER_DEFAULTS[input.providerId] || {
     baseUrl: input.baseUrl || '',

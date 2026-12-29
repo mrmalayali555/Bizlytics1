@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, KeyRound } from 'lucide-react';
 import type { AdvisorProvider } from '@contracts/types';
+import { fetchProviderModels } from '@/services/aiProviderClient';
 
 export const CUSTOM_PROVIDER: AdvisorProvider = {
   id: 'custom',
@@ -137,10 +138,36 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
     toggleShowKey,
   } = settings;
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
   const handleSave = () => {
     setSavedMsg('API settings saved in this browser.');
     window.setTimeout(() => setSavedMsg(null), 2000);
   };
+
+  useEffect(() => {
+    if (!apiKey.trim()) {
+      setAvailableModels([]);
+      return;
+    }
+    let cancelled = false;
+    setModelsLoading(true);
+    const timer = window.setTimeout(() => {
+      fetchProviderModels({ providerId, apiKey, baseUrl })
+        .then((models) => {
+          if (cancelled) return;
+          setAvailableModels(models);
+          if (models.length > 0 && !model) setModel(models[0]);
+        })
+        .finally(() => {
+          if (!cancelled) setModelsLoading(false);
+        });
+    }, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [providerId, apiKey, baseUrl]);
 
   return (
     <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface p-3.5 sm:grid-cols-12">
@@ -175,14 +202,31 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
       )}
 
       <label className={`flex flex-col gap-1 ${isCustom ? 'sm:col-span-4' : 'sm:col-span-3'}`}>
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Model</span>
-        <input
-          type="text"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          placeholder={isCustom ? 'e.g. llama3.1, qwen2.5, gpt-4o-mini' : activeProvider?.default_model ?? 'default model'}
-          className="h-9 rounded-lg border border-border bg-surface-card px-2.5 text-[13px] text-on-surface placeholder:text-text-secondary"
-        />
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
+          Model {modelsLoading && <span className="font-normal normal-case">· loading…</span>}
+        </span>
+        {availableModels.length > 0 ? (
+          <select
+            aria-label="Model"
+            value={availableModels.includes(model) ? model : availableModels[0]}
+            onChange={(e) => setModel(e.target.value)}
+            className="h-9 rounded-lg border border-border bg-surface-card px-2.5 text-[13px] font-medium text-on-surface"
+          >
+            {availableModels.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            type="text"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder={isCustom ? 'e.g. llama3.1, qwen2.5, gpt-4o-mini' : activeProvider?.default_model ?? 'default model'}
+            className="h-9 rounded-lg border border-border bg-surface-card px-2.5 text-[13px] text-on-surface placeholder:text-text-secondary"
+          />
+        )}
       </label>
 
       <label className={`flex flex-col gap-1 ${isCustom ? 'sm:col-span-12' : 'sm:col-span-5'}`}>
