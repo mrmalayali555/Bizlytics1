@@ -76,25 +76,35 @@ const LANG_NAMES: Record<LanguageCode, string> = {
   bn: 'Bengali',
 };
 
+function getGeminiApiKey(): string {
+  try {
+    const runtimeKey = (localStorage.getItem('bizlytics_gemini_key') || '').trim();
+    if (runtimeKey) return runtimeKey;
+  } catch {
+    // ignore storage errors
+  }
+  return ((import.meta.env.VITE_GEMINI_API_KEY as string | undefined) || '').trim();
+}
+
 const GEMINI_MODEL_CANDIDATES = [
   'gemini-3.1-flash-lite',
   'gemini-3-flash-preview',
   'gemini-flash-lite-latest',
+  'gemini-2.5-pro',
 ];
 
 export function isGeminiConfigured(): boolean {
-  const key = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
-  return Boolean(key && key.trim().length > 0);
+  return getGeminiApiKey().length > 0;
 }
 
 /**
- * Shared Gemini 3 structured-JSON caller with live model failover.
+ * Shared Gemini structured-JSON caller with live model failover & single transient-503 retry.
  */
 async function callGeminiStructured<T>(
   promptText: string,
   responseSchema: Record<string, unknown>
 ): Promise<T | null> {
-  const geminiKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
+  const geminiKey = getGeminiApiKey();
   if (!geminiKey) return null;
 
   const requestBody = JSON.stringify({
@@ -105,31 +115,36 @@ async function callGeminiStructured<T>(
     },
   });
 
-  try {
-    for (const model of GEMINI_MODEL_CANDIDATES) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          geminiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-        }
-      );
+  for (let pass = 0; pass < 2; pass++) {
+    try {
+      for (const model of GEMINI_MODEL_CANDIDATES) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            geminiKey
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: requestBody,
+          }
+        );
 
-      if (!res.ok) continue;
+        if (!res.ok) continue;
 
-      const payload = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawJson) continue;
+        const payload = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawJson) continue;
 
-      return JSON.parse(rawJson) as T;
+        return JSON.parse(rawJson) as T;
+      }
+    } catch {
+      // Retry pass once if network flake
     }
-  } catch {
-    // Fall back gracefully
+    if (pass === 0) {
+      await new Promise((r) => setTimeout(r, 350));
+    }
   }
   return null;
 }
@@ -225,6 +240,13 @@ function buildStoreAnalyticsContext() {
       extra_units_needed: p.recommendedExtraUnits,
       current_stock: p.product.current_stock,
     })),
+    all_catalog_stock_lookup: invItems.map((i) => ({
+      name: i.name,
+      cat: i.category,
+      stock: `${i.current_stock} ${i.unit}`,
+      price: i.selling_price_inr,
+      status: i.status,
+    })),
     profit_summary: profitData.summary,
     least_selling_low_margin_items: leastSellingAndLowMargin,
     stockout_risk_items: stockoutItems,
@@ -238,9 +260,18 @@ function buildStoreAnalyticsContext() {
   };
 }
 
+const FILLER_TOKENS = new Set([
+  'is', 'are', 'the', 'a', 'an', 'in', 'of', 'for', 'to', 'we', 'you', 'do', 'have', 'any',
+  'stock', 'stocks', 'available', 'avaiable', 'availabe', 'availability', 'qty', 'quantity',
+  'check', 'tell', 'me', 'how', 'much', 'many', 'price', 'cost', 'product', 'item', 'items',
+  'what', 'which', 'store', 'please', 'there', 'now',
+]);
+
 function buildDeterministicFallback(question: string, lang: LanguageCode): AgentAnalysisReply {
   const ctx = buildStoreAnalyticsContext();
   const q = question.toLowerCase();
+  const wantsChartExplicitly =
+    q.includes('chart') || q.includes('graph') || q.includes('compare') || q.includes('plot') || q.includes('trend') || q.includes('ഗ്രാഫ്') || q.includes('ग्राफ');
 
   if (
     q.includes('diwali') ||
@@ -547,33 +578,120 @@ function buildDeterministicFallback(question: string, lang: LanguageCode): Agent
     };
   }
 
-  const stockouts = ctx.stockout_risk_items.slice(0, 6);
+  // Reorder & stockout-risk analysis ONLY when explicitly asked about reorder/low stock
+  if (
+    q.includes('reorder') ||
+    q.includes('stockout') ||
+    q.includes('low stock') ||
+    q.includes('run out') ||
+    q.includes('running out') ||
+    q.includes('റീഓർഡർ') ||
+    q.includes('रीऑर्डर')
+  ) {
+    const stockouts = ctx.stockout_risk_items.slice(0, 6);
+    return {
+      id: `ag_${Date.now()}`,
+      question,
+      language: lang,
+      engine: 'analytics_fallback',
+      answer: `Tomorrow's priority reorders cover ${stockouts.length} critical stockout-risk items (led by Milma Rich Milk, Country Tomato, and Kera Coconut Oil). Suggested reorder quantities are calculated from daily demand and supplier lead time.`,
+      speak_text: `You have ${stockouts.length} urgent items running out, led by Milma Rich Milk, Country Tomato, and Kera Coconut Oil. Place purchase orders today.`,
+      recommended_action: 'Create Reorder PO in Inventory Intelligence.',
+      route: '/inventory?filter=stockout_risk',
+      chart: {
+        chart_type: 'bar',
+        title: 'Urgent Reorder Quantities Needed',
+        subtitle: 'Calculated from Reorder Point & supplier lead time',
+        y_label: 'Suggested Qty',
+        unit: 'units',
+        data: stockouts.map((s) => ({
+          name: s.name.split('(')[0].trim().slice(0, 16),
+          value: s.suggested_purchase_qty,
+        })),
+      },
+      rows: stockouts.map((s) => ({
+        product: s.name,
+        metric_primary: `${s.current_stock} ${s.unit} (${s.days_of_cover}d cover)`,
+        metric_secondary: `Order ${s.suggested_purchase_qty} ${s.unit}`,
+        action: `PO ₹${s.po_cost_inr.toLocaleString('en-IN')}`,
+      })),
+    };
+  }
+
+  // Honest Product/Stock Search against all 90 SKUs (NEVER generate unrelated charts for "is X available?")
+  const searchTokens = q
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2 && !FILLER_TOKENS.has(tok));
+
+  if (searchTokens.length > 0) {
+    const matches = inventoryData.items.filter((item) => {
+      const hay = `${item.name} ${item.category} ${item.sku} ${item.supplier_name}`.toLowerCase();
+      return searchTokens.some((tok) => hay.includes(tok));
+    });
+
+    if (matches.length > 0) {
+      const top = matches.slice(0, 5);
+      const summary = top
+        .map((m) => `${m.name}: ${m.current_stock} ${m.unit} in stock (₹${m.selling_price_inr}, ${m.days_of_cover}d cover)`)
+        .join('; ');
+      return {
+        id: `ag_${Date.now()}`,
+        question,
+        language: lang,
+        engine: 'analytics_fallback',
+        answer: `Found ${matches.length} matching SKU(s) in store stock: ${summary}.`,
+        speak_text: `${top[0].name} has ${top[0].current_stock} ${top[0].unit} in stock at ${top[0].selling_price_inr} rupees.`,
+        recommended_action: `Inspect ${top[0].name} in Product Catalog.`,
+        route: `/products?q=${encodeURIComponent(searchTokens[0])}`,
+        ...(wantsChartExplicitly && top.length > 1
+          ? {
+              chart: {
+                chart_type: 'bar' as const,
+                title: `Stock Level for "${searchTokens[0]}"`,
+                subtitle: 'Current available units',
+                y_label: 'Stock',
+                unit: 'units' as const,
+                data: top.map((t) => ({ name: t.name.split('(')[0].trim().slice(0, 15), value: t.current_stock })),
+              },
+            }
+          : {}),
+        rows: top.map((m) => ({
+          product: m.name,
+          metric_primary: `${m.current_stock} ${m.unit} · ₹${m.selling_price_inr}`,
+          metric_secondary: `${m.days_of_cover}d cover · ${m.category}`,
+          action: m.status === 'stockout_risk' ? `Reorder +${m.suggested_purchase_qty}` : 'In Stock',
+        })),
+      };
+    }
+
+    return {
+      id: `ag_${Date.now()}`,
+      question,
+      language: lang,
+      engine: 'analytics_fallback',
+      answer: `No item matching "${searchTokens.join(' ')}" exists in Malabar Fresh Mart's 90-SKU supermarket catalog. This store carries Rice & Staples, Fruits & Vegetables, Milk & Dairy, Snacks, Beverages, Personal Care, Household Essentials, and Frozen items.${
+        !isGeminiConfigured()
+          ? ' (Tip: Live Gemini AI is not configured on this deployment yet — add your Gemini key in Settings or Vercel Env Vars for open-ended AI answers.)'
+          : ''
+      }`,
+      speak_text: `No item matching ${searchTokens.join(' ')} was found in our supermarket stock.`,
+      recommended_action: 'Search our 90 supermarket items in Products Catalog.',
+      route: '/products',
+    };
+  }
+
   return {
     id: `ag_${Date.now()}`,
     question,
     language: lang,
     engine: 'analytics_fallback',
-    answer: `Tomorrow's priority reorders cover ${stockouts.length} critical stockout-risk items (led by Milma Rich Milk, Country Tomato, and Kera Coconut Oil). The chart shows suggested reorder quantities calculated from daily demand and supplier lead time.`,
-    speak_text: `You have ${stockouts.length} urgent items running out, led by Milma Rich Milk, Country Tomato, and Kera Coconut Oil. Place purchase orders today.`,
-    recommended_action: 'Create Reorder PO in Inventory Intelligence.',
-    route: '/inventory?filter=stockout_risk',
-    chart: {
-      chart_type: 'bar',
-      title: 'Urgent Reorder Quantities Needed',
-      subtitle: 'Calculated from Reorder Point & supplier lead time',
-      y_label: 'Suggested Qty',
-      unit: 'units',
-      data: stockouts.map((s) => ({
-        name: s.name.split('(')[0].trim().slice(0, 16),
-        value: s.suggested_purchase_qty,
-      })),
-    },
-    rows: stockouts.map((s) => ({
-      product: s.name,
-      metric_primary: `${s.current_stock} ${s.unit} (${s.days_of_cover}d cover)`,
-      metric_secondary: `Order ${s.suggested_purchase_qty} ${s.unit}`,
-      action: `PO ₹${s.po_cost_inr.toLocaleString('en-IN')}`,
-    })),
+    answer: `Ask me about any specific supermarket item stock, Saturday→Sunday WhatsApp coupons, 2-month inactive customers, Diwali/Onam seasonal demand, or 1-year sales & traffic trends.${
+      !isGeminiConfigured() ? ' (Tip: Add your Gemini API Key in Settings to enable full AI chat on Vercel.)' : ''
+    }`,
+    speak_text: 'Ask about supermarket stock, customers, festival demand, or yearly sales.',
+    recommended_action: 'Explore Overview or Product Catalog.',
+    route: '/overview',
   };
 }
 
@@ -589,10 +707,10 @@ export async function runStoreAiAgent(
 
   const systemPrompt = `You are Bizlytics AI Business Agent helping an Indian supermarket owner.
 CRITICAL RULES:
-1. Use ONLY the numbers, products, and customers from STORE ANALYTICS DATA below. Never invent numbers.
-2. Answer clearly in ${LANG_NAMES[language] || 'English'} using plain everyday retail language (INR ₹).
+1. Check all_catalog_stock_lookup carefully before answering stock availability questions. If the asked item (e.g. "mouse", electronics, non-grocery item) is NOT in all_catalog_stock_lookup, honestly say it is not stocked in this supermarket catalog.
+2. Answer strictly in ${LANG_NAMES[language] || 'English'} using plain everyday retail language (INR ₹) grounded ONLY in STORE ANALYTICS DATA.
 3. Include specific customer insights (purchase frequency, favorite products, 60d churn root-cause, Sunday regular -> Saturday WhatsApp coupon -> missed -> Next Saturday follow-up) when asked about customers.
-4. Always generate a chart object when comparing items, categories, customers, or dates.
+4. ONLY include a "chart" object when comparing multiple products/categories/customers/dates OR when the user asks for a graph/chart/trend. For yes/no stock questions ("is X available?"), single-item checks, or out-of-catalog questions, OMIT "chart" and "rows" completely!
 5. Keep "speak_text" under 2 short sentences so text-to-voice sounds natural.
 
 STORE ANALYTICS DATA:
@@ -654,11 +772,11 @@ USER QUESTION: ${question}`;
       language,
       engine: 'gemini',
       answer: parsed.answer,
-      speak_text: parsed.speak_text || parsed.answer || fallback.speak_text,
+      speak_text: parsed.speak_text || parsed.answer,
       recommended_action: parsed.recommended_action || fallback.recommended_action,
-      route: parsed.route || fallback.route,
-      chart: parsed.chart && parsed.chart.data?.length ? parsed.chart : fallback.chart,
-      rows: parsed.rows && parsed.rows.length ? parsed.rows : fallback.rows,
+      route: parsed.route || undefined,
+      chart: parsed.chart && parsed.chart.data?.length ? parsed.chart : undefined,
+      rows: parsed.rows && parsed.rows.length ? parsed.rows : undefined,
     };
   }
 
