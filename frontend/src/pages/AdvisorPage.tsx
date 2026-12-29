@@ -11,6 +11,7 @@ import {
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import { isGeminiConfigured, runStoreAiAgent } from '@/services/geminiAgent';
+import { askProvider } from '@/services/aiProviderClient';
 import { isSarvamConfigured, playTtsAudio, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
 import {
   AdvisorProviderSettings,
@@ -76,31 +77,65 @@ export function AdvisorPage() {
       language: lang,
       ...aiSettings.requestFields,
     });
-    if (isGeminiConfigured()) {
-      const liveAi = await runStoreAiAgent(clean, lang);
-      setThread((prev) => [
-        ...prev,
-        {
-          ...res,
-          ai_engine: liveAi.engine,
-          is_fallback: liveAi.engine !== 'gemini',
-          answer: liveAi.answer,
-          recommendation: {
+
+    const usesGemini = aiSettings.providerId === 'gemini' && isGeminiConfigured();
+    const hasProviderKey = usesGemini || Boolean(aiSettings.apiKey.trim());
+
+    let finalAnswer = res.answer;
+    let finalEngine = res.ai_engine;
+    let finalFallback = res.fallback_reason ?? null;
+    let finalRecommendation = res.recommendation;
+    let finalProvider = res.ai_provider ?? (aiSettings.providerId || null);
+    let finalModel = res.ai_model ?? (aiSettings.model.trim() || null);
+
+    if (hasProviderKey) {
+      try {
+        if (usesGemini) {
+          const liveAi = await runStoreAiAgent(clean, lang);
+          finalAnswer = liveAi.answer;
+          finalEngine = liveAi.engine;
+          finalFallback =
+            liveAi.engine === 'gemini' ? null : 'Gemini fallback used the deterministic analytics answer.';
+          finalRecommendation = {
             ...res.recommendation,
             observed: liveAi.answer,
             recommended_action: liveAi.recommended_action,
             route: liveAi.route || res.recommendation.route,
-          },
-        },
-      ]);
-      return;
-    }
-    let answerText = res.answer;
-    if (lang !== 'en' && sarvamReady) {
+          };
+        } else {
+          const out = await askProvider({
+            providerId: aiSettings.providerId,
+            apiKey: aiSettings.apiKey.trim(),
+            model: aiSettings.model.trim(),
+            baseUrl: aiSettings.baseUrl.trim(),
+            question: clean,
+            language: lang,
+          });
+          finalAnswer = out.answer;
+          finalEngine = 'analytics_fallback';
+          finalFallback = null;
+        }
+      } catch (err) {
+        finalFallback = err instanceof Error ? err.message : 'Provider call failed';
+      }
+    } else if (lang !== 'en' && sarvamReady) {
       const tx = await translateWithSarvam(res.answer, lang, 'en');
-      answerText = tx.translatedText;
+      finalAnswer = tx.translatedText;
     }
-    setThread((prev) => [...prev, { ...res, answer: answerText }]);
+
+    setThread((prev) => [
+      ...prev,
+      {
+        ...res,
+        answer: finalAnswer,
+        ai_engine: finalEngine,
+        is_fallback: finalEngine !== 'gemini',
+        ai_provider: finalProvider,
+        ai_model: finalModel,
+        fallback_reason: finalFallback,
+        recommendation: finalRecommendation,
+      },
+    ]);
   };
 
   const handleVoice = async () => {

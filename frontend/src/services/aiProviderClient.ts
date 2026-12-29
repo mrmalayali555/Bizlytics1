@@ -1,0 +1,144 @@
+import { buildStoreAnalyticsContext } from './geminiAgent';
+
+export interface ProviderCallInput {
+  providerId: string;
+  apiKey: string;
+  model?: string;
+  baseUrl?: string;
+  question: string;
+  language: string;
+}
+
+const PROVIDER_DEFAULTS: Record<string, { baseUrl: string; model: string }> = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+  zai: { baseUrl: 'https://api.z.ai/api/paas/v4', model: 'glm-4.5-flash' },
+  nvidia: { baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-8b-instruct' },
+  anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-3-5-haiku-latest' },
+  groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.1-8b-instant' },
+  deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  mistral: { baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
+  xai: { baseUrl: 'https://api.x.ai/v1', model: 'grok-3-mini' },
+  together: { baseUrl: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+};
+
+function systemPrompt(): string {
+  return (
+    'You are Bizlytics, a practical AI business advisor for a Kerala supermarket. ' +
+    'Answer ONLY using the supplied store analytics JSON. Never invent numbers, products, or trends. ' +
+    'Use Indian rupee formatting (₹) and keep the answer concise (3-5 sentences), specific and actionable. ' +
+    'If the question is in an Indian language or the requested language is not English, reply in that language. ' +
+    'Return STRICT JSON with exactly two keys: ' +
+    '{"answer": "<your grounded answer>", "recommended_action": "<one short action>"}. ' +
+    'Do not wrap the JSON in markdown fences.'
+  );
+}
+
+function parseAnswer(text: string): string {
+  const cleaned = text.trim();
+  if (cleaned.startsWith('```')) {
+    const stripped = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+    try {
+      const data = JSON.parse(stripped);
+      if (data && typeof data.answer === 'string') return data.answer.trim();
+    } catch {
+      /* fall through */
+    }
+  }
+  try {
+    const data = JSON.parse(cleaned);
+    if (data && typeof data.answer === 'string') return data.answer.trim();
+  } catch {
+    /* fall through */
+  }
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  if (match) {
+    try {
+      const data = JSON.parse(match[0]);
+      if (data && typeof data.answer === 'string') return data.answer.trim();
+    } catch {
+      /* fall through */
+    }
+  }
+  return cleaned;
+}
+
+export async function askProvider(input: ProviderCallInput): Promise<{ answer: string }> {
+  const defaults = PROVIDER_DEFAULTS[input.providerId] || {
+    baseUrl: input.baseUrl || '',
+    model: input.model || '',
+  };
+  const baseUrl = (input.baseUrl || defaults.baseUrl || '').trim().replace(/\/+$/, '');
+  const model = (input.model || defaults.model || '').trim();
+  if (!baseUrl) throw new Error('Enter a base URL for the custom provider');
+  if (!model) throw new Error('Enter a model name for the selected provider');
+  if (!input.apiKey.trim()) throw new Error('Enter an API key for the selected provider');
+
+  const ctx = buildStoreAnalyticsContext();
+  const sys = systemPrompt();
+  const user = `Requested language code: ${input.language}\nQuestion: ${input.question}\n\nStore analytics JSON:\n${JSON.stringify(ctx)}`;
+
+  let text = '';
+  if (input.providerId === 'anthropic') {
+    const res = await fetch(`${baseUrl}/messages`, {
+      method: 'POST',
+      headers: {
+        'x-api-key': input.apiKey.trim(),
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 900,
+        temperature: 0.25,
+        system: sys,
+        messages: [{ role: 'user', content: user }],
+      }),
+    });
+    if (!res.ok) throw new Error(`Anthropic API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
+    text = (data.content || [])
+      .filter((b) => b && b.type === 'text')
+      .map((b) => b.text || '')
+      .join('')
+      .trim();
+  } else {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${input.apiKey.trim()}`,
+      'Content-Type': 'application/json',
+    };
+    if (input.providerId === 'openrouter') {
+      headers['HTTP-Referer'] = 'http://localhost:5173';
+      headers['X-Title'] = 'Bizlytics';
+    }
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: user },
+        ],
+        temperature: 0.25,
+        max_tokens: 900,
+      }),
+    });
+    if (!res.ok) {
+      const label = input.providerId;
+      throw new Error(`${label} API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    }
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+    };
+    const content = data.choices?.[0]?.message?.content;
+    if (Array.isArray(content)) {
+      text = content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('').trim();
+    } else {
+      text = (content || '').trim();
+    }
+  }
+
+  if (!text) throw new Error('Provider returned an empty response');
+  return { answer: parseAnswer(text) };
+}

@@ -78,6 +78,11 @@ export function useAdvisorProviderSettings(remoteProviders: AdvisorProvider[]): 
       else localStorage.removeItem(STORAGE_KEYS.model);
       if (baseUrl) localStorage.setItem(STORAGE_KEYS.baseUrl, baseUrl);
       else localStorage.removeItem(STORAGE_KEYS.baseUrl);
+      // Keep the Gemini live agent in sync when Gemini is the selected provider.
+      if (providerId === 'gemini') {
+        if (apiKey.trim()) localStorage.setItem('bizlytics_gemini_key', apiKey.trim());
+        else localStorage.removeItem('bizlytics_gemini_key');
+      }
     } catch {
       // ignore storage failures
     }
@@ -131,6 +136,11 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
     setBaseUrl,
     toggleShowKey,
   } = settings;
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const handleSave = () => {
+    setSavedMsg('API settings saved in this browser.');
+    window.setTimeout(() => setSavedMsg(null), 2000);
+  };
 
   return (
     <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface p-3.5 sm:grid-cols-12">
@@ -223,6 +233,17 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
           )}
         </div>
       )}
+
+      <div className="flex items-center gap-3 sm:col-span-12">
+        <button
+          type="button"
+          onClick={handleSave}
+          className="rounded-lg bg-primary px-4 py-2 text-[12px] font-semibold text-white hover:bg-accent"
+        >
+          Save API Settings
+        </button>
+        {savedMsg && <span className="text-[12px] font-medium text-teal">{savedMsg}</span>}
+      </div>
     </div>
   );
 }

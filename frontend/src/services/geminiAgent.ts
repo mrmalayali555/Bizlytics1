@@ -76,7 +76,7 @@ const LANG_NAMES: Record<LanguageCode, string> = {
   bn: 'Bengali',
 };
 
-function getGeminiApiKey(): string {
+export function getGeminiApiKey(): string {
   try {
     const runtimeKey = (localStorage.getItem('bizlytics_gemini_key') || '').trim();
     if (runtimeKey) return runtimeKey;
@@ -152,7 +152,7 @@ async function callGeminiStructured<T>(
 /**
  * Computes authoritative live store context (including active/random customers + purchase cadence).
  */
-function buildStoreAnalyticsContext() {
+export function buildStoreAnalyticsContext() {
   const invItems = inventoryData.items;
 
   const leastSellingAndLowMargin = [...invItems]
