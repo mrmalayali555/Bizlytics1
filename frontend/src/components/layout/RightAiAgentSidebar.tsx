@@ -37,6 +37,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { LanguageCode } from '@contracts/types';
+import { useAppState } from '@/context/AppStateContext';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import {
   isSarvamConfigured,
@@ -80,14 +81,14 @@ const CONTINUE_LABELS: Record<LanguageCode, string> = {
 const QUICK_PROMPTS_BY_LANG: Record<LanguageCode, Array<{ label: string; query: string }>> = {
   en: [
     { label: 'Remove least-selling & low-margin items', query: 'I want to remove some items which are least selling and low-margin products' },
+    { label: 'Sunday regulars & 2-month churn WhatsApp plan', query: 'Analyze our Sunday customers for Saturday coupons, missed Sundays for Next Saturday, and 2-month churned shoppers' },
     { label: 'What should I reorder tomorrow?', query: 'What should I reorder tomorrow?' },
-    { label: 'Show expiring items & chart', query: 'Which products are approaching expiry?' },
     { label: 'Compare category profit graph', query: 'Compare profit by category' },
   ],
   ml: [
     { label: 'കുറച്ച് വിൽക്കുന്നതും ലാഭം കുറഞ്ഞതുമായവ നീക്കം ചെയ്യാം', query: 'I want to remove some items which are least selling and low-margin products' },
+    { label: 'ഞായർ ഉപഭോക്താക്കളും വാട്സാപ്പ് കൂപ്പൺ പ്ലാനും', query: 'Analyze our Sunday customers for Saturday coupons, missed Sundays for Next Saturday, and 2-month churned shoppers' },
     { label: 'നാളെ എന്തൊക്കെ റീഓർഡർ ചെയ്യണം?', query: 'What should I reorder tomorrow?' },
-    { label: 'കാലാവധി തീരുന്നവയും ഗ്രാഫും കാണിക്കുക', query: 'Which products are approaching expiry?' },
     { label: 'വിഭാഗം തിരിച്ചുള്ള ലാഭം കാണിക്കുക', query: 'Compare profit by category' },
   ],
   hi: [
@@ -197,6 +198,7 @@ type LiveVoicePhase = 'idle' | 'listening' | 'thinking' | 'speaking';
 
 export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps) {
   const { i18n } = useTranslation();
+  const { pendingAgentPrompt, clearPendingAgentPrompt } = useAppState();
   const lang = (i18n.language || 'en') as LanguageCode;
 
   const [languagePicked, setLanguagePicked] = useState<boolean>(() => {
@@ -242,6 +244,16 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isThinking]);
+
+  useEffect(() => {
+    if (pendingAgentPrompt && open) {
+      const text = pendingAgentPrompt.prompt;
+      clearPendingAgentPrompt();
+      setLiveVoiceOpen(false);
+      void handleSend(text, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAgentPrompt, open]);
 
   useEffect(() => {
     return () => {
@@ -731,24 +743,21 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           </div>
         </div>
       ) : !languagePicked ? (
-        /* Step 1 · Voice & Language Setup (exact Stitch 2-column cards + quiet preview speaker) */
-        <div className="flex-1 overflow-y-auto px-4 py-5 space-y-5 bg-surface-card">
-          <section className="space-y-2">
-            <span className="inline-flex items-center rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-on-accent-soft">
+        /* Step 1 · Compact 2-Column Language Setup so ALL options fit cleanly without scrolling */
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 bg-surface-card">
+          <section className="space-y-1">
+            <span className="inline-flex items-center rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-accent-soft">
               Step 1 · Voice &amp; Language Setup
             </span>
-            <h3 className="text-[22px] font-bold leading-tight tracking-tight text-on-surface">
+            <h3 className="text-[19px] font-bold leading-snug tracking-tight text-on-surface">
               Which language do you prefer?
             </h3>
-            <p className="text-[12px] text-text-secondary">
+            <p className="text-[11px] text-text-secondary">
               ഏത് ഭാഷയാണ് നിങ്ങൾക്ക് ഇഷ്ടം? · आप कौन सी भाषा चाहते हैं?
-            </p>
-            <p className="text-[13px] text-on-surface-subtle">
-              Pick your language to chat, view charts, or talk live when you want.
             </p>
           </section>
 
-          <section aria-label="Language options" className="grid grid-cols-2 gap-3">
+          <section aria-label="Language options" className="grid grid-cols-2 gap-2">
             {SUPPORTED_LANGUAGES.map((l, idx) => {
               const selected = lang === l.code;
               const isLastOdd = idx === SUPPORTED_LANGUAGES.length - 1 && SUPPORTED_LANGUAGES.length % 2 === 1;
@@ -765,7 +774,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                       handleSelectLanguageCard(l.code);
                     }
                   }}
-                  className={`cursor-pointer rounded-md p-3.5 text-left flex flex-col justify-between gap-3 transition-colors ${
+                  className={`cursor-pointer rounded-md px-3 py-2 text-left flex flex-col justify-between gap-1.5 transition-colors ${
                     isLastOdd ? 'col-span-2' : ''
                   } ${
                     selected
@@ -773,24 +782,24 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                       : 'border border-border bg-surface-card hover:border-border-strong'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span
-                      className={`text-[15px] font-semibold ${
+                      className={`text-[14px] font-semibold leading-tight ${
                         selected ? 'text-on-accent-soft' : 'text-on-surface'
                       }`}
                     >
                       {l.nativeLabel}
                     </span>
                     {selected ? (
-                      <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-accent" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />
                     ) : (
-                      <Circle className="h-[18px] w-[18px] shrink-0 text-border-strong" />
+                      <Circle className="h-4 w-4 shrink-0 text-border-strong" />
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span
-                      className={`text-[12px] font-medium ${
+                      className={`text-[11px] font-medium ${
                         selected ? 'text-on-accent-soft' : 'text-text-secondary'
                       }`}
                     >
@@ -810,12 +819,12 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                       }}
                       aria-label={`Preview ${l.label} voice`}
                       title={`Preview ${l.label} voice`}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-soft text-on-teal-soft hover:opacity-90"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-soft text-on-teal-soft hover:opacity-90"
                     >
                       {speakingId === `preview-${l.code}` ? (
-                        <Square className="h-3 w-3" />
+                        <Square className="h-2.5 w-2.5" />
                       ) : (
-                        <Volume2 className="h-3.5 w-3.5" />
+                        <Volume2 className="h-3 w-3" />
                       )}
                     </button>
                   </div>
@@ -823,15 +832,6 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
               );
             })}
           </section>
-
-          <button
-            type="button"
-            onClick={markLanguagePicked}
-            className="touch-target flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-accent transition-colors"
-          >
-            <span>{CONTINUE_LABELS[lang] || 'Continue to Chat'}</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
         </div>
       ) : (
         /* Active Chat Thread with ChatGPT-style bottom action icons */
@@ -1021,9 +1021,19 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
         </div>
       )}
 
-      {/* Sticky Bottom ChatGPT-style Unified Pill Composer */}
+      {/* Sticky Bottom Footer Stack (Always visible without scrolling!) */}
       {!liveVoiceOpen && (
-        <footer className="relative shrink-0 border-t border-border bg-surface-card px-4 pt-2.5 pb-4 space-y-2">
+        <footer className="relative shrink-0 border-t border-border bg-surface-card px-4 pt-2.5 pb-3.5 space-y-2">
+          {!languagePicked && (
+            <button
+              type="button"
+              onClick={markLanguagePicked}
+              className="touch-target flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-accent transition-colors shadow-sm"
+            >
+              <span>{CONTINUE_LABELS[lang] || 'Continue to Chat'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          )}
           {/* Quick Prompts Drawer triggered by + button */}
           {showPromptMenu && (
             <div className="rounded-xl border border-border bg-surface-card p-2.5 shadow-lg space-y-1.5">

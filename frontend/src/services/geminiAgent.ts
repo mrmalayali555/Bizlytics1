@@ -1,9 +1,13 @@
-import type { LanguageCode } from '@contracts/types';
+import type { HighValueCustomer, LanguageCode } from '@contracts/types';
 import overviewData from '@mock-data/overview-summary.json';
 import inventoryData from '@mock-data/inventory-overview.json';
 import profitData from '@mock-data/profit-intelligence.json';
 import forecastData from '@mock-data/forecast-demand.json';
 import customerData from '@mock-data/customers-intelligence.json';
+import {
+  buildCustomerWhatsAppMessage,
+  getLiveCustomers,
+} from './customerIntelligenceEngine';
 import { translateWithSarvam } from './sarvam';
 
 export interface AgentChartSpec {
@@ -39,18 +43,101 @@ export interface AgentAnalysisReply {
   rows?: AgentTableRow[];
 }
 
+export interface CustomerAiAnalysisResult {
+  engine: 'gemini' | 'analytics_fallback';
+  headline: string;
+  why_stopped_or_cadence_reason: string;
+  last_purchase_breakdown: string;
+  saturday_whatsapp_plan: string;
+  recommended_action: string;
+  coupon_code: string;
+  personalized_offer: string;
+  whatsapp_message: string;
+  speak_text: string;
+}
+
+export interface PageAiBriefResult {
+  engine: 'gemini' | 'analytics_fallback';
+  summary: string;
+  key_driver: string;
+  recommended_action: string;
+  speak_text: string;
+}
+
+const LANG_NAMES: Record<LanguageCode, string> = {
+  en: 'English',
+  ml: 'Malayalam',
+  hi: 'Hindi',
+  ta: 'Tamil',
+  te: 'Telugu',
+  mr: 'Marathi',
+  bn: 'Bengali',
+};
+
+const GEMINI_MODEL_CANDIDATES = [
+  'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-flash-lite-latest',
+];
+
 export function isGeminiConfigured(): boolean {
   const key = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
   return Boolean(key && key.trim().length > 0);
 }
 
 /**
- * Computes authoritative candidate rows for the AI & fallback from real store JSON.
+ * Shared Gemini 3 structured-JSON caller with live model failover.
+ */
+async function callGeminiStructured<T>(
+  promptText: string,
+  responseSchema: Record<string, unknown>
+): Promise<T | null> {
+  const geminiKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
+  if (!geminiKey) return null;
+
+  const requestBody = JSON.stringify({
+    contents: [{ parts: [{ text: promptText }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema,
+    },
+  });
+
+  try {
+    for (const model of GEMINI_MODEL_CANDIDATES) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          geminiKey
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        }
+      );
+
+      if (!res.ok) continue;
+
+      const payload = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawJson) continue;
+
+      return JSON.parse(rawJson) as T;
+    }
+  } catch {
+    // Fall back gracefully
+  }
+  return null;
+}
+
+/**
+ * Computes authoritative live store context (including active/random customers + purchase cadence).
  */
 function buildStoreAnalyticsContext() {
   const invItems = inventoryData.items;
 
-  // Least selling / slow / dead stock + lowest margin items
   const leastSellingAndLowMargin = [...invItems]
     .map((item) => {
       const marginPct =
@@ -103,6 +190,24 @@ function buildStoreAnalyticsContext() {
     margin_pct: c.margin_pct,
   }));
 
+  const liveCustomers = getLiveCustomers().map((c) => ({
+    customer_id: c.customer_id,
+    name: c.name,
+    phone_e164: c.phone_e164,
+    segment: c.segment,
+    visits_90d: c.visits_90d,
+    total_spend_inr: c.total_spend_inr,
+    avg_bill_inr: c.avg_bill_inr,
+    days_since_last_visit: c.days_since_last_visit,
+    preferred_visit_day: c.preferred_visit_day,
+    avg_gap_days: c.avg_gap_days,
+    cadence_status: c.cadence_status,
+    coupon_code: c.coupon_code,
+    coupon_offer_text: c.coupon_offer_text,
+    top_items: c.top_items_purchased?.slice(0, 3).map((t) => `${t.name} (₹${t.total_spend_inr})`),
+    last_bill: c.purchase_history?.[0],
+  }));
+
   return {
     store: overviewData.store_name,
     kpis_30d: overviewData.kpis,
@@ -115,12 +220,110 @@ function buildStoreAnalyticsContext() {
     basket_pairs: customerData.basket_associations,
     forecast_7d_total_inr: forecastData.total_forecast_inr,
     forecast_mape_pct: forecastData.accuracy.mape_pct,
+    customers: liveCustomers,
   };
 }
 
 function buildDeterministicFallback(question: string, lang: LanguageCode): AgentAnalysisReply {
   const ctx = buildStoreAnalyticsContext();
   const q = question.toLowerCase();
+
+  // Check if user asks about a specific live/random customer by name or customer retention/Sunday/Saturday/coupon
+  const matchedCustomer = ctx.customers.find((c) => q.includes(c.name.toLowerCase()) || q.includes(c.customer_id.toLowerCase()));
+  if (
+    matchedCustomer ||
+    q.includes('customer') ||
+    q.includes('sunday') ||
+    q.includes('saturday') ||
+    q.includes('coupon') ||
+    q.includes('whatsapp') ||
+    q.includes('churn') ||
+    q.includes('stopped') ||
+    q.includes('2 month') ||
+    q.includes('60 day') ||
+    q.includes('ഉപഭോക്ത') ||
+    q.includes('ग्राहक')
+  ) {
+    if (matchedCustomer) {
+      const topList = (matchedCustomer.top_items || []).join(', ');
+      const lastItems = matchedCustomer.last_bill?.items.map((i) => `${i.name} (₹${i.amount_inr})`).join(', ') || 'No recent bill';
+      const isChurned = matchedCustomer.days_since_last_visit >= 55;
+      const isMissed = matchedCustomer.cadence_status === 'missed_expected_next_saturday';
+      return {
+        id: `ag_${Date.now()}`,
+        question,
+        language: lang,
+        engine: 'analytics_fallback',
+        answer: `${matchedCustomer.name} visited ${matchedCustomer.visits_90d} times spending ₹${matchedCustomer.total_spend_inr.toLocaleString('en-IN')} (avg ₹${matchedCustomer.avg_bill_inr}/bill, every ~${matchedCustomer.avg_gap_days}d, mostly ${matchedCustomer.preferred_visit_day}). Top items: ${topList}. Last visit (${matchedCustomer.days_since_last_visit}d ago): ${lastItems}. ${
+          isChurned
+            ? 'Absent ~2 months after basket shrinkage & coupon drop — high churn risk; send 2-month win-back offer.'
+            : isMissed
+            ? 'Missed expected Sunday visit — escalate personalized Next Saturday follow-up coupon on WhatsApp.'
+            : 'Expected this Sunday — queue personalized Saturday WhatsApp coupon.'
+        }`,
+        speak_text: `${matchedCustomer.name} spent ${matchedCustomer.total_spend_inr} rupees across ${matchedCustomer.visits_90d} visits. Send coupon ${matchedCustomer.coupon_code} on WhatsApp.`,
+        recommended_action: `Send ${matchedCustomer.coupon_code} (${matchedCustomer.coupon_offer_text}) via WhatsApp.`,
+        route: `/customers?customer=${encodeURIComponent(matchedCustomer.customer_id)}`,
+        chart: {
+          chart_type: 'bar',
+          title: `${matchedCustomer.name} — Bill Spend Trend (₹)`,
+          subtitle: `${matchedCustomer.preferred_visit_day} shopper · Last seen ${matchedCustomer.days_since_last_visit}d ago`,
+          y_label: 'Bill ₹',
+          unit: 'INR',
+          data: (matchedCustomer.last_bill ? getLiveCustomers().find((x) => x.customer_id === matchedCustomer.customer_id)?.purchase_history || [] : [])
+            .slice(0, 6)
+            .reverse()
+            .map((b) => ({ name: b.date.slice(5), value: b.total_inr })),
+        },
+        rows: [
+          {
+            product: `${matchedCustomer.name} (${matchedCustomer.coupon_code})`,
+            metric_primary: `₹${matchedCustomer.total_spend_inr.toLocaleString('en-IN')} · ${matchedCustomer.visits_90d} visits`,
+            metric_secondary: `${matchedCustomer.days_since_last_visit}d ago · ${matchedCustomer.preferred_visit_day}`,
+            action: matchedCustomer.cadence_status === 'churned_60d' ? 'Win-Back WhatsApp' : 'Send Sat Coupon',
+          },
+        ],
+      };
+    }
+
+    const sundayOrChurned = [...ctx.customers].sort((a, b) => b.days_since_last_visit - a.days_since_last_visit).slice(0, 6);
+    const churnedCount = ctx.customers.filter((c) => c.cadence_status === 'churned_60d').length;
+    const satCount = ctx.customers.filter((c) => c.cadence_status === 'due_sunday_saturday_offer').length;
+    const missedCount = ctx.customers.filter((c) => c.cadence_status === 'missed_expected_next_saturday').length;
+
+    return {
+      id: `ag_${Date.now()}`,
+      question,
+      language: lang,
+      engine: 'analytics_fallback',
+      answer: `Customer AI tracked ${ctx.customers.length} active loyalty profiles: ${satCount} Sunday regulars are ready for Saturday WhatsApp offers, ${missedCount} missed their expected Sunday and need Next Saturday follow-up coupons, and ${churnedCount} shoppers stopped visiting ~2 months ago (60+ days inactive).`,
+      speak_text: `${satCount} Sunday regulars are queued for Saturday WhatsApp coupons, ${missedCount} need Next Saturday follow-up, and ${churnedCount} inactive shoppers need win-back offers.`,
+      recommended_action: 'Open Customer Intelligence to click any shopper for full purchase breakdown & WhatsApp coupons.',
+      route: '/customers',
+      chart: {
+        chart_type: 'bar',
+        title: 'Customers by Days Since Last Visit',
+        subtitle: '60+ days indicates 2-month churn recovery priority',
+        y_label: 'Days Absent',
+        unit: 'days',
+        data: sundayOrChurned.map((c) => ({
+          name: c.name.split(' ')[0],
+          value: c.days_since_last_visit,
+        })),
+      },
+      rows: sundayOrChurned.slice(0, 5).map((c) => ({
+        product: c.name,
+        metric_primary: `${c.preferred_visit_day} · ${c.days_since_last_visit}d absent`,
+        metric_secondary: `₹${c.total_spend_inr.toLocaleString('en-IN')} · ${c.coupon_code}`,
+        action:
+          c.cadence_status === 'churned_60d'
+            ? 'Win-Back (2 Mo)'
+            : c.cadence_status === 'missed_expected_next_saturday'
+            ? 'Next Sat Offer'
+            : 'Sat -> Sun Offer',
+      })),
+    };
+  }
 
   if (
     q.includes('remove') ||
@@ -179,9 +382,9 @@ function buildDeterministicFallback(question: string, lang: LanguageCode): Agent
       route: '/inventory?filter=expiring',
       chart: {
         chart_type: 'bar',
-        title: 'Expiring & Expired Batches (Value at Risk ₹)',
-        subtitle: 'Ordered by urgency',
-        y_label: 'Stock Value (₹)',
+        title: 'Stock Value at Expiry Risk (₹)',
+        subtitle: 'Batches sorted by urgency',
+        y_label: 'Value (₹)',
         unit: 'INR',
         data: batches.map((b) => ({
           name: b.name.split('(')[0].trim().slice(0, 16),
@@ -190,63 +393,62 @@ function buildDeterministicFallback(question: string, lang: LanguageCode): Agent
       },
       rows: batches.map((b) => ({
         product: `${b.name} (${b.batch_no})`,
-        metric_primary: b.days_to_expiry < 0 ? `${Math.abs(b.days_to_expiry)}d expired` : `${b.days_to_expiry}d left`,
+        metric_primary: b.days_to_expiry <= 0 ? 'Expired' : `${b.days_to_expiry}d left`,
         metric_secondary: `₹${b.value_inr.toLocaleString('en-IN')}`,
-        action: b.days_to_expiry <= 0 ? 'Remove Now' : '20% Flash Deal',
+        action: b.days_to_expiry <= 0 ? 'Quarantine' : '20% Markdown',
       })),
     };
   }
 
-  if (q.includes('profit') || q.includes('margin') || q.includes('category') || q.includes('ലാഭ') || q.includes('मुनाफ़ा')) {
-    const cats = ctx.category_profits.slice(0, 6);
+  if (q.includes('profit') || q.includes('margin') || q.includes('category') || q.includes('ലാഭ') || q.includes('मुनाफ़') || q.includes('लाभ')) {
+    const cats = [...ctx.category_profits].sort((a, b) => b.gross_profit_inr - a.gross_profit_inr);
     return {
       id: `ag_${Date.now()}`,
       question,
       language: lang,
       engine: 'analytics_fallback',
-      answer: `30-day Gross Profit is ₹${ctx.profit_summary.gross_profit_inr.toLocaleString('en-IN')} (${ctx.profit_summary.gross_margin_pct}% margin). Discounts cost ₹${ctx.profit_summary.discount_impact_inr.toLocaleString('en-IN')} and returns cost ₹${ctx.profit_summary.return_impact_inr.toLocaleString('en-IN')}. See the category profit chart below.`,
-      speak_text: `Your 30-day gross profit is ${ctx.profit_summary.gross_profit_inr} rupees at ${ctx.profit_summary.gross_margin_pct} percent margin. Rice and Staples generate the highest profit, while discounts reduced margin.`,
-      recommended_action: 'Review declining margin SKUs in Finance & Profitability.',
+      answer: `Your 30-day gross profit is ₹${ctx.profit_summary.gross_profit_inr.toLocaleString('en-IN')} (${ctx.profit_summary.gross_margin_pct}% gross margin). Rice & Staples delivers ₹${cats[0].gross_profit_inr.toLocaleString('en-IN')}, while Personal Care earns the highest margin percentage.`,
+      speak_text: `Monthly gross profit is ${(ctx.profit_summary.gross_profit_inr / 100000).toFixed(2)} lakh rupees at ${ctx.profit_summary.gross_margin_pct} percent margin.`,
+      recommended_action: 'Review unapproved discounting on Kokum, Coconut Oil, and Fresh Paneer.',
       route: '/profit',
       chart: {
         chart_type: 'bar',
-        title: 'Gross Profit by Category (30 Days ₹)',
-        subtitle: 'Calculated from Net Sales − COGS',
+        title: '30-Day Gross Profit by Category (₹)',
+        subtitle: 'Calculated from Net Sales minus COGS',
         y_label: 'Gross Profit (₹)',
         unit: 'INR',
-        data: cats.map((c) => ({
-          name: c.category.split(' ')[0],
+        data: cats.slice(0, 6).map((c) => ({
+          name: c.category.split('&')[0].trim().slice(0, 15),
           value: c.gross_profit_inr,
-          secondary: c.margin_pct,
         })),
       },
-      rows: cats.map((c) => ({
+      rows: cats.slice(0, 5).map((c) => ({
         product: c.category,
         metric_primary: `Sales ₹${c.net_sales_inr.toLocaleString('en-IN')}`,
-        metric_secondary: `Profit ₹${c.gross_profit_inr.toLocaleString('en-IN')} (${c.margin_pct}%)`,
-        action: c.margin_pct < 20 ? 'Curb Discounts' : 'Expand Shelf',
+        metric_secondary: `${c.margin_pct}% margin`,
+        action: `Profit ₹${c.gross_profit_inr.toLocaleString('en-IN')}`,
       })),
     };
   }
 
-  if (q.includes('forecast') || q.includes('predict') || q.includes('next 7') || q.includes('പ്രവചനം') || q.includes('अनुमान')) {
-    const pts = forecastData.series.slice(-7);
+  if (q.includes('forecast') || q.includes('next 7') || q.includes('week') || q.includes('പ്രവചനം')) {
+    const upcoming = forecastData.series.slice(-10);
     return {
       id: `ag_${Date.now()}`,
       question,
       language: lang,
       engine: 'analytics_fallback',
-      answer: `Predicted sales for the next 7 days total ₹${ctx.forecast_7d_total_inr.toLocaleString('en-IN')} (MAPE ${ctx.forecast_mape_pct}%). Weekend Friday–Sunday demand peaks ~20% above weekday mornings.`,
-      speak_text: `Next 7 days predicted sales are ${ctx.forecast_7d_total_inr} rupees, with peak customer footfall expected Friday through Sunday.`,
-      recommended_action: 'Stock up staples and dairy before Friday morning.',
+      answer: `Next 7 days forecasted revenue is ₹${ctx.forecast_7d_total_inr.toLocaleString('en-IN')} (model MAPE ${ctx.forecast_mape_pct}%). Saturday & Sunday show +24% higher basket traffic than Tuesday.`,
+      speak_text: `Projected sales for the next 7 days are ${(ctx.forecast_7d_total_inr / 100000).toFixed(2)} lakh rupees with weekend peaks on Saturday and Sunday.`,
+      recommended_action: 'Stock up Rice, Dairy, and Fresh Produce ahead of Saturday peak.',
       route: '/forecast',
       chart: {
         chart_type: 'line',
-        title: '7-Day Daily Sales Forecast (₹)',
-        subtitle: `Model accuracy: ${(100 - ctx.forecast_mape_pct).toFixed(1)}% (85% confidence)`,
-        y_label: 'Predicted Sales (₹)',
+        title: 'Actual & 7-Day Predicted Sales (₹)',
+        subtitle: `MAPE ${ctx.forecast_mape_pct}% · Seasonal + Weekday uplift`,
+        y_label: 'Revenue (₹)',
         unit: 'INR',
-        data: pts.map((p) => ({
+        data: upcoming.map((p) => ({
           name: p.label,
           value: p.predicted_inr || p.actual_inr || 0,
         })),
@@ -254,7 +456,6 @@ function buildDeterministicFallback(question: string, lang: LanguageCode): Agent
     };
   }
 
-  // Default: Reorder & stockout-risk analysis
   const stockouts = ctx.stockout_risk_items.slice(0, 6);
   return {
     id: `ag_${Date.now()}`,
@@ -286,154 +487,88 @@ function buildDeterministicFallback(question: string, lang: LanguageCode): Agent
 }
 
 /**
- * Calls Google Gemini (live model failover: gemini-3-flash-preview -> gemini-3.1-flash-lite -> gemini-flash-lite-latest)
- * with grounded Python-calculated store data and requests a structured JSON response including an optional Recharts chart spec.
- * Falls back cleanly to deterministic analytics + Sarvam translation if Gemini is unreachable.
+ * Main Store AI Agent chat endpoint grounded in live/random store + customer data.
  */
-const GEMINI_MODEL_CANDIDATES = [
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash-preview',
-  'gemini-flash-lite-latest',
-];
-
 export async function runStoreAiAgent(
   question: string,
   language: LanguageCode
 ): Promise<AgentAnalysisReply> {
   const ctx = buildStoreAnalyticsContext();
   const fallback = buildDeterministicFallback(question, language);
-  const geminiKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
 
-  if (!geminiKey) {
-    if (language !== 'en') {
-      const txAns = await translateWithSarvam(fallback.answer, language, 'en');
-      const txSpeak = await translateWithSarvam(fallback.speak_text, language, 'en');
-      const txAct = await translateWithSarvam(fallback.recommended_action, language, 'en');
-      return {
-        ...fallback,
-        answer: txAns.translatedText,
-        speak_text: txSpeak.translatedText,
-        recommended_action: txAct.translatedText,
-      };
-    }
-    return fallback;
-  }
-
-  const langNames: Record<LanguageCode, string> = {
-    en: 'English',
-    ml: 'Malayalam',
-    hi: 'Hindi',
-    ta: 'Tamil',
-    te: 'Telugu',
-    mr: 'Marathi',
-    bn: 'Bengali',
-  };
-
-  const systemPrompt = `You are Bizlytics AI Business Agent helping an Indian supermarket owner (who may prefer simple plain language or voice).
+  const systemPrompt = `You are Bizlytics AI Business Agent helping an Indian supermarket owner.
 CRITICAL RULES:
-1. Use ONLY the numbers from the JSON store analytics provided below. Never invent numbers or products.
-2. Answer clearly in ${langNames[language] || 'English'} using plain everyday retail language (INR ₹).
-3. Always generate a chart object when comparing products, categories, margins, slow-moving items, expiries, or forecasts so the UI renders an interactive Recharts graph.
-4. Keep "speak_text" under 2 short sentences so text-to-voice sounds natural.
+1. Use ONLY the numbers, products, and customers from STORE ANALYTICS DATA below. Never invent numbers.
+2. Answer clearly in ${LANG_NAMES[language] || 'English'} using plain everyday retail language (INR ₹).
+3. Include specific customer insights (purchase frequency, favorite products, 60d churn root-cause, Sunday regular -> Saturday WhatsApp coupon -> missed -> Next Saturday follow-up) when asked about customers.
+4. Always generate a chart object when comparing items, categories, customers, or dates.
+5. Keep "speak_text" under 2 short sentences so text-to-voice sounds natural.
 
 STORE ANALYTICS DATA:
-${JSON.stringify(ctx)}`;
+${JSON.stringify(ctx)}
 
-  const requestBody = JSON.stringify({
-    contents: [
-      {
-        parts: [{ text: `${systemPrompt}\n\nUSER QUESTION: ${question}` }],
-      },
-    ],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      responseSchema: {
+USER QUESTION: ${question}`;
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      answer: { type: 'STRING' },
+      speak_text: { type: 'STRING' },
+      recommended_action: { type: 'STRING' },
+      route: { type: 'STRING' },
+      chart: {
         type: 'OBJECT',
         properties: {
-          answer: { type: 'STRING' },
-          speak_text: { type: 'STRING' },
-          recommended_action: { type: 'STRING' },
-          route: { type: 'STRING' },
-          chart: {
-            type: 'OBJECT',
-            properties: {
-              chart_type: { type: 'STRING', enum: ['bar', 'line', 'pie'] },
-              title: { type: 'STRING' },
-              subtitle: { type: 'STRING' },
-              y_label: { type: 'STRING' },
-              unit: { type: 'STRING', enum: ['INR', 'pct', 'units', 'days'] },
-              data: {
-                type: 'ARRAY',
-                items: {
-                  type: 'OBJECT',
-                  properties: {
-                    name: { type: 'STRING' },
-                    value: { type: 'NUMBER' },
-                  },
-                  required: ['name', 'value'],
-                },
-              },
-            },
-            required: ['chart_type', 'title', 'subtitle', 'y_label', 'unit', 'data'],
-          },
-          rows: {
+          chart_type: { type: 'STRING', enum: ['bar', 'line', 'pie'] },
+          title: { type: 'STRING' },
+          subtitle: { type: 'STRING' },
+          y_label: { type: 'STRING' },
+          unit: { type: 'STRING', enum: ['INR', 'pct', 'units', 'days'] },
+          data: {
             type: 'ARRAY',
             items: {
               type: 'OBJECT',
               properties: {
-                product: { type: 'STRING' },
-                metric_primary: { type: 'STRING' },
-                metric_secondary: { type: 'STRING' },
-                action: { type: 'STRING' },
+                name: { type: 'STRING' },
+                value: { type: 'NUMBER' },
               },
-              required: ['product', 'metric_primary', 'metric_secondary', 'action'],
+              required: ['name', 'value'],
             },
           },
         },
-        required: ['answer', 'speak_text', 'recommended_action'],
+        required: ['chart_type', 'title', 'subtitle', 'y_label', 'unit', 'data'],
+      },
+      rows: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            product: { type: 'STRING' },
+            metric_primary: { type: 'STRING' },
+            metric_secondary: { type: 'STRING' },
+            action: { type: 'STRING' },
+          },
+          required: ['product', 'metric_primary', 'metric_secondary', 'action'],
+        },
       },
     },
-  });
+    required: ['answer', 'speak_text', 'recommended_action'],
+  };
 
-  try {
-    for (const model of GEMINI_MODEL_CANDIDATES) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          geminiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-        }
-      );
-
-      if (!res.ok) {
-        continue;
-      }
-
-      const payload = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawJson) continue;
-
-      const parsed = JSON.parse(rawJson) as Partial<AgentAnalysisReply>;
-      return {
-        id: `gem_${Date.now()}`,
-        question,
-        language,
-        engine: 'gemini',
-        answer: parsed.answer || fallback.answer,
-        speak_text: parsed.speak_text || parsed.answer || fallback.speak_text,
-        recommended_action: parsed.recommended_action || fallback.recommended_action,
-        route: parsed.route || fallback.route,
-        chart: parsed.chart && parsed.chart.data?.length ? parsed.chart : fallback.chart,
-        rows: parsed.rows && parsed.rows.length ? parsed.rows : fallback.rows,
-      };
-    }
-  } catch {
-    // Fall through to deterministic store analytics + Sarvam translation
+  const parsed = await callGeminiStructured<Partial<AgentAnalysisReply>>(systemPrompt, schema);
+  if (parsed?.answer) {
+    return {
+      id: `gem_${Date.now()}`,
+      question,
+      language,
+      engine: 'gemini',
+      answer: parsed.answer,
+      speak_text: parsed.speak_text || parsed.answer || fallback.speak_text,
+      recommended_action: parsed.recommended_action || fallback.recommended_action,
+      route: parsed.route || fallback.route,
+      chart: parsed.chart && parsed.chart.data?.length ? parsed.chart : fallback.chart,
+      rows: parsed.rows && parsed.rows.length ? parsed.rows : fallback.rows,
+    };
   }
 
   if (language !== 'en') {
@@ -446,6 +581,153 @@ ${JSON.stringify(ctx)}`;
       speak_text: txSpeak.translatedText,
       recommended_action: txAct.translatedText,
     };
+  }
+  return fallback;
+}
+
+/**
+ * Performs deep Gemini 3 AI analysis on ONE clicked customer's complete purchase timeline,
+ * frequency, top items, last purchased bill, 60d churn root-cause, and Sunday->Saturday WhatsApp offer plan.
+ */
+export async function analyzeCustomerWithAi(
+  customer: HighValueCustomer,
+  language: LanguageCode
+): Promise<CustomerAiAnalysisResult> {
+  const history = customer.purchase_history || [];
+  const lastBill = history[0];
+  const earlierBills = history.slice(1);
+  const avgEarlierBill = earlierBills.length
+    ? Math.round(earlierBills.reduce((s, b) => s + b.total_inr, 0) / earlierBills.length)
+    : customer.avg_bill_inr;
+  const avgEarlierDiscount = earlierBills.length
+    ? Math.round(earlierBills.reduce((s, b) => s + b.discount_inr, 0) / earlierBills.length)
+    : 0;
+
+  const isChurned = customer.days_since_last_visit >= 55;
+  const isMissed = customer.cadence_status === 'missed_expected_next_saturday';
+  const topNames = (customer.top_items_purchased || []).slice(0, 3).map((t) => `${t.name} (₹${t.total_spend_inr})`).join(', ');
+  const lastBasketText = lastBill
+    ? `${lastBill.date} (${lastBill.weekday}) — ₹${lastBill.total_inr}: ${lastBill.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}`
+    : `${customer.days_since_last_visit} days ago`;
+
+  const deterministicFallback: CustomerAiAnalysisResult = {
+    engine: 'analytics_fallback',
+    headline: isChurned
+      ? `2-Month Absence Alert (${customer.days_since_last_visit}d since last visit)`
+      : isMissed
+      ? `Missed Expected ${customer.preferred_visit_day || 'Sunday'} — Next Saturday Follow-Up`
+      : `${customer.preferred_visit_day || 'Weekly'} Regular (${customer.preferred_day_share_pct || 75}% pattern)`,
+    why_stopped_or_cadence_reason: isChurned
+      ? `${customer.name} used to average ₹${avgEarlierBill}/bill on staples & household items (avg ₹${avgEarlierDiscount} discount). On their final visit ${customer.days_since_last_visit} days ago (${lastBill?.date || ''}), basket dropped to ₹${lastBill?.total_inr || customer.avg_bill_inr} with ₹0 discount and no core staples — strong indicator of competitor switch after discount removal or price hike.`
+      : isMissed
+      ? `Normally shops every ~${customer.avg_gap_days || 7} days (${customer.preferred_visit_day || 'Sunday'}), but skipped their expected visit window (${customer.days_since_last_visit}d ago). Triggering escalated Next Saturday win-back incentive keeps the household habit intact.`
+      : `Shops reliably every ~${customer.avg_gap_days || 7} days on ${customer.preferred_visit_day || 'Sunday'} (${customer.preferred_day_share_pct || 80}% consistency). Send a tailored Saturday WhatsApp coupon tomorrow to lock in Sunday's full basket.`,
+    last_purchase_breakdown: lastBasketText,
+    saturday_whatsapp_plan: isChurned
+      ? `Send urgent Win-Back Coupon (${customer.coupon_code}) immediately on WhatsApp, then remind again on Saturday morning.`
+      : isMissed
+      ? `Customer missed expected ${customer.preferred_visit_day || 'Sunday'}. Schedule escalated Next Saturday WhatsApp reminder with code ${customer.coupon_code}.`
+      : `Send personalized Saturday morning WhatsApp message ahead of expected ${customer.preferred_visit_day || 'Sunday'} visit with code ${customer.coupon_code}.`,
+    recommended_action: customer.coupon_offer_text || `Send coupon ${customer.coupon_code} on WhatsApp`,
+    coupon_code: customer.coupon_code || 'BIZ10',
+    personalized_offer: customer.coupon_offer_text || '10% OFF favorite items',
+    whatsapp_message: buildCustomerWhatsAppMessage(customer),
+    speak_text: `${customer.name} spent ${customer.total_spend_inr} rupees across ${customer.visits_90d} visits. Send coupon ${customer.coupon_code} on WhatsApp.`,
+  };
+
+  const prompt = `You are Bizlytics Customer Retention AI analyzing ONE supermarket shopper in ${LANG_NAMES[language] || 'English'}.
+Use ONLY the exact bill data below. Be concrete and practical for a shop owner:
+- If days_since_last_visit >= 55 (~2 months ago), diagnose WHY they stopped buying by comparing earlier bills (avg ₹${avgEarlierBill}, discount ₹${avgEarlierDiscount}) vs their last bill, missing staple items, or cadence break.
+- If they regularly come on ${customer.preferred_visit_day || 'Sunday'} and are due soon -> craft a Saturday WhatsApp coupon plan.
+- If they missed their expected Sunday -> craft a Next Saturday follow-up coupon plan & WhatsApp message.
+- Keep "coupon_code" exact: "${customer.coupon_code}".
+- Write a warm ready-to-send "whatsapp_message" mentioning their favorite items (${topNames}) and coupon "${customer.coupon_code}".
+
+CUSTOMER PROFILE & BILL HISTORY:
+${JSON.stringify({
+    name: customer.name,
+    visits_90d: customer.visits_90d,
+    total_spend_inr: customer.total_spend_inr,
+    avg_bill_inr: customer.avg_bill_inr,
+    avg_gap_days: customer.avg_gap_days,
+    days_since_last_visit: customer.days_since_last_visit,
+    preferred_visit_day: customer.preferred_visit_day,
+    preferred_day_share_pct: customer.preferred_day_share_pct,
+    cadence_status: customer.cadence_status,
+    coupon_code: customer.coupon_code,
+    top_items_purchased: customer.top_items_purchased?.slice(0, 5),
+    recent_bills_newest_first: history.slice(0, 8),
+  })}`;
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      headline: { type: 'STRING' },
+      why_stopped_or_cadence_reason: { type: 'STRING' },
+      last_purchase_breakdown: { type: 'STRING' },
+      saturday_whatsapp_plan: { type: 'STRING' },
+      recommended_action: { type: 'STRING' },
+      coupon_code: { type: 'STRING' },
+      personalized_offer: { type: 'STRING' },
+      whatsapp_message: { type: 'STRING' },
+      speak_text: { type: 'STRING' },
+    },
+    required: [
+      'headline',
+      'why_stopped_or_cadence_reason',
+      'last_purchase_breakdown',
+      'saturday_whatsapp_plan',
+      'recommended_action',
+      'coupon_code',
+      'personalized_offer',
+      'whatsapp_message',
+      'speak_text',
+    ],
+  };
+
+  const parsed = await callGeminiStructured<Omit<CustomerAiAnalysisResult, 'engine'>>(prompt, schema);
+  if (parsed?.why_stopped_or_cadence_reason) {
+    return { engine: 'gemini', ...parsed };
+  }
+  return deterministicFallback;
+}
+
+/**
+ * Generates an inline Gemini 3 live AI insight strip for any module page (Inventory, Sales, Profit, Forecast, Products, Suppliers, Overview).
+ */
+export async function runPageAiBrief(
+  moduleName: string,
+  liveMetrics: unknown,
+  language: LanguageCode
+): Promise<PageAiBriefResult> {
+  const fallback: PageAiBriefResult = {
+    engine: 'analytics_fallback',
+    summary: `Live analytics computed for ${moduleName}. Review highlighted risk SKUs and high-margin movers below.`,
+    key_driver: 'Calculated from current store POS ledger and stock balances.',
+    recommended_action: `Open the Bizlytics AI Agent to ask specific questions or chart ${moduleName} trends.`,
+    speak_text: `Analyzed live ${moduleName} data. Open the side AI Agent to inspect specific charts and recommendations.`,
+  };
+
+  const prompt = `You are Bizlytics AI Business Analyst reviewing the live "${moduleName}" screen for a Kerala supermarket owner in ${LANG_NAMES[language] || 'English'}.
+Using ONLY the JSON numbers below, write a crisp summary (max 2 sentences), identify 1 specific data driver, and give 1 concrete store action in plain language (₹).
+
+LIVE MODULE METRICS:
+${JSON.stringify(liveMetrics).slice(0, 6000)}`;
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      summary: { type: 'STRING' },
+      key_driver: { type: 'STRING' },
+      recommended_action: { type: 'STRING' },
+      speak_text: { type: 'STRING' },
+    },
+    required: ['summary', 'key_driver', 'recommended_action', 'speak_text'],
+  };
+
+  const parsed = await callGeminiStructured<Omit<PageAiBriefResult, 'engine'>>(prompt, schema);
+  if (parsed?.summary) {
+    return { engine: 'gemini', ...parsed };
   }
   return fallback;
 }

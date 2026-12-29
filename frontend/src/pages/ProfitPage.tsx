@@ -10,7 +10,7 @@ import {
 } from 'recharts';
 import type { OverviewPeriod } from '@contracts/types';
 import { useOverviewSummary, useProfitIntelligence } from '@/api/hooks';
-import { ChartWrapper, RecommendationPanel, StatCard, StateBoundary } from '@/components/ui';
+import { AiPageBar, ChartWrapper, RecommendationPanel, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact } from '@/utils/formatters';
 
 export function ProfitPage() {
@@ -66,6 +66,18 @@ export function ProfitPage() {
               ))}
             </div>
           </div>
+
+          <AiPageBar
+            moduleTitle={`Profit & Margins (${period.toUpperCase()})`}
+            liveData={{
+              period,
+              summary: data.summary,
+              top_profit_categories: data.category_profits.slice(0, 5),
+              declining_margins: data.declining_margin_products.slice(0, 4),
+              slow_capital_total: data.summary.slow_moving_capital_inr,
+            }}
+            sideAgentPrompt="Compare category profit margins and find why profit dropped with a graph"
+          />
 
           {/* 6 KPI Strip */}
           <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">

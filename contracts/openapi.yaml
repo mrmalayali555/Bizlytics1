@@ -1373,6 +1373,55 @@ components:
         description:
           type: string
 
+    CustomerBillLineItem:
+      type: object
+      required: [name, qty, amount_inr]
+      properties:
+        name:
+          type: string
+        qty:
+          type: number
+        amount_inr:
+          type: integer
+
+    CustomerPurchaseBill:
+      type: object
+      required: [bill_id, date, weekday, total_inr, discount_inr, items]
+      properties:
+        bill_id:
+          type: string
+        date:
+          type: string
+        weekday:
+          type: string
+        total_inr:
+          type: integer
+        discount_inr:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomerBillLineItem'
+
+    CustomerPurchasedItem:
+      type: object
+      required: [product_id, name, category, total_qty, total_spend_inr, buy_count, last_bought_date]
+      properties:
+        product_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        total_qty:
+          type: number
+        total_spend_inr:
+          type: integer
+        buy_count:
+          type: integer
+        last_bought_date:
+          type: string
+
     HighValueCustomer:
       type: object
       required: [customer_id, name, phone_e164, segment, visits_90d, total_spend_inr, avg_bill_inr, days_since_last_visit, favorite_category]
@@ -1395,6 +1444,34 @@ components:
           type: integer
         favorite_category:
           type: string
+        preferred_visit_day:
+          type: string
+        preferred_day_share_pct:
+          type: integer
+        avg_gap_days:
+          type: number
+        last_visit_date:
+          type: string
+        next_expected_visit:
+          type: string
+        cadence_status:
+          type: string
+          enum: [due_sunday_saturday_offer, missed_expected_next_saturday, churned_60d, active_regular]
+        coupon_code:
+          type: string
+        coupon_offer_text:
+          type: string
+        whatsapp_campaign_stage:
+          type: string
+          enum: [ready_saturday_send, missed_followup_next_sat, churn_recovery_ready, sent]
+        top_items_purchased:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomerPurchasedItem'
+        purchase_history:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomerPurchaseBill'
 
     MarketBasketPair:
       type: object

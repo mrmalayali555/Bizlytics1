@@ -13,7 +13,7 @@ import {
   Wheat,
 } from 'lucide-react';
 import { useInventoryOverview } from '@/api/hooks';
-import { StatCard, StateBoundary } from '@/components/ui';
+import { AiPageBar, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatShortDate } from '@/utils/formatters';
 
 const CATEGORY_ICON_MAP: Record<string, { icon: typeof Wheat; box: string }> = {
@@ -97,6 +97,23 @@ export function ProductsPage() {
               <span>Import POS Sheet</span>
             </Link>
           </div>
+
+          <AiPageBar
+            moduleTitle={`Catalog (${selectedCat} / ${statusFilter})`}
+            liveData={{
+              matched_skus: filteredItems.length,
+              category_filter: selectedCat,
+              status_filter: statusFilter,
+              sample_skus: filteredItems.slice(0, 6).map((i) => ({
+                name: i.name,
+                cost: i.purchase_cost_inr,
+                price: i.selling_price_inr,
+                days_since_last_sale: i.days_since_last_sale,
+                status: i.status,
+              })),
+            }}
+            sideAgentPrompt="I want to remove some items which are least selling and low-margin products"
+          />
 
           {/* 4 Metric Cards */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

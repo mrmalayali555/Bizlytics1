@@ -15,6 +15,9 @@ interface AppStateContextValue {
   activeRole: UserRole;
   setActiveRole: (role: UserRole) => void;
   isMockMode: boolean;
+  pendingAgentPrompt: { id: number; prompt: string } | null;
+  triggerAiAgent: (prompt: string) => void;
+  clearPendingAgentPrompt: () => void;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -23,6 +26,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [token, setTokenState] = useState<string | null>(() => getAuthToken());
   const [previewMode, setPreviewMode] = useState<ScreenPreviewMode>('normal');
   const [activeRole, setActiveRole] = useState<UserRole>('owner');
+  const [pendingAgentPrompt, setPendingAgentPrompt] = useState<{ id: number; prompt: string } | null>(null);
 
   const loginWithToken = (nextToken: string) => {
     setAuthToken(nextToken);
@@ -32,6 +36,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const logout = () => {
     setAuthToken(null);
     setTokenState(null);
+  };
+
+  const triggerAiAgent = (prompt: string) => {
+    setPendingAgentPrompt({ id: Date.now(), prompt });
+  };
+
+  const clearPendingAgentPrompt = () => {
+    setPendingAgentPrompt(null);
   };
 
   return (
@@ -45,6 +57,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         activeRole,
         setActiveRole,
         isMockMode: IS_MOCK_MODE,
+        pendingAgentPrompt,
+        triggerAiAgent,
+        clearPendingAgentPrompt,
       }}
     >
       {children}

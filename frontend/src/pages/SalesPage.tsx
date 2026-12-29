@@ -12,7 +12,7 @@ import {
 } from 'recharts';
 import type { OverviewPeriod } from '@contracts/types';
 import { useOverviewSummary } from '@/api/hooks';
-import { ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
+import { AiPageBar, ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
 export function SalesPage() {
@@ -38,6 +38,17 @@ export function SalesPage() {
     >
       {data && (
         <div className="flex flex-col gap-6">
+          <AiPageBar
+            moduleTitle={`Sales Performance (${period.toUpperCase()})`}
+            liveData={{
+              period,
+              kpis: data.kpis,
+              top_categories: data.top_categories.slice(0, 5),
+              top_products: data.best_performing_products.slice(0, 5),
+            }}
+            sideAgentPrompt="Analyze sales velocity and top revenue categories with a graph"
+          />
+
           {/* Top 4 KPIs */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, Truck } from 'lucide-react';
 import { useInventoryOverview } from '@/api/hooks';
-import { StatCard, StateBoundary } from '@/components/ui';
+import { AiPageBar, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR } from '@/utils/formatters';
 
 export function SuppliersPage() {
@@ -77,6 +77,22 @@ export function SuppliersPage() {
               </button>
             </div>
           )}
+
+          <AiPageBar
+            moduleTitle={`Suppliers (${activeSupplier?.name || 'All'})`}
+            liveData={{
+              total_suppliers: suppliers.length,
+              avg_lead_days: avgLead,
+              recommended_po_total_inr: data.summary.recommended_po_total_inr,
+              top_suppliers: suppliers.slice(0, 4).map((s) => ({
+                name: s.name,
+                lead_days: s.leadTimeDays,
+                urgent_skus: s.urgentCount,
+                po_inr: s.recommendedPoInr,
+              })),
+            }}
+            sideAgentPrompt="Which suppliers have urgent reorders and longest lead times? Show a graph."
+          />
 
           {/* Top 4 KPIs */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -12,7 +12,7 @@ import { CheckCircle2, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import type { InventoryFilter } from '@contracts/types';
 import { useInventoryOverview } from '@/api/hooks';
-import { ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
+import { AiPageBar, ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact, formatShortDate } from '@/utils/formatters';
 
 export function InventoryPage() {
@@ -73,6 +73,28 @@ export function InventoryPage() {
               </button>
             </div>
           )}
+
+          {/* Live AI Analysis Bar */}
+          <AiPageBar
+            moduleTitle="Inventory & Expiry Control"
+            liveData={{
+              filter,
+              total_products: data.summary.total_products,
+              stockout_risk_count: data.summary.stockout_risk_count,
+              expired_count: data.summary.expired_count,
+              approaching_expiry_count: data.summary.approaching_expiry_count,
+              dead_stock_value_inr: data.summary.dead_stock_value_inr,
+              recommended_po_total_inr: data.summary.recommended_po_total_inr,
+              top_filtered_items: data.items.slice(0, 6).map((i) => ({
+                name: i.name,
+                stock: i.current_stock,
+                cover_days: i.days_of_cover,
+                reorder_qty: i.suggested_purchase_qty,
+                status: i.status,
+              })),
+            }}
+            sideAgentPrompt="Which products should I reorder tomorrow and which dead-stock or expiring items should I clear with a graph?"
+          />
 
           {/* Top 4 KPIs */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

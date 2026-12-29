@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -28,13 +28,19 @@ import { RightAiAgentSidebar } from '@/components/layout/RightAiAgentSidebar';
 
 export function AppShell() {
   const { t, i18n } = useTranslation();
-  const { previewMode, setPreviewMode } = useAppState();
+  const { previewMode, setPreviewMode, pendingAgentPrompt } = useAppState();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
   );
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (pendingAgentPrompt) {
+      setAgentOpen(true);
+    }
+  }, [pendingAgentPrompt]);
   const location = useLocation();
   const navigate = useNavigate();
 

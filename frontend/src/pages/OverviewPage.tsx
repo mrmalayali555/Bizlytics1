@@ -16,6 +16,7 @@ import {
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import type { OverviewPeriod } from '@contracts/types';
+import { useAppState } from '@/context/AppStateContext';
 import { useAdvisorRecommendations, useInventoryOverview, useOverviewSummary } from '@/api/hooks';
 import { ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
@@ -23,6 +24,7 @@ import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters'
 const DONUT_COLORS = ['#172554', '#4F46E5', '#0F9D8A', '#CBD5E1'];
 
 export function OverviewPage() {
+  const { triggerAiAgent } = useAppState();
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
 
   const overviewQ = useOverviewSummary(period);
@@ -313,9 +315,13 @@ export function OverviewPage() {
                     Bizlytics AI Insights &amp; Store Alerts
                   </h3>
                 </div>
-                <Link to="/advisor" className="text-[12px] font-semibold text-accent hover:underline">
-                  Ask Bizlytics
-                </Link>
+                <button
+                  type="button"
+                  onClick={() => triggerAiAgent('Analyze our live store overview, customer retention, slow-moving stock, and profit priorities with a chart')}
+                  className="text-[12px] font-semibold text-accent hover:underline"
+                >
+                  Ask Bizlytics AI →
+                </button>
               </header>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
