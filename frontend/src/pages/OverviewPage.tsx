@@ -17,6 +17,7 @@ import {
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import type { OverviewPeriod } from '@contracts/types';
+import { useAppState } from '@/context/AppStateContext';
 import { useAdvisorRecommendations, useInventoryOverview, useOverviewSummary } from '@/api/hooks';
 import {
   ChartContainer,
@@ -49,6 +50,7 @@ const weeklyConfig: ChartConfig = {
 };
 
 export function OverviewPage() {
+  const { triggerAiAgent } = useAppState();
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
 
   const overviewQ = useOverviewSummary(period);
@@ -363,9 +365,13 @@ export function OverviewPage() {
                     Bizlytics AI Insights &amp; Store Alerts
                   </h3>
                 </div>
-                <Link to="/advisor" className="text-[12px] font-semibold text-accent hover:underline">
-                  Ask Bizlytics
-                </Link>
+                <button
+                  type="button"
+                  onClick={() => triggerAiAgent('Analyze our live store overview, customer retention, slow-moving stock, and profit priorities with a chart')}
+                  className="text-[12px] font-semibold text-accent hover:underline"
+                >
+                  Ask Bizlytics AI →
+                </button>
               </header>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

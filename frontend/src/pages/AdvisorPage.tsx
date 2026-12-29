@@ -10,6 +10,7 @@ import {
   useRespondAdvisorAction,
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
+import { isGeminiConfigured, runStoreAiAgent } from '@/services/geminiAgent';
 import { isSarvamConfigured, playTtsAudio, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
 import {
   AdvisorProviderSettings,
@@ -75,6 +76,25 @@ export function AdvisorPage() {
       language: lang,
       ...aiSettings.requestFields,
     });
+    if (isGeminiConfigured()) {
+      const liveAi = await runStoreAiAgent(clean, lang);
+      setThread((prev) => [
+        ...prev,
+        {
+          ...res,
+          ai_engine: liveAi.engine,
+          is_fallback: liveAi.engine !== 'gemini',
+          answer: liveAi.answer,
+          recommendation: {
+            ...res.recommendation,
+            observed: liveAi.answer,
+            recommended_action: liveAi.recommended_action,
+            route: liveAi.route || res.recommendation.route,
+          },
+        },
+      ]);
+      return;
+    }
     let answerText = res.answer;
     if (lang !== 'en' && sarvamReady) {
       const tx = await translateWithSarvam(res.answer, lang, 'en');

@@ -1,8 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { Info, Search } from 'lucide-react';
-import { useCustomerIntelligence } from '@/api/hooks';
 import {
+  CalendarClock,
+  Info,
+  RotateCcw,
+  Search,
+  Shuffle,
+  Sparkles,
+  UserPlus,
+} from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import type { HighValueCustomer } from '@contracts/types';
+import { queryKeys, useCustomerIntelligence } from '@/api/hooks';
+import { CustomerDetailAnalyzer } from '@/components/customers/CustomerDetailAnalyzer';
+import {
+  AiPageBar,
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
@@ -13,25 +26,112 @@ import {
   WhatsAppButton,
   type ChartConfig,
 } from '@/components/ui';
+import {
+  buildCustomerWhatsAppMessage,
+  buildRandomCustomer,
+  generateRandomCustomersCohort,
+  getLiveCustomers,
+  isUsingRandomCustomerCohort,
+  resetLiveCustomers,
+  saveLiveCustomers,
+} from '@/services/customerIntelligenceEngine';
 import { formatINR } from '@/utils/formatters';
 
 const basketConfig: ChartConfig = {
   confidence_pct: { label: 'Confidence', color: '#0F9D8A' },
 };
 
+type CadenceFilter = 'all' | 'saturday_queue' | 'missed_sunday' | 'churned_60d';
+
 export function CustomersPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [cadenceFilter, setCadenceFilter] = useState<CadenceFilter>('all');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(
+    () => searchParams.get('customer')
+  );
+  const inspectorRef = useRef<HTMLDivElement | null>(null);
+
   const custQ = useCustomerIntelligence();
   const data = custQ.data;
   const isEmpty = !custQ.isLoading && !custQ.isError && (!data || !data.customer_data_available);
+  const usingRandom = isUsingRandomCustomerCohort();
+
+  useEffect(() => {
+    const paramId = searchParams.get('customer');
+    if (paramId) setSelectedCustomerId(paramId);
+  }, [searchParams]);
+
+  const customers = data?.high_value_customers || [];
+
+  const counts = useMemo(() => {
+    return {
+      saturday: customers.filter((c) => c.cadence_status === 'due_sunday_saturday_offer').length,
+      missed: customers.filter((c) => c.cadence_status === 'missed_expected_next_saturday').length,
+      churned: customers.filter((c) => c.cadence_status === 'churned_60d' || c.days_since_last_visit >= 55).length,
+    };
+  }, [customers]);
 
   const filteredCustomers = useMemo(() => {
-    if (!data) return [];
     const q = search.trim().toLowerCase();
-    return data.high_value_customers.filter(
-      (c) => !q || c.name.toLowerCase().includes(q) || c.phone_e164.includes(q) || c.favorite_category.toLowerCase().includes(q)
-    );
-  }, [data, search]);
+    return customers.filter((c) => {
+      const matchQuery =
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.phone_e164.includes(q) ||
+        c.favorite_category.toLowerCase().includes(q) ||
+        (c.coupon_code || '').toLowerCase().includes(q);
+      if (!matchQuery) return false;
+      if (cadenceFilter === 'saturday_queue') return c.cadence_status === 'due_sunday_saturday_offer';
+      if (cadenceFilter === 'missed_sunday') return c.cadence_status === 'missed_expected_next_saturday';
+      if (cadenceFilter === 'churned_60d') return c.cadence_status === 'churned_60d' || c.days_since_last_visit >= 55;
+      return true;
+    });
+  }, [customers, search, cadenceFilter]);
+
+  const selectedCustomer = useMemo(
+    () => customers.find((c) => c.customer_id === selectedCustomerId) || null,
+    [customers, selectedCustomerId]
+  );
+
+  const selectCustomer = (c: HighValueCustomer) => {
+    setSelectedCustomerId(c.customer_id);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('customer', c.customer_id);
+      return next;
+    });
+    setTimeout(() => {
+      inspectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+  };
+
+  const handleGenerateRandomCohort = () => {
+    const cohort = generateRandomCustomersCohort(8);
+    setSelectedCustomerId(cohort[0]?.customer_id || null);
+    void qc.invalidateQueries({ queryKey: queryKeys.customers });
+  };
+
+  const handleAddRandomCustomer = () => {
+    const cur = getLiveCustomers();
+    const added = buildRandomCustomer();
+    saveLiveCustomers([added, ...cur], true);
+    setSelectedCustomerId(added.customer_id);
+    void qc.invalidateQueries({ queryKey: queryKeys.customers });
+  };
+
+  const handleResetDefault = () => {
+    const seeded = resetLiveCustomers();
+    setSelectedCustomerId(seeded[0]?.customer_id || null);
+    void qc.invalidateQueries({ queryKey: queryKeys.customers });
+  };
+
+  const handleUpdateCustomer = (updated: HighValueCustomer) => {
+    const cur = getLiveCustomers().map((c) => (c.customer_id === updated.customer_id ? updated : c));
+    saveLiveCustomers(cur, usingRandom);
+    void qc.invalidateQueries({ queryKey: queryKeys.customers });
+  };
 
   const totalSegRev = Math.max(
     1,
@@ -48,13 +148,67 @@ export function CustomersPage() {
     >
       {data && (
         <div className="flex flex-col gap-6">
-          {/* Honest Coverage Notice */}
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-card px-4 py-2.5 text-[12px] text-text-secondary">
-            <Info className="h-4 w-4 shrink-0 text-accent" />
-            <span>
-              <strong className="text-on-surface">Customer Data Coverage:</strong> {data.customer_coverage_pct}% of POS bills include a loyalty phone/ID; anonymous walk-in bills are excluded rather than invented.
-            </span>
+          {/* Random Cohort Controls & Honest Coverage Notice */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-card px-4 py-3">
+            <div className="flex items-center gap-2 text-[12px] text-text-secondary min-w-0">
+              <Info className="h-4 w-4 shrink-0 text-accent" />
+              <span>
+                <strong className="text-on-surface">
+                  {usingRandom ? 'Live Random Shopper Cohort Active:' : 'Customer Data Coverage:'}
+                </strong>{' '}
+                Click any customer below to inspect purchase bills, frequency, 2-month churn AI root-cause, and Saturday→Sunday WhatsApp coupons.
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleGenerateRandomCohort}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-accent transition-colors"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span>Generate Random Customers</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleAddRandomCustomer}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-on-surface hover:border-accent"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>+ Add Random User</span>
+              </button>
+              {usingRandom && (
+                <button
+                  type="button"
+                  onClick={handleResetDefault}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[12px] font-medium text-text-secondary hover:text-on-surface"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Live AI Analysis Bar Over Current Customer Cohort */}
+          <AiPageBar
+            moduleTitle="Customer Retention & WhatsApp Coupons"
+            liveData={{
+              total_customers_tracked: customers.length,
+              due_sunday_saturday_offers: counts.saturday,
+              missed_sunday_next_saturday: counts.missed,
+              churned_60d: counts.churned,
+              customers_preview: customers.map((c) => ({
+                name: c.name,
+                preferred_day: c.preferred_visit_day,
+                days_since_last: c.days_since_last_visit,
+                spend_inr: c.total_spend_inr,
+                coupon: c.coupon_code,
+                cadence_status: c.cadence_status,
+              })),
+            }}
+            sideAgentPrompt="Analyze our Sunday customers for Saturday coupons, missed Sundays for Next Saturday, and 2-month churned shoppers"
+          />
 
           {/* 5 Top Metrics */}
           <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
@@ -64,30 +218,211 @@ export function CustomersPage() {
               helperText="Registered phone / loyalty"
             />
             <StatCard
-              label="New Customers (30D)"
-              value={data.summary.new_customers.toLocaleString('en-IN')}
-              valueTone="accent"
-              helperText="First purchase in last 30d"
+              label="Saturday → Sunday Queue"
+              value={`${counts.saturday}`}
+              valueTone="teal"
+              helperText="Sunday regulars due tomorrow"
             />
             <StatCard
-              label="Repeat Customers"
-              value={data.summary.repeat_customers.toLocaleString('en-IN')}
-              helperText={`${Math.round(
-                (data.summary.repeat_customers / Math.max(1, data.summary.total_identified_customers)) * 100
-              )}% of active base`}
+              label="Missed Sun → Next Sat"
+              value={`${counts.missed}`}
+              valueTone="warning"
+              helperText="Need Next Saturday follow-up"
+            />
+            <StatCard
+              label="Inactive 2 Months (60d+)"
+              value={`${counts.churned}`}
+              valueTone="error"
+              helperText="High churn win-back targets"
             />
             <StatCard
               label="Avg Basket Value"
               value={formatINR(data.summary.avg_purchase_value_inr)}
-              helperText="Per loyalty bill"
-            />
-            <StatCard
-              label="Avg Purchase Frequency"
-              value={`${data.summary.avg_purchase_frequency_30d}×`}
-              valueTone="teal"
-              helperText="Visits per 30 days"
+              helperText={`${data.summary.avg_purchase_frequency_30d}× avg visits/30d`}
             />
           </section>
+
+          {/* Clickable Customers Table with Filter Pills */}
+          <section className="card-surface overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+              <div className="space-y-1">
+                <h3 className="text-[15px] font-semibold text-on-surface flex items-center gap-2">
+                  <CalendarClock className="h-4 w-4 text-accent" />
+                  <span>Customer Directory &amp; Behavioral Cadence (Click Any User to Analyze)</span>
+                </h3>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {[
+                    { id: 'all', label: `All (${customers.length})` },
+                    { id: 'saturday_queue', label: `Saturday Offers -> Sun (${counts.saturday})` },
+                    { id: 'missed_sunday', label: `Missed Sun -> Next Sat (${counts.missed})` },
+                    { id: 'churned_60d', label: `Came 2 Months Ago (${counts.churned})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setCadenceFilter(tab.id as CadenceFilter)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                        cadenceFilter === tab.id
+                          ? 'bg-primary text-white'
+                          : 'border border-border bg-surface text-on-surface-subtle hover:border-accent'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, phone, coupon..."
+                  className="w-full rounded-lg border border-border bg-surface pl-9 pr-3 py-1.5 text-[13px]"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse text-left text-[13px]">
+                <thead className="border-b border-border bg-surface-subtle text-[12px] font-semibold text-on-surface-subtle">
+                  <tr>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Visit Day &amp; Cadence</th>
+                    <th className="px-4 py-3 text-right">Frequency</th>
+                    <th className="px-4 py-3 text-right">Total Spend</th>
+                    <th className="px-4 py-3">Last Visit</th>
+                    <th className="px-4 py-3">Coupon</th>
+                    <th className="px-4 py-3 text-right">Analyze / WhatsApp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {filteredCustomers.map((c) => {
+                    const isSelected = c.customer_id === selectedCustomer?.customer_id;
+                    const isChurned = c.cadence_status === 'churned_60d' || c.days_since_last_visit >= 55;
+                    const isMissed = c.cadence_status === 'missed_expected_next_saturday';
+                    return (
+                      <tr
+                        key={c.customer_id}
+                        onClick={() => selectCustomer(c)}
+                        className={`cursor-pointer transition-colors ${
+                          isSelected ? 'bg-accent-soft/60' : 'hover:bg-surface'
+                        }`}
+                      >
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-on-surface">{c.name}</p>
+                          <p className="text-[11px] text-text-secondary">
+                            {c.phone_e164} · {c.favorite_category}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              isChurned
+                                ? 'bg-error-soft text-on-error-soft'
+                                : isMissed
+                                ? 'bg-warning-soft text-on-warning-soft'
+                                : c.preferred_visit_day === 'Sunday'
+                                ? 'bg-success-soft text-on-success-soft'
+                                : 'bg-accent-soft text-on-accent-soft'
+                            }`}
+                          >
+                            {isChurned
+                              ? 'Inactive 60d+ (Churn Risk)'
+                              : isMissed
+                              ? 'Missed Sun → Next Sat Offer'
+                              : c.preferred_visit_day === 'Sunday'
+                              ? 'Sunday Regular → Sat Offer'
+                              : c.segment}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          <span className="font-semibold">{c.visits_90d}×</span>{' '}
+                          <span className="text-[11px] text-text-secondary">({c.avg_gap_days || 7}d gap)</span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                          {formatINR(c.total_spend_inr)}
+                          <p className="text-[11px] font-normal text-text-secondary">
+                            Avg {formatINR(c.avg_bill_inr)}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 tabular-nums">
+                          <span className={isChurned ? 'font-bold text-error' : isMissed ? 'font-semibold text-warning' : 'text-on-surface'}>
+                            {c.days_since_last_visit}d ago
+                          </span>
+                          {c.last_visit_date && (
+                            <p className="text-[11px] text-text-secondary">{c.last_visit_date}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="rounded bg-surface-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                            {c.coupon_code || 'VIP10'}
+                          </span>
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => selectCustomer(c)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-accent bg-white px-2.5 py-1.5 text-[11px] font-semibold text-accent hover:bg-accent-soft"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              <span>Analyze</span>
+                            </button>
+                            <WhatsAppButton
+                              phone={c.phone_e164}
+                              message={buildCustomerWhatsAppMessage(c)}
+                              label="WhatsApp"
+                              className="py-1.5 px-2.5 text-[11px]"
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Click-Through Customer 360 AI Deep-Dive Inspector */}
+          <div ref={inspectorRef}>
+            {selectedCustomer ? (
+              <CustomerDetailAnalyzer
+                customer={selectedCustomer}
+                onClose={() => {
+                  setSelectedCustomerId(null);
+                  setSearchParams((prev) => {
+                    const next = new URLSearchParams(prev);
+                    next.delete('customer');
+                    return next;
+                  });
+                }}
+                onUpdateCustomer={handleUpdateCustomer}
+              />
+            ) : (
+              <div className="rounded-xl border border-dashed border-border-strong bg-surface-card p-5 text-center space-y-2">
+                <p className="text-[13px] font-semibold text-on-surface">
+                  Select any customer row above (or click &ldquo;Analyze&rdquo;) to inspect their itemized bills, purchase frequency, 2-month churn diagnosis, and Saturday→Sunday WhatsApp coupon!
+                </p>
+                {customers[0] && (
+                  <button
+                    type="button"
+                    onClick={() => selectCustomer(customers[0])}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-[12px] font-semibold text-white hover:opacity-95"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Inspect {customers[0].name} Now</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* RFM Segments (left) + Market Basket Chart & Pairs (right) */}
           <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -171,75 +506,6 @@ export function CustomersPage() {
                   </div>
                 ))}
               </div>
-            </div>
-          </section>
-
-          {/* Top Customers Table */}
-          <section className="card-surface overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-              <h3 className="text-[15px] font-semibold text-on-surface">Top Customers by Purchase Value</h3>
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search customer name or phone..."
-                  className="w-full rounded-lg border border-border bg-surface pl-9 pr-3 py-1.5 text-[13px]"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
-                <thead className="border-b border-border bg-surface-subtle text-[12px] font-semibold text-on-surface-subtle">
-                  <tr>
-                    <th className="px-4 py-3">Customer Name</th>
-                    <th className="px-4 py-3">Segment</th>
-                    <th className="px-4 py-3 text-right">Purchase Frequency</th>
-                    <th className="px-4 py-3 text-right">Total Spend (90D)</th>
-                    <th className="px-4 py-3">Last Visit</th>
-                    <th className="px-4 py-3 text-right">WhatsApp</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filteredCustomers.map((c) => (
-                    <tr key={c.customer_id} className="hover:bg-surface">
-                      <td className="px-4 py-3 font-semibold text-on-surface">
-                        {c.name} <span className="font-normal text-text-secondary">({c.phone_e164})</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            c.segment.includes('Inactive')
-                              ? 'bg-warning-soft text-on-warning-soft'
-                              : c.segment.includes('Weekly')
-                              ? 'bg-success-soft text-on-success-soft'
-                              : 'bg-accent-soft text-on-accent-soft'
-                          }`}
-                        >
-                          {c.segment}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">{c.visits_90d} visits</td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                        {formatINR(c.total_spend_inr)}
-                      </td>
-                      <td className="px-4 py-3 text-text-secondary tabular-nums">
-                        {c.days_since_last_visit}d ago
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <WhatsAppButton
-                          phone={c.phone_e164}
-                          message={`Namaskaram ${c.name}, Malabar Fresh Mart has fresh ${c.favorite_category} arrivals this week!`}
-                          label="WhatsApp"
-                          className="py-1.5 px-3 text-xs"
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           </section>
 

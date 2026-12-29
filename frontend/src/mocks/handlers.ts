@@ -13,6 +13,7 @@ import forecastDemandJson from '@mock-data/forecast-demand.json';
 import customersIntelligenceJson from '@mock-data/customers-intelligence.json';
 import profitIntelligenceJson from '@mock-data/profit-intelligence.json';
 import advisorRecommendationsJson from '@mock-data/advisor-recommendations.json';
+import { buildLiveCustomerIntelligenceResponse } from '@/services/customerIntelligenceEngine';
 import type {
   ActionRespondRequest,
   ActionStatus,
@@ -494,7 +495,7 @@ function makeHandlers(prefix: string) {
         empty.basket_associations = [];
         return HttpResponse.json(empty, { status: 200 });
       }
-      return HttpResponse.json(clone(customersIntelligenceJson), { status: 200 });
+      return HttpResponse.json(buildLiveCustomerIntelligenceResponse(), { status: 200 });
     }),
 
     http.get(`${prefix}/profit/intelligence`, async ({ request }) => {

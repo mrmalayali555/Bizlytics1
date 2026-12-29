@@ -18,3 +18,4 @@ export {
   CUSTOM_PROVIDER,
   type AdvisorProviderSettingsState,
 } from './AdvisorProviderSettings';
+export { AiPageBar } from './AiPageBar';

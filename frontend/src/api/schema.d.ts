@@ -692,6 +692,28 @@ export interface components {
             avg_frequency_30d: number;
             description: string;
         };
+        CustomerBillLineItem: {
+            name: string;
+            qty: number;
+            amount_inr: number;
+        };
+        CustomerPurchaseBill: {
+            bill_id: string;
+            date: string;
+            weekday: string;
+            total_inr: number;
+            discount_inr: number;
+            items: components["schemas"]["CustomerBillLineItem"][];
+        };
+        CustomerPurchasedItem: {
+            product_id: string;
+            name: string;
+            category: string;
+            total_qty: number;
+            total_spend_inr: number;
+            buy_count: number;
+            last_bought_date: string;
+        };
         HighValueCustomer: {
             customer_id: string;
             name: string;
@@ -702,6 +724,19 @@ export interface components {
             avg_bill_inr: number;
             days_since_last_visit: number;
             favorite_category: string;
+            preferred_visit_day?: string;
+            preferred_day_share_pct?: number;
+            avg_gap_days?: number;
+            last_visit_date?: string;
+            next_expected_visit?: string;
+            /** @enum {string} */
+            cadence_status?: "due_sunday_saturday_offer" | "missed_expected_next_saturday" | "churned_60d" | "active_regular";
+            coupon_code?: string;
+            coupon_offer_text?: string;
+            /** @enum {string} */
+            whatsapp_campaign_stage?: "ready_saturday_send" | "missed_followup_next_sat" | "churn_recovery_ready" | "sent";
+            top_items_purchased?: components["schemas"]["CustomerPurchasedItem"][];
+            purchase_history?: components["schemas"]["CustomerPurchaseBill"][];
         };
         MarketBasketPair: {
             pair_id: string;

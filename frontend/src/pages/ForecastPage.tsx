@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import type { ForecastHorizon } from '@contracts/types';
 import { useDemandForecast, useInventoryOverview, useProductForecast } from '@/api/hooks';
 import {
+  AiPageBar,
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
@@ -81,6 +82,18 @@ export function ForecastPage() {
     >
       {data && (
         <div className="flex flex-col gap-6">
+          <AiPageBar
+            moduleTitle={`Demand Forecast (${horizon.toUpperCase()} · ${category})`}
+            liveData={{
+              horizon,
+              category,
+              total_forecast_inr: data.total_forecast_inr,
+              accuracy: data.accuracy,
+              weekday_pattern: data.weekday_pattern,
+            }}
+            sideAgentPrompt="Analyze next 7-day demand forecast and weekend peak traffic with a chart"
+          />
+
           {/* Top 4 KPIs (matching Stitch 8._forecasting) */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
