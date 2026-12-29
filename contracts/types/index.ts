@@ -15,7 +15,7 @@ export type ActionDecision = 'accept' | 'modify' | 'dismiss';
 
 export type ActionStatus = 'open' | 'accepted' | 'modified' | 'dismissed';
 
-export type OverviewPeriod = '7d' | '30d' | '90d';
+export type OverviewPeriod = '7d' | '30d' | '90d' | '365d';
 
 export type ForecastHorizon = '7d' | '30d';
 

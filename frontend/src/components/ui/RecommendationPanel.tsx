@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowRight, Check, Pencil, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import type { ActionDecision, StructuredRecommendation } from '@contracts/types';
+import type { ActionDecision, LanguageCode, StructuredRecommendation } from '@contracts/types';
+import { useTranslatedRecommendations } from '@/hooks/useTranslatedCopy';
 
 interface RecommendationPanelProps {
   recommendation: StructuredRecommendation;
@@ -24,7 +25,10 @@ export function RecommendationPanel({
   isSubmitting = false,
   onRespond,
 }: RecommendationPanelProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = (i18n.language || 'en') as LanguageCode;
+  const wrapped = useMemo(() => [recommendation], [recommendation]);
+  const [rec] = useTranslatedRecommendations(wrapped, lang);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState('');
 
@@ -33,41 +37,41 @@ export function RecommendationPanel({
       <header className="flex items-start justify-between gap-3">
         <div>
           <span className="text-[12px] font-medium text-text-secondary">
-            {recommendation.category}
+            {rec.category}
           </span>
-          <h3 className="mt-0.5 text-[15px] font-semibold text-on-surface">{recommendation.title}</h3>
+          <h3 className="mt-0.5 text-[15px] font-semibold text-on-surface">{rec.title}</h3>
         </div>
         <span
           className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium capitalize ${
-            STATUS_STYLE[recommendation.status]
+            STATUS_STYLE[rec.status]
           }`}
         >
-          {recommendation.status === 'open' ? 'Action Needed' : recommendation.status}
+          {rec.status === 'open' ? 'Action Needed' : rec.status}
         </span>
       </header>
 
       <div className="space-y-1.5 text-[13px] leading-relaxed text-on-surface-subtle">
         <p>
-          <strong className="text-on-surface">Observed:</strong> {recommendation.observed}
+          <strong className="text-on-surface">Observed:</strong> {rec.observed}
         </p>
         <p>
           <strong className="text-on-surface">Supporting figures:</strong>{' '}
-          {recommendation.supporting_data.map((m) => `${m.label}: ${m.value}`).join(' · ')}
+          {rec.supporting_data.map((m) => `${m.label}: ${m.value}`).join(' · ')}
         </p>
         <p className="text-text-secondary">
-          <strong className="text-on-surface">Why it matters:</strong> {recommendation.why_it_matters}
+          <strong className="text-on-surface">Why it matters:</strong> {rec.why_it_matters}
         </p>
         <p>
-          <strong className="text-on-surface">Expected impact:</strong> {recommendation.expected_impact}
+          <strong className="text-on-surface">Expected impact:</strong> {rec.expected_impact}
         </p>
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
         <span className="text-[12px] font-semibold text-on-teal-soft">
-          Recommended: {recommendation.recommended_action}
+          Recommended: {rec.recommended_action}
         </span>
         <Link
-          to={recommendation.route}
+          to={rec.route}
           className="inline-flex items-center gap-1 rounded-lg bg-accent-soft px-3 py-1.5 text-[12px] font-semibold text-on-accent-soft hover:bg-primary-soft"
         >
           <span>Open module</span>

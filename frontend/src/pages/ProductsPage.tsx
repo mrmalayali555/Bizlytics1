@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Apple,
+  CalendarHeart,
   Coffee,
   Cookie,
   Milk,
@@ -10,10 +11,16 @@ import {
   Snowflake,
   Sparkles,
   SprayCan,
+  TrendingUp,
   Wheat,
 } from 'lucide-react';
 import { useInventoryOverview } from '@/api/hooks';
 import { AiPageBar, StatCard, StateBoundary } from '@/components/ui';
+import {
+  evaluateAllProductsForSeason,
+  FESTIVAL_SEASONS,
+  type FestivalSeasonId,
+} from '@/services/seasonalIntelligence';
 import { formatINR, formatShortDate } from '@/utils/formatters';
 
 const CATEGORY_ICON_MAP: Record<string, { icon: typeof Wheat; box: string }> = {
@@ -32,9 +39,24 @@ export function ProductsPage() {
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
+  const [seasonId, setSeasonId] = useState<FestivalSeasonId>('diwali');
+  const [showAllRows, setShowAllRows] = useState(false);
 
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
   const data = invQ.data;
+
+  const seasonalEvaluation = useMemo(() => {
+    if (!data) return [];
+    return evaluateAllProductsForSeason(data.items, seasonId);
+  }, [data, seasonId]);
+
+  const seasonalMap = useMemo(() => {
+    const m = new Map<string, (typeof seasonalEvaluation)[number]>();
+    seasonalEvaluation.forEach((rec) => m.set(rec.product.product_id, rec));
+    return m;
+  }, [seasonalEvaluation]);
+
+  const activeSeasonCfg = FESTIVAL_SEASONS[seasonId];
 
   const expiringSet = useMemo(() => {
     const s = new Set<string>();
@@ -99,21 +121,93 @@ export function ProductsPage() {
           </div>
 
           <AiPageBar
-            moduleTitle={`Catalog (${selectedCat} / ${statusFilter})`}
+            moduleTitle={`Catalog & ${activeSeasonCfg.name} (${data.summary.total_products} SKUs)`}
             liveData={{
-              matched_skus: filteredItems.length,
-              category_filter: selectedCat,
-              status_filter: statusFilter,
-              sample_skus: filteredItems.slice(0, 6).map((i) => ({
-                name: i.name,
-                cost: i.purchase_cost_inr,
-                price: i.selling_price_inr,
-                days_since_last_sale: i.days_since_last_sale,
-                status: i.status,
+              selected_festival_season: activeSeasonCfg.name,
+              festival_headline: activeSeasonCfg.headline,
+              total_products_analyzed: data.summary.total_products,
+              stock_up_priority_count: seasonalEvaluation.filter((e) => e.priorityTag === 'Stock Up Priority').length,
+              trim_clear_count: seasonalEvaluation.filter((e) => e.priorityTag === 'Trim / Clear').length,
+              top_seasonal_winners: seasonalEvaluation.slice(0, 8).map((s) => ({
+                name: s.product.name,
+                category: s.product.category,
+                lift_pct: s.projectedSeasonalLiftPct,
+                extra_units_needed: s.recommendedExtraUnits,
+                current_stock: s.product.current_stock,
               })),
             }}
-            sideAgentPrompt="I want to remove some items which are least selling and low-margin products"
+            sideAgentPrompt={`Analyze all ${data.summary.total_products} products for ${activeSeasonCfg.name}: which sweets, snacks, staples & seasonal products should we stock more of and what should we trim? Show a graph.`}
           />
+
+          {/* Festival & Seasonality Product Analyzer (Diwali Sweets, Onam, Christmas, Vishu) */}
+          <section className="card-surface p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <CalendarHeart className="h-4 w-4 text-accent" />
+                  <h3 className="text-[15px] font-bold text-primary">
+                    Seasonal &amp; Festival Product Planner ({data.summary.total_products} SKUs Analyzed)
+                  </h3>
+                </div>
+                <p className="text-[12px] text-text-secondary">
+                  {activeSeasonCfg.headline}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(['diwali', 'onam', 'christmas', 'vishu', 'all_year'] as FestivalSeasonId[]).map((sid) => (
+                  <button
+                    key={sid}
+                    type="button"
+                    onClick={() => setSeasonId(sid)}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                      seasonId === sid
+                        ? 'bg-primary text-white'
+                        : 'border border-border bg-surface text-on-surface-subtle hover:border-accent'
+                    }`}
+                  >
+                    {sid === 'diwali'
+                      ? 'Diwali Sweets & Snacks'
+                      : sid === 'onam'
+                      ? 'Onam Harvest'
+                      : sid === 'christmas'
+                      ? 'Christmas & New Year'
+                      : sid === 'vishu'
+                      ? 'Vishu Summer'
+                      : 'Full 1Y (365D)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-teal-soft/50 border border-teal/20 px-4 py-2.5 text-[12px] text-on-teal-soft font-medium flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Seasonal Action:</strong> {activeSeasonCfg.actionTip}
+              </span>
+              <span className="font-semibold">
+                {seasonalEvaluation.filter((e) => e.priorityTag === 'Stock Up Priority').length} Stock-Up SKUs ·{' '}
+                {seasonalEvaluation.filter((e) => e.priorityTag === 'Trim / Clear').length} Trim SKUs
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {seasonalEvaluation.slice(0, 4).map((rec) => (
+                <div key={rec.product.product_id} className="rounded-xl border border-border bg-surface p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-on-accent-soft">
+                      +{rec.projectedSeasonalLiftPct}% Demand
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal">
+                      <TrendingUp className="h-3 w-3" />
+                      +{rec.recommendedExtraUnits} {rec.product.unit}
+                    </span>
+                  </div>
+                  <p className="text-[13px] font-semibold text-on-surface line-clamp-1">{rec.product.name}</p>
+                  <p className="text-[11px] text-text-secondary line-clamp-2">{rec.reason}</p>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {/* 4 Metric Cards */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -236,13 +330,15 @@ export function ProductsPage() {
                     <th className="px-4 py-3 text-right">Selling Price</th>
                     <th className="px-4 py-3 text-right">Stock</th>
                     <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Festival Demand ({seasonId.toUpperCase()})</th>
                     <th className="px-4 py-3">Supplier</th>
                     <th className="px-4 py-3">Expiry Date</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-[13px]">
-                  {filteredItems.slice(0, 35).map((item) => {
+                  {(showAllRows ? filteredItems : filteredItems.slice(0, 35)).map((item) => {
                     const isExpiring = expiringSet.has(item.product_id);
+                    const sRec = seasonalMap.get(item.product_id);
                     const badge =
                       item.status === 'stockout_risk' || item.status === 'low_stock'
                         ? { text: 'Low Stock', cls: 'bg-error-soft text-on-error-soft' }
@@ -272,6 +368,23 @@ export function ProductsPage() {
                             {badge.text}
                           </span>
                         </td>
+                        <td className="px-4 py-3">
+                          {sRec ? (
+                            <span
+                              className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                sRec.priorityTag === 'Stock Up Priority'
+                                  ? 'bg-accent-soft text-on-accent-soft'
+                                  : sRec.priorityTag === 'Trim / Clear'
+                                  ? 'bg-error-soft text-on-error-soft'
+                                  : 'bg-surface-subtle text-text-secondary'
+                              }`}
+                            >
+                              {sRec.priorityTag} (+{sRec.projectedSeasonalLiftPct}%)
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-on-surface">{item.supplier_name}</td>
                         <td className="px-4 py-3 tabular-nums text-text-secondary">
                           {item.nearest_expiry_date ? formatShortDate(item.nearest_expiry_date) : '—'}
@@ -282,8 +395,19 @@ export function ProductsPage() {
                 </tbody>
               </table>
             </div>
-            <div className="border-t border-border px-4 py-3 text-[12px] text-text-secondary">
-              Showing {Math.min(35, filteredItems.length)} of {filteredItems.length} matching products
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-[12px] text-text-secondary">
+              <span>
+                Showing {showAllRows ? filteredItems.length : Math.min(35, filteredItems.length)} of {filteredItems.length} matching products
+              </span>
+              {filteredItems.length > 35 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRows((v) => !v)}
+                  className="font-semibold text-accent hover:underline"
+                >
+                  {showAllRows ? 'Show Compact View (35)' : `Show All ${filteredItems.length} Products`}
+                </button>
+              )}
             </div>
           </section>
         </div>

@@ -13,6 +13,7 @@ import {
 import type { OverviewPeriod } from '@contracts/types';
 import { useOverviewSummary } from '@/api/hooks';
 import { AiPageBar, ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
+import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
 export function SalesPage() {
@@ -21,6 +22,7 @@ export function SalesPage() {
 
   const overviewQ = useOverviewSummary(period);
   const data = overviewQ.data;
+  const annual = getAnnualAnalytics();
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
 
   const series =
@@ -39,29 +41,30 @@ export function SalesPage() {
       {data && (
         <div className="flex flex-col gap-6">
           <AiPageBar
-            moduleTitle={`Sales Performance (${period.toUpperCase()})`}
+            moduleTitle={`Sales & 1Y Traffic (${period === '365d' ? '1Y (365D)' : period.toUpperCase()})`}
             liveData={{
               period,
               kpis: data.kpis,
+              annual_365d_summary: annual.annual_summary,
+              festival_traffic_benchmarks: annual.traffic_comparisons,
               top_categories: data.top_categories.slice(0, 5),
-              top_products: data.best_performing_products.slice(0, 5),
             }}
-            sideAgentPrompt="Analyze sales velocity and top revenue categories with a graph"
+            sideAgentPrompt="Compare our customer traffic across festival seasons (Diwali, Onam, Christmas) vs normal days and previous year with a graph"
           />
 
           {/* Top 4 KPIs */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
-              label={`Total Revenue (${period.toUpperCase()})`}
+              label={`Total Revenue (${period === '365d' ? '1Y' : period.toUpperCase()})`}
               value={formatINR(data.kpis.period_sales_inr)}
-              helperText={`${formatPctDelta(data.kpis.sales_vs_previous_period_pct)} vs previous period`}
+              helperText={`${formatPctDelta(data.kpis.sales_vs_previous_period_pct)} vs ${period === '365d' ? 'previous year' : 'previous period'}`}
             />
             <StatCard
-              label="Number of Transactions"
+              label="Customer Footfall (Bills)"
               value={data.kpis.bills_count.toLocaleString('en-IN')}
               helperText={`Avg ${Math.round(
-                data.kpis.bills_count / (period === '7d' ? 7 : period === '90d' ? 90 : 30)
-              )} bills / day`}
+                data.kpis.bills_count / (period === '7d' ? 7 : period === '90d' ? 90 : period === '365d' ? 365 : 30)
+              )} shoppers / day`}
             />
             <StatCard
               label="Average Order Value"
@@ -85,7 +88,7 @@ export function SalesPage() {
                 rightSlot={
                   <div className="flex gap-2">
                     <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-                      {(['7d', '30d', '90d'] as OverviewPeriod[]).map((p) => (
+                      {(['7d', '30d', '90d', '365d'] as OverviewPeriod[]).map((p) => (
                         <button
                           key={p}
                           type="button"
@@ -94,7 +97,7 @@ export function SalesPage() {
                             period === p ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'
                           }`}
                         >
-                          {p}
+                          {p === '365d' ? '1Y' : p}
                         </button>
                       ))}
                     </div>
@@ -233,6 +236,59 @@ export function SalesPage() {
                 })}
               </div>
             </article>
+          </section>
+
+          {/* 1-Year (365D) Customer Traffic Comparison: Festival Days vs Weekdays + Previous Year YoY */}
+          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-6">
+              <ChartWrapper
+                title="Customer Traffic: Festival Seasons vs Regular Days"
+                subtitle="Average shoppers per day (bills count) — This Year vs Previous Year"
+                footerSlot={
+                  <span className="text-[12px] font-semibold text-on-teal-soft">
+                    Peak Footfall: Onam (+55.8% shoppers) &amp; Diwali Sweets Week (+27.5% shoppers vs weekday)
+                  </span>
+                }
+              >
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={annual.traffic_comparisons} margin={{ top: 8, right: 8, left: 0, bottom: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} interval={0} angle={-12} textAnchor="end" height={42} />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={42} />
+                      <Tooltip formatter={(val: unknown, name: string) => [`${val} shoppers/day`, name]} />
+                      <Bar dataKey="avg_bills_count" name="This Year Traffic" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="prev_year_avg_bills" name="Previous Year Traffic" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </ChartWrapper>
+            </div>
+
+            <div className="xl:col-span-6">
+              <ChartWrapper
+                title="1-Year (365D) Sales: This Year vs Previous Year"
+                subtitle={`Full 12 months · +${annual.annual_summary.yoy_sales_growth_pct}% YoY revenue · +${annual.annual_summary.yoy_traffic_growth_pct}% YoY traffic`}
+                footerSlot={
+                  <span className="text-[12px] font-semibold text-primary">
+                    365D Total: {formatINRCompact(annual.annual_summary.net_sales_inr)} vs Prev Yr {formatINRCompact(annual.annual_summary.prev_year_net_sales_inr)}
+                  </span>
+                }
+              >
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={annual.monthly_series} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="month_label" tick={{ fontSize: 10, fill: '#64748B' }} />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 100000)}L`} />
+                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
+                      <Bar dataKey="net_sales_inr" name="This Year (2026)" fill="#0F9D8A" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="prev_year_sales_inr" name="Previous Year (2025)" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </ChartWrapper>
+            </div>
           </section>
         </div>
       )}
