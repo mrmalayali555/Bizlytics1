@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Globe, Mic, MicOff, Sparkles } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Globe, Mic, MicOff, Sparkles, Square, Volume2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ActionDecision, AdvisorAskResponse, AdvisorProvider, LanguageCode } from '@contracts/types';
 import {
@@ -10,7 +10,7 @@ import {
   useRespondAdvisorAction,
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import { isSarvamConfigured, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
+import { isSarvamConfigured, playTtsAudio, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
 import {
   AdvisorProviderSettings,
   RecommendationPanel,
@@ -40,6 +40,8 @@ export function AdvisorPage() {
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Multi-provider AI settings (stored only in this browser).
   const remoteProviders = useMemo<AdvisorProvider[]>(() => providersQ.data?.providers ?? [], [providersQ.data]);
@@ -257,8 +259,55 @@ export function AdvisorPage() {
               {thread.map((msg) => (
                 <div key={msg.query_id} className="space-y-2.5">
                   <p className="text-[12px] font-semibold text-text-secondary">Q: {msg.question}</p>
-                  <div className="rounded-xl border border-border bg-surface p-3.5 text-[14px] leading-relaxed text-on-surface">
-                    {msg.answer}
+                  <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
+                    <p className="text-[14px] leading-relaxed text-on-surface">{msg.answer}</p>
+                    <div className="flex items-center gap-1 border-t border-border/60 pt-2 text-text-secondary">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(msg.answer);
+                            setCopiedId(msg.query_id);
+                            setTimeout(() => setCopiedId((c) => (c === msg.query_id ? null : c)), 1800);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        aria-label="Copy response"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-surface-card hover:text-on-surface"
+                      >
+                        {copiedId === msg.query_id ? <Check className="h-3.5 w-3.5 text-teal" /> : <Copy className="h-3.5 w-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (speakingId === msg.query_id) {
+                            stopActiveTts();
+                            setSpeakingId(null);
+                          } else {
+                            setSpeakingId(msg.query_id);
+                            void playTtsAudio(msg.answer, lang, () =>
+                              setSpeakingId((c) => (c === msg.query_id ? null : c))
+                            );
+                          }
+                        }}
+                        aria-label={speakingId === msg.query_id ? 'Stop voice' : 'Read response aloud'}
+                        className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium ${
+                          speakingId === msg.query_id
+                            ? 'bg-teal-soft text-on-teal-soft'
+                            : 'hover:bg-surface-card hover:text-on-surface'
+                        }`}
+                      >
+                        {speakingId === msg.query_id ? (
+                          <>
+                            <Square className="h-3 w-3" />
+                            <span>Stop</span>
+                          </>
+                        ) : (
+                          <Volume2 className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <p className="text-[11px] text-text-secondary">
                     {msg.ai_provider

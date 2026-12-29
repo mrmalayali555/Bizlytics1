@@ -93,8 +93,8 @@ export function OverviewPage() {
     >
       {data && (
         <div className="flex flex-col gap-6">
-          {/* Top 4 KPI Cards (exact Stitch 4-col grid) */}
-          <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {/* Top 4 KPI Cards (2x2 when right AI sidebar docked at 1280px, 4-col on ultra-wide) */}
+          <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             <StatCard
               label="Today's Revenue"
               value={formatINR(data.kpis.todays_sales_inr)}
@@ -134,8 +134,8 @@ export function OverviewPage() {
           </section>
 
           {/* Row 2: Sales Performance Over Time (8 cols) + Target Ring & Category Donut (4 cols) */}
-          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-            <div className="xl:col-span-8">
+          <section className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
+            <div className="min-w-0 2xl:col-span-8">
               <ChartWrapper
                 title="Sales Performance Over Time"
                 subtitle="Daily store net sales in ₹ across POS counters"
@@ -210,9 +210,9 @@ export function OverviewPage() {
               </ChartWrapper>
             </div>
 
-            <div className="xl:col-span-4 flex flex-col gap-4">
+            <div className="min-w-0 2xl:col-span-4 grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-1 gap-4">
               {/* Period Sales Target Donut Card */}
-              <article className="card-surface flex items-center justify-between gap-4 p-5">
+              <article className="card-surface flex flex-wrap items-center justify-between gap-4 p-5">
                 <div className="min-w-0">
                   <p className="text-[13px] font-semibold text-on-surface">
                     {period.toUpperCase()} Sales Target
@@ -306,8 +306,8 @@ export function OverviewPage() {
           </section>
 
           {/* Row 3: Revenue vs Gross Profit Bars (6 cols) + Bizlytics AI Insights & Store Alerts (6 cols) */}
-          <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-            <div className="xl:col-span-6">
+          <section className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
+            <div className="min-w-0 2xl:col-span-6">
               <ChartWrapper
                 title="Revenue vs Gross Profit"
                 subtitle="Weekly net sales vs gross profit across recent weeks"
@@ -355,7 +355,7 @@ export function OverviewPage() {
               </ChartWrapper>
             </div>
 
-            <article className="xl:col-span-6 card-surface flex flex-col justify-between gap-4 p-5">
+            <article className="min-w-0 2xl:col-span-6 card-surface flex flex-col justify-between gap-4 p-5">
               <header className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-accent" />

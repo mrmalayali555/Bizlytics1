@@ -1,6 +1,6 @@
 import type { LanguageCode } from '@contracts/types';
 
-const SARVAM_LANG_MAP: Record<LanguageCode, string> = {
+export const SARVAM_LANG_MAP: Record<LanguageCode, string> = {
   en: 'en-IN',
   ml: 'ml-IN',
   hi: 'hi-IN',
@@ -10,7 +10,25 @@ const SARVAM_LANG_MAP: Record<LanguageCode, string> = {
   bn: 'bn-IN',
 };
 
-const CACHE_KEY = 'bizlytics_sarvam_tx_cache_v2';
+const CACHE_KEY = 'bizlytics_sarvam_tx_cache_v3';
+
+function getSarvamKeys(): string[] {
+  const multi = (import.meta.env.VITE_SARVAM_API_KEYS as string | undefined) || '';
+  const single1 = (import.meta.env.VITE_SARVAM_API_KEY as string | undefined) || '';
+  const single2 = (import.meta.env.VITE_SARVAM_API_KEY_2 as string | undefined) || '';
+  const merged = [...multi.split(','), single1, single2]
+    .map((k) => k.trim())
+    .filter(Boolean);
+  return Array.from(new Set(merged));
+}
+
+export function isSarvamConfigured(): boolean {
+  return getSarvamKeys().length > 0;
+}
+
+export function getSarvamKeyCount(): number {
+  return getSarvamKeys().length;
+}
 
 function getCache(): Record<string, string> {
   try {
@@ -25,9 +43,7 @@ function setCache(key: string, val: string) {
   try {
     const current = getCache();
     const keys = Object.keys(current);
-    if (keys.length > 250) {
-      delete current[keys[0]];
-    }
+    if (keys.length > 300) delete current[keys[0]];
     current[key] = val;
     localStorage.setItem(CACHE_KEY, JSON.stringify(current));
   } catch {
@@ -35,14 +51,38 @@ function setCache(key: string, val: string) {
   }
 }
 
-export function isSarvamConfigured(): boolean {
-  const key = import.meta.env.VITE_SARVAM_API_KEY as string | undefined;
-  return Boolean(key && key.trim().length > 0);
+/**
+ * Executes a Sarvam API request with automatic multi-key failover if a key runs out
+ * of credits or hits rate limits (401/402/403/429).
+ */
+async function fetchSarvamWithFailover(
+  url: string,
+  buildInit: (apiKey: string) => RequestInit
+): Promise<{ response: Response; keyIndex: number } | null> {
+  const keys = getSarvamKeys();
+  if (keys.length === 0) return null;
+
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      const response = await fetch(url, buildInit(keys[i]));
+      if (response.ok) {
+        return { response, keyIndex: i };
+      }
+      // Credit exhaustion, invalid/expired key, or rate limit -> try next key
+      if ([401, 402, 403, 429].includes(response.status) && i < keys.length - 1) {
+        continue;
+      }
+      return { response, keyIndex: i };
+    } catch {
+      if (i < keys.length - 1) continue;
+      return null;
+    }
+  }
+  return null;
 }
 
 /**
- * Translates dynamic prose via Sarvam AI (mayura:v1) with localStorage caching
- * so repeated views render with zero lag.
+ * Translate text via Sarvam AI (mayura:v1) with localStorage caching and multi-key failover.
  */
 export async function translateWithSarvam(
   text: string,
@@ -59,64 +99,182 @@ export async function translateWithSarvam(
     return { translatedText: cached, usedSarvam: true };
   }
 
-  const apiKey = import.meta.env.VITE_SARVAM_API_KEY as string | undefined;
-  if (!apiKey || !apiKey.trim()) {
+  const attempt = await fetchSarvamWithFailover('https://api.sarvam.ai/translate', (key) => ({
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'api-subscription-key': key,
+    },
+    body: JSON.stringify({
+      input: text.slice(0, 950),
+      source_language_code: SARVAM_LANG_MAP[sourceLang] ?? 'en-IN',
+      target_language_code: SARVAM_LANG_MAP[targetLang] ?? 'ml-IN',
+      model: 'mayura:v1',
+      mode: 'modern-colloquial',
+      numerals_format: 'international',
+    }),
+  }));
+
+  if (!attempt || !attempt.response.ok) {
     return { translatedText: text, usedSarvam: false };
   }
 
   try {
-    const response = await fetch('https://api.sarvam.ai/translate', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'api-subscription-key': apiKey.trim(),
-      },
-      body: JSON.stringify({
-        input: text.slice(0, 950),
-        source_language_code: SARVAM_LANG_MAP[sourceLang] ?? 'en-IN',
-        target_language_code: SARVAM_LANG_MAP[targetLang] ?? 'ml-IN',
-        model: 'mayura:v1',
-        mode: 'modern-colloquial',
-        numerals_format: 'international',
-      }),
-    });
-
-    if (!response.ok) return { translatedText: text, usedSarvam: false };
-    const data = (await response.json()) as { translated_text?: string };
+    const data = (await attempt.response.json()) as { translated_text?: string };
     if (data.translated_text) {
       setCache(cacheKey, data.translated_text);
       return { translatedText: data.translated_text, usedSarvam: true };
     }
-    return { translatedText: text, usedSarvam: false };
   } catch {
-    return { translatedText: text, usedSarvam: false };
+    // ignore parse failure
   }
+  return { translatedText: text, usedSarvam: false };
 }
 
+/**
+ * Voice-to-Text via Sarvam AI (saaras:v4) with automatic multi-key failover.
+ */
 export async function transcribeWithSarvam(
   audioBlob: Blob,
   language: LanguageCode
-): Promise<{ transcript: string; usedSarvam: boolean } | null> {
-  const apiKey = import.meta.env.VITE_SARVAM_API_KEY as string | undefined;
-  if (!apiKey || !apiKey.trim()) return null;
-
-  try {
+): Promise<{ transcript: string; usedSarvam: boolean; keyUsed: number } | null> {
+  const attempt = await fetchSarvamWithFailover('https://api.sarvam.ai/speech-to-text', (key) => {
     const formData = new FormData();
     formData.append('file', audioBlob, 'voice-query.webm');
     formData.append('model', 'saaras:v4');
     formData.append('mode', 'transcribe');
     formData.append('language_code', SARVAM_LANG_MAP[language] ?? 'en-IN');
-
-    const response = await fetch('https://api.sarvam.ai/speech-to-text', {
+    return {
       method: 'POST',
-      headers: { 'api-subscription-key': apiKey.trim() },
+      headers: { 'api-subscription-key': key },
       body: formData,
-    });
+    };
+  });
 
-    if (!response.ok) return null;
-    const data = (await response.json()) as { transcript?: string };
-    return data.transcript ? { transcript: data.transcript, usedSarvam: true } : null;
+  if (!attempt || !attempt.response.ok) return null;
+  try {
+    const data = (await attempt.response.json()) as { transcript?: string };
+    if (data.transcript) {
+      return { transcript: data.transcript, usedSarvam: true, keyUsed: attempt.keyIndex + 1 };
+    }
   } catch {
-    return null;
+    // ignore
   }
+  return null;
+}
+
+/**
+ * Text-to-Voice via Sarvam AI (bulbul:v3) with automatic multi-key failover.
+ * Returns a playable audio data URL (WAV) or null if unavailable.
+ */
+export async function synthesizeWithSarvam(
+  text: string,
+  language: LanguageCode
+): Promise<{ audioUrl: string; usedSarvam: boolean; keyUsed: number } | null> {
+  const cleanText = text.replace(/[*_`#]/g, '').trim().slice(0, 480);
+  if (!cleanText) return null;
+
+  const attempt = await fetchSarvamWithFailover('https://api.sarvam.ai/text-to-speech', (key) => ({
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'api-subscription-key': key,
+    },
+    body: JSON.stringify({
+      text: cleanText,
+      language_code: SARVAM_LANG_MAP[language] ?? 'en-IN',
+      speaker: 'priya',
+      model: 'bulbul:v3',
+    }),
+  }));
+
+  if (!attempt || !attempt.response.ok) return null;
+  try {
+    const data = (await attempt.response.json()) as { audios?: string[] };
+    const b64 = data.audios?.[0];
+    if (b64) {
+      return {
+        audioUrl: `data:audio/wav;base64,${b64}`,
+        usedSarvam: true,
+        keyUsed: attempt.keyIndex + 1,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+let activeTtsAudio: HTMLAudioElement | null = null;
+let ttsPlaybackToken = 0;
+
+/**
+ * Stops any in-flight Sarvam WAV or browser Web Speech TTS playback.
+ */
+export function stopActiveTts(): void {
+  ttsPlaybackToken += 1;
+  if (activeTtsAudio) {
+    activeTtsAudio.pause();
+    activeTtsAudio = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+/**
+ * Plays text aloud using Sarvam AI TTS (bulbul:v3) with Web Speech fallback.
+ * Uses a monotonic token so stopping or switching speakers cancels stale audio cleanly.
+ */
+export async function playTtsAudio(
+  text: string,
+  language: LanguageCode,
+  onDone?: () => void
+): Promise<boolean> {
+  stopActiveTts();
+  const myToken = ttsPlaybackToken;
+
+  const sarvamRes = await synthesizeWithSarvam(text, language);
+  if (myToken !== ttsPlaybackToken) {
+    return false;
+  }
+
+  if (sarvamRes?.audioUrl) {
+    const audio = new Audio(sarvamRes.audioUrl);
+    activeTtsAudio = audio;
+    audio.onended = () => {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    audio.onerror = () => {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    try {
+      await audio.play();
+      return true;
+    } catch {
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+    }
+  }
+
+  if (myToken !== ttsPlaybackToken) {
+    return false;
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = SARVAM_LANG_MAP[language] || 'en-IN';
+    utter.onend = () => {
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    utter.onerror = () => {
+      if (myToken === ttsPlaybackToken) onDone?.();
+    };
+    window.speechSynthesis.speak(utter);
+    return true;
+  }
+
+  onDone?.();
+  return false;
 }

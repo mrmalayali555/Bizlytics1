@@ -22,4 +22,4 @@ npm run build
 ```
 
 Set `VITE_API_URL=http://localhost:8000/v1` in `frontend/.env.local` to switch from MSW mocks to the FastAPI backend.
-Set `VITE_SARVAM_API_KEY=...` in `frontend/.env.local` (never committed) for live Sarvam AI translation & voice STT.
+Set `VITE_SARVAM_API_KEYS=key1,key2` (automatic multi-key failover for Sarvam Translate, Voice STT `saaras:v4`, and Text-to-Speech `bulbul:v3`) and `VITE_GEMINI_API_KEY=...` in `frontend/.env.local` (never committed) to enable Gemini analysis + dynamic chart generation in the right-side AI Agent.
