@@ -32,8 +32,8 @@ export function StatCard({
   valueTone = 'default',
 }: StatCardProps) {
   return (
-    <article className="card-surface flex h-full flex-col justify-between gap-2 p-5">
-      <header className="flex items-center justify-between gap-2">
+    <article className="card-surface flex h-full min-w-0 flex-col justify-between gap-2 p-5">
+      <header className="flex flex-wrap items-center justify-between gap-1.5">
         <h2 className="text-[13px] font-semibold text-text-secondary truncate">{label}</h2>
         {badgeText && (
           <span
@@ -43,7 +43,7 @@ export function StatCard({
           </span>
         )}
       </header>
-      <p className={`text-[26px] font-bold leading-tight tracking-tight tabular-nums lg:text-[30px] ${VALUE_CLASSES[valueTone]}`}>
+      <p className={`text-[22px] sm:text-[24px] 2xl:text-[28px] font-bold leading-tight tracking-tight tabular-nums break-words ${VALUE_CLASSES[valueTone]}`}>
         {value}
       </p>
       {helperText && <p className="text-[13px] text-text-secondary">{helperText}</p>}

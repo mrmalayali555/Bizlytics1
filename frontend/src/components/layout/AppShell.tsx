@@ -24,12 +24,16 @@ import type { LanguageCode } from '@contracts/types';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import { useAppState } from '@/context/AppStateContext';
 import { BottomDrawer } from '@/components/ui';
+import { RightAiAgentSidebar } from '@/components/layout/RightAiAgentSidebar';
 
 export function AppShell() {
   const { t, i18n } = useTranslation();
   const { previewMode, setPreviewMode } = useAppState();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const location = useLocation();
   const navigate = useNavigate();
@@ -217,6 +221,21 @@ export function AppShell() {
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-error" />
             </Link>
 
+            {/* Right-Side AI Agent Toggle (VS Code style) */}
+            <button
+              type="button"
+              onClick={() => setAgentOpen((v) => !v)}
+              aria-pressed={agentOpen}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-semibold transition ${
+                agentOpen
+                  ? 'border-accent bg-accent text-white'
+                  : 'border-border bg-accent-soft text-on-accent-soft hover:border-accent'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">AI Agent</span>
+            </button>
+
             {/* Store Owner Profile */}
             <Link
               to="/settings"
@@ -234,10 +253,13 @@ export function AppShell() {
         </header>
 
         {/* Workspace */}
-        <main className="flex-1 p-4 lg:p-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 p-4 lg:p-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
           <Outlet />
         </main>
       </div>
+
+      {/* VS Code-style Right AI Agent Panel */}
+      <RightAiAgentSidebar open={agentOpen} onClose={() => setAgentOpen(false)} />
 
       {/* Mobile Bottom Nav */}
       <nav
