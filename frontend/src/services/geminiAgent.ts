@@ -1,4 +1,4 @@
-import type { HighValueCustomer, LanguageCode } from '@contracts/types';
+import type { HighValueCustomer, InventoryProductItem, LanguageCode } from '@contracts/types';
 import overviewData from '@mock-data/overview-summary.json';
 import inventoryData from '@mock-data/inventory-overview.json';
 import profitData from '@mock-data/profit-intelligence.json';
@@ -10,6 +10,7 @@ import {
   getLiveCustomers,
 } from './customerIntelligenceEngine';
 import { getFestivalStockSummary } from './seasonalIntelligence';
+import { applyInventoryLedgerOverlays, readStoreLedger } from './storeLedger';
 import {
   fetchLiveInternetSignals,
   getCurrentIstDateContext,
@@ -371,7 +372,29 @@ async function callGeminiStructured<T>(
  * Computes authoritative live store context (including active/random customers + purchase cadence).
  */
 export function buildStoreAnalyticsContext() {
-  const invItems = inventoryData.items;
+  const ledgerState = readStoreLedger();
+  const invItems = applyInventoryLedgerOverlays(inventoryData.items as InventoryProductItem[], ledgerState);
+
+  const ledger365 = annualData.daily_ledger_365d;
+  const cur7 = ledger365.slice(-7);
+  const prev7 = ledger365.slice(-14, -7);
+  const cur7Sales = cur7.reduce((s, d) => s + d.net_sales_inr, 0);
+  const prev7Sales = prev7.reduce((s, d) => s + d.net_sales_inr, 0);
+  const cur7Bills = cur7.reduce((s, d) => s + d.bills_count, 0);
+  const prev7Bills = prev7.reduce((s, d) => s + d.bills_count, 0);
+  const cur7Aov = Math.round(cur7Sales / Math.max(1, cur7Bills));
+  const prev7Aov = Math.round(prev7Sales / Math.max(1, prev7Bills));
+  const sortedMonths = [...annualData.monthly_series].sort((a, b) => a.net_sales_inr - b.net_sales_inr);
+  const overstockedItems = invItems
+    .filter((i) => i.days_of_cover >= 35 && i.days_since_last_sale < 45)
+    .slice(0, 6)
+    .map((i) => ({
+      name: i.name,
+      current_stock: i.current_stock,
+      avg_daily_demand: i.avg_daily_demand,
+      days_of_cover: i.days_of_cover,
+      tied_up_inr: i.stock_valuation_inr,
+    }));
 
   const leastSellingAndLowMargin = [...invItems]
     .map((item) => {
@@ -474,6 +497,22 @@ export function buildStoreAnalyticsContext() {
     basket_pairs: customerData.basket_associations,
     forecast_7d_total_inr: forecastData.total_forecast_inr,
     forecast_mape_pct: forecastData.accuracy.mape_pct,
+    seven_day_sales_variance: {
+      current_7d_sales_inr: cur7Sales,
+      previous_7d_sales_inr: prev7Sales,
+      change_pct: Number((((cur7Sales - prev7Sales) / Math.max(1, prev7Sales)) * 100).toFixed(1)),
+      bills_change_pct: Number((((cur7Bills - prev7Bills) / Math.max(1, prev7Bills)) * 100).toFixed(1)),
+      aov_change_pct: Number((((cur7Aov - prev7Aov) / Math.max(1, prev7Aov)) * 100).toFixed(1)),
+      today_sales_inr: ledger365[ledger365.length - 1]?.net_sales_inr || overviewData.kpis.todays_sales_inr,
+      yesterday_sales_inr: ledger365[ledger365.length - 2]?.net_sales_inr || 0,
+    },
+    overstocked_items: overstockedItems,
+    strongest_month: sortedMonths[sortedMonths.length - 1] || null,
+    weakest_month: sortedMonths[0] || null,
+    data_limitations: [
+      'Uses synthetic Malabar Fresh Mart 365-day Kerala supermarket dataset unless replaced by uploaded POS/OCR data.',
+      'Supplier credit payables, rent/electricity vouchers, and lost-sales log on stockouts are not present in POS exports.',
+    ],
     customers: liveCustomers,
   };
 }
@@ -490,6 +529,40 @@ export function buildDeterministicFallback(question: string, lang: LanguageCode)
   const q = question.toLowerCase();
   const wantsChartExplicitly =
     q.includes('chart') || q.includes('graph') || q.includes('compare') || q.includes('plot') || q.includes('trend') || q.includes('ഗ്രാഫ്') || q.includes('ग्राफ');
+
+  if (
+    q.includes('decrease') ||
+    q.includes('decline') ||
+    q.includes('dropped') ||
+    q.includes('why did my sales') ||
+    q.includes('improve sales')
+  ) {
+    const s7 = ctx.seven_day_sales_variance;
+    return {
+      id: `ag_${Date.now()}`,
+      question,
+      language: lang,
+      engine: 'analytics_fallback',
+      answer: `Observed Evidence: Last 7 days closed at ₹${s7.current_7d_sales_inr.toLocaleString('en-IN')} vs ₹${s7.previous_7d_sales_inr.toLocaleString('en-IN')} in the prior week (${s7.change_pct}%). Transaction volume shifted ${s7.bills_change_pct}% and avg bill value shifted ${s7.aov_change_pct}%. Explanation: Post-Christmas shopping normalized after Dec 25 while ${ctx.stockout_risk_items.length} critical stockouts (${ctx.stockout_risk_items.slice(0, 2).map((i) => i.name).join(', ')}) constrained daily staples. Suggested Action: Reorder the ${ctx.stockout_risk_items.length} critical SKUs today and pair chilled dairy/snacks weekend bundles. Limitation: Unfulfilled demand when items hit zero stock is estimated, not logged by POS.`,
+      speak_text: `Last 7 days sales shifted ${s7.change_pct}% due to post-Christmas easing and ${ctx.stockout_risk_items.length} staple stockouts. Reorder Rice and Dairy immediately.`,
+      recommended_action: 'Open Sales 7-Day Variance & Inventory Reorder.',
+      route: '/sales',
+    };
+  }
+
+  if (q.includes('stop purchasing') || q.includes('overstock')) {
+    const pauseCount = ctx.overstocked_items.length + ctx.least_selling_low_margin_items.slice(0, 4).length;
+    return {
+      id: `ag_${Date.now()}`,
+      question,
+      language: lang,
+      engine: 'analytics_fallback',
+      answer: `Observed Evidence: ${ctx.overstocked_items.length} active SKUs carry ≥35 days of stock cover (led by ${ctx.overstocked_items.slice(0, 2).map((i) => `${i.name} at ${i.current_stock} units`).join(', ')}) plus ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')} locked in slow/dead specialty stock (${pauseCount} items total flagged to pause). Suggested Action: Set Purchase Order qty to 0 on these items until Days of Cover drops below 14 days, freeing working capital for daily staples.`,
+      speak_text: `Pause repeat orders on ${pauseCount} overstocked and slow items to free ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')}.`,
+      recommended_action: 'Filter Inventory by Overstocked & Dead Stock.',
+      route: '/inventory?filter=overstocked',
+    };
+  }
 
   if (
     q.includes('diwali') ||
@@ -952,6 +1025,7 @@ CRITICAL RULES:
 4. Include specific customer insights (purchase frequency, favorite products, 60d churn root-cause, Sunday regular -> Saturday WhatsApp coupon -> missed -> Next Saturday follow-up) when asked about customers.
 5. ONLY include a "chart" object when comparing multiple products/categories/customers/dates OR when the user asks for a graph/chart/trend. For yes/no stock questions ("is X available?"), single-item checks, or out-of-catalog questions, OMIT "chart" and "rows" completely!
 6. Keep "speak_text" under 2 short sentences so text-to-voice sounds natural.
+7. Structure analytical answers with concise Evidence, Explanation, Suggested Action, Supported Impact (only if backed by STORE ANALYTICS DATA — never invent rupee numbers), and Data Limitations when relevant (noting synthetic demo or missing payables/unfulfilled-stockout logs).
 
 ${internetSignals ? `LIVE INTERNET SIGNALS (Weather & Festivals):\n${JSON.stringify(internetSignals)}\n` : ''}
 STORE ANALYTICS DATA:

@@ -9,7 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { OverviewPeriod } from '@contracts/types';
-import { useOverviewSummary } from '@/api/hooks';
+import { useInventoryOverview, useOverviewSummary } from '@/api/hooks';
 import {
   AiPageBar,
   ChartContainer,
@@ -46,9 +46,35 @@ export function SalesPage() {
   const [granularity, setGranularity] = useState<'daily' | 'weekly'>('daily');
 
   const overviewQ = useOverviewSummary(period);
+  const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
   const data = overviewQ.data;
   const annual = getAnnualAnalytics();
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
+
+  // Priority 6: Seven-Day Sales Intelligence strictly calculated from daily_ledger_365d + stockouts
+  const ledgerDays = annual.daily_ledger_365d;
+  const cur7 = ledgerDays.slice(-7);
+  const prev7 = ledgerDays.slice(-14, -7);
+  const cur7Sales = cur7.reduce((s, d) => s + d.net_sales_inr, 0);
+  const prev7Sales = prev7.reduce((s, d) => s + d.net_sales_inr, 0);
+  const diff7Pct = Number((((cur7Sales - prev7Sales) / Math.max(1, prev7Sales)) * 100).toFixed(1));
+  const cur7Bills = cur7.reduce((s, d) => s + d.bills_count, 0);
+  const prev7Bills = prev7.reduce((s, d) => s + d.bills_count, 0);
+  const diffBillsPct = Number((((cur7Bills - prev7Bills) / Math.max(1, prev7Bills)) * 100).toFixed(1));
+  const cur7Aov = Math.round(cur7Sales / Math.max(1, cur7Bills));
+  const prev7Aov = Math.round(prev7Sales / Math.max(1, prev7Bills));
+  const diffAovPct = Number((((cur7Aov - prev7Aov) / Math.max(1, prev7Aov)) * 100).toFixed(1));
+  const stockoutItems = (invQ.data?.items || []).filter((i) => i.status === 'stockout_risk');
+  const stockoutCats = Array.from(
+    stockoutItems.reduce((m, it) => {
+      m.set(it.category, (m.get(it.category) || 0) + 1);
+      return m;
+    }, new Map<string, number>())
+  )
+    .map(([category, count]) => ({ category, count }))
+    .sort((a, b) => b.count - a.count);
+  const onamBucket = annual.traffic_comparisons.find((t) => t.key === 'onam');
+  const diwaliBucket = annual.traffic_comparisons.find((t) => t.key === 'diwali');
 
   const series =
     granularity === 'weekly' ? data?.weekly_revenue_series || [] : data?.daily_revenue_series || [];
@@ -285,7 +311,8 @@ export function SalesPage() {
                 subtitle="Average shoppers per day (bills count) — This Year vs Previous Year"
                 footerSlot={
                   <span className="text-[12px] font-semibold text-on-teal-soft">
-                    Peak Footfall: Onam (+55.8% shoppers) &amp; Diwali Sweets Week (+27.5% shoppers vs weekday)
+                    Peak Footfall: {onamBucket ? `${onamBucket.label} (+${onamBucket.traffic_vs_normal_pct}% shoppers)` : 'Onam'} &amp;{' '}
+                    {diwaliBucket ? `${diwaliBucket.label} (+${diwaliBucket.traffic_vs_normal_pct}% vs weekday)` : 'Diwali'}
                   </span>
                 }
               >
@@ -341,6 +368,94 @@ export function SalesPage() {
                   </BarChart>
                 </ChartContainer>
               </ChartWrapper>
+            </div>
+          </section>
+
+          {/* Priority 6: Seven-Day Sales Decline / Variance Diagnostics */}
+          <section className="card-surface p-5 space-y-4 border-l-4 border-l-warning">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">
+                  Seven-Day Sales &amp; Variance Diagnostics ({cur7[0]?.label} – {cur7[cur7.length - 1]?.label})
+                </h3>
+                <p className="text-[12px] text-text-secondary">
+                  Compares the last 7 POS days against the prior 7 days ({prev7[0]?.label} – {prev7[prev7.length - 1]?.label})
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-[12px] font-bold ${
+                  diff7Pct < 0 ? 'bg-error-soft text-on-error-soft' : 'bg-success-soft text-on-success-soft'
+                }`}
+              >
+                {diff7Pct < 0 ? 'Sales Declining' : 'Sales Increasing'}: {formatPctDelta(diff7Pct)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-border bg-surface p-3.5">
+                <p className="text-[11px] font-medium text-text-secondary">Current vs Previous 7D</p>
+                <p className="mt-0.5 text-[16px] font-bold text-primary tabular-nums">{formatINR(cur7Sales)}</p>
+                <p className="text-[11px] text-text-secondary">Prev 7d: {formatINR(prev7Sales)} ({formatPctDelta(diff7Pct)})</p>
+              </div>
+              <div className="rounded-xl border border-border bg-surface p-3.5">
+                <p className="text-[11px] font-medium text-text-secondary">Transaction Count Impact</p>
+                <p className="mt-0.5 text-[16px] font-bold text-on-surface tabular-nums">
+                  {cur7Bills.toLocaleString('en-IN')} bills
+                </p>
+                <p className="text-[11px] text-text-secondary">
+                  Prev: {prev7Bills.toLocaleString('en-IN')} ({formatPctDelta(diffBillsPct)})
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-surface p-3.5">
+                <p className="text-[11px] font-medium text-text-secondary">Average Bill Value Impact</p>
+                <p className="mt-0.5 text-[16px] font-bold text-on-surface tabular-nums">{formatINR(cur7Aov)}</p>
+                <p className="text-[11px] text-text-secondary">Prev: {formatINR(prev7Aov)} ({formatPctDelta(diffAovPct)})</p>
+              </div>
+              <div className="rounded-xl border border-border bg-surface p-3.5">
+                <p className="text-[11px] font-medium text-text-secondary">Active Stockouts Constraining Sales</p>
+                <p className="mt-0.5 text-[16px] font-bold text-error tabular-nums">{stockoutItems.length} SKUs</p>
+                <p className="text-[11px] text-text-secondary">
+                  Led by {stockoutCats[0]?.category || 'Rice & Dairy'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="rounded-xl border border-border bg-surface p-4 space-y-2">
+                <p className="text-[12px] font-bold uppercase tracking-wide text-primary">
+                  Measured Facts (POS &amp; Stock Ledger)
+                </p>
+                <ul className="list-disc pl-4 space-y-1 text-[12px] text-on-surface-subtle">
+                  <li>
+                    7-day revenue changed by <strong>{formatPctDelta(diff7Pct)}</strong> ({formatINR(cur7Sales - prev7Sales)}), driven by{' '}
+                    <strong>{formatPctDelta(diffBillsPct)}</strong> bill count shift and <strong>{formatPctDelta(diffAovPct)}</strong> average bill value shift.
+                  </li>
+                  <li>
+                    Stockout-constrained fast movers ({stockoutItems.length} SKUs):{' '}
+                    {stockoutItems.slice(0, 3).map((i) => `${i.name} (${i.current_stock} ${i.unit} left)`).join(', ') || 'None'}.
+                  </li>
+                  <li>
+                    Departments with critical stockout exposure: {stockoutCats.slice(0, 3).map((c) => `${c.category} (${c.count})`).join(', ') || 'Healthy'}.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-border bg-surface p-4 space-y-2">
+                <p className="text-[12px] font-bold uppercase tracking-wide text-teal">
+                  Analytical Hypotheses &amp; Recommended Actions
+                </p>
+                <ul className="list-disc pl-4 space-y-1 text-[12px] text-on-surface-subtle">
+                  <li>
+                    <strong>Hypothesis (Post-Festival Normalization):</strong> Shopping eased sharply after Christmas (Dec 25) compared to the Dec 18–22 pre-holiday buildup.
+                  </li>
+                  <li>
+                    <strong>Hypothesis (Unfulfilled Staple Demand):</strong> Low stock in {stockoutItems[0]?.name || 'Palakkad Matta Rice'} and dairy likely caused partial basket loss.
+                  </li>
+                  <li>
+                    <strong>Action:</strong> Replenish {stockoutItems.length} stockout-risk SKUs immediately in Inventory &amp; run a New Year weekend combo on Dairy + Snacks.
+                  </li>
+                </ul>
+              </div>
             </div>
           </section>
         </div>

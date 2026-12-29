@@ -22,11 +22,13 @@ import {
 import { formatINR } from '@/utils/formatters';
 
 const SUPERMARKET_PROMPTS = [
-  'Why did my profit decrease?',
-  'What should I reorder tomorrow?',
-  'Which products are approaching expiry?',
-  'Which products are not selling?',
-  'Which products have the highest profit margins?',
+  'Why did my sales decrease this week?',
+  'Which products should I reorder?',
+  'Which products should I stop purchasing?',
+  'How much money is tied up in unsold stock?',
+  'Which products are expiring soon?',
+  'Which categories generate the highest profit?',
+  'What should I do to improve sales this month?',
 ];
 
 export function AdvisorPage() {

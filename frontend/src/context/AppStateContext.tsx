@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
+import authLoginJson from '@mock-data/auth-login.json';
 import type { UserProfile } from '@contracts/types';
 import { getAuthToken, setAuthToken, IS_MOCK_MODE } from '@/api/client';
 
@@ -23,7 +24,13 @@ interface AppStateContextValue {
 const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const [token, setTokenState] = useState<string | null>(() => getAuthToken());
+  const [token, setTokenState] = useState<string | null>(() => {
+    const existing = getAuthToken();
+    if (existing) return existing;
+    const demoToken = authLoginJson.access_token || 'demo_bizlytics_kerala_token';
+    setAuthToken(demoToken);
+    return demoToken;
+  });
   const [previewMode, setPreviewMode] = useState<ScreenPreviewMode>('normal');
   const [activeRole, setActiveRole] = useState<UserRole>('owner');
   const [pendingAgentPrompt, setPendingAgentPrompt] = useState<{ id: number; prompt: string } | null>(null);

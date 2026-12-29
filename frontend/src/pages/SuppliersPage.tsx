@@ -2,13 +2,25 @@ import { useMemo, useState } from 'react';
 import { CheckCircle2, Truck } from 'lucide-react';
 import { useInventoryOverview } from '@/api/hooks';
 import { AiPageBar, StatCard, StateBoundary } from '@/components/ui';
+import {
+  applyInventoryLedgerOverlays,
+  createPurchaseOrderEntry,
+  updatePurchaseOrderStatus,
+  useStoreLedger,
+} from '@/services/storeLedger';
 import { formatINR } from '@/utils/formatters';
 
 export function SuppliersPage() {
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
+  const ledger = useStoreLedger();
   const data = invQ.data;
   const [selectedSupplier, setSelectedSupplier] = useState<string | null>(null);
   const [poConfirm, setPoConfirm] = useState<string | null>(null);
+
+  const liveItems = useMemo(
+    () => (data ? applyInventoryLedgerOverlays(data.items, ledger) : []),
+    [data, ledger]
+  );
 
   const suppliers = useMemo(() => {
     if (!data) return [];
@@ -21,11 +33,11 @@ export function SuppliersPage() {
         stockValuationInr: number;
         recommendedPoInr: number;
         urgentCount: number;
-        items: typeof data.items;
+        items: typeof liveItems;
       }
     >();
 
-    for (const item of data.items) {
+    for (const item of liveItems) {
       const existing = map.get(item.supplier_name) || {
         name: item.supplier_name,
         skuCount: 0,
@@ -46,7 +58,7 @@ export function SuppliersPage() {
     }
 
     return Array.from(map.values()).sort((a, b) => b.recommendedPoInr - a.recommendedPoInr);
-  }, [data]);
+  }, [data, liveItems]);
 
   const activeSupplier =
     suppliers.find((s) => s.name === selectedSupplier) || suppliers[0] || null;
@@ -131,14 +143,30 @@ export function SuppliersPage() {
               {activeSupplier && (
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const poItems = activeSupplier.items.filter((i) => i.suggested_purchase_qty > 0);
+                    const lines = (poItems.length > 0 ? poItems : activeSupplier.items.slice(0, 2)).map((i) => ({
+                      product_id: i.product_id,
+                      name: i.name,
+                      unit: i.unit,
+                      qty: Math.max(1, i.suggested_purchase_qty || Math.round(i.avg_daily_demand * 5)),
+                      unit_cost_inr: i.purchase_cost_inr,
+                    }));
+                    const tomorrow = new Date();
+                    tomorrow.setDate(tomorrow.getDate() + 1);
+                    const po = createPurchaseOrderEntry({
+                      supplier_name: activeSupplier.name,
+                      scheduled_date: tomorrow.toISOString().slice(0, 10),
+                      status: 'pending',
+                      items: lines,
+                    });
                     setPoConfirm(
-                      `PO draft queued for ${activeSupplier.name} (${formatINR(activeSupplier.recommendedPoInr)}).`
-                    )
-                  }
+                      `Created ${po.po_id} for ${activeSupplier.name} (${formatINR(po.total_cost_inr)}, scheduled ${po.scheduled_date}).`
+                    );
+                  }}
                   className="rounded-lg bg-accent px-4 py-2 text-[12px] font-semibold text-white hover:bg-primary"
                 >
-                  Prepare PO for {activeSupplier.name.split(' ')[0]}
+                  Create &amp; Schedule PO for {activeSupplier.name.split(' ')[0]}
                 </button>
               )}
             </div>
@@ -235,6 +263,60 @@ export function SuppliersPage() {
               </div>
             </section>
           )}
+
+          {/* Active PO Statuses */}
+          <section className="card-surface p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[15px] font-semibold text-on-surface">Purchase Orders Status (Pending · Ordered · Received)</h3>
+              <span className="text-[11px] text-text-secondary">Shared live demonstration ledger</span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {ledger.purchaseOrders.map((po) => (
+                <div key={po.po_id} className="rounded-xl border border-border bg-surface p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-on-surface">{po.po_id}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        po.status === 'received'
+                          ? 'bg-success-soft text-on-success-soft'
+                          : po.status === 'ordered'
+                          ? 'bg-accent-soft text-accent'
+                          : 'bg-warning-soft text-on-warning-soft'
+                      }`}
+                    >
+                      {po.status}
+                    </span>
+                  </div>
+                  <p className="text-[12px] text-text-secondary">
+                    {po.supplier_name} · Delivery: {po.scheduled_date} · {formatINR(po.total_cost_inr)}
+                  </p>
+                  {po.status !== 'received' && (
+                    <div className="flex gap-2">
+                      {po.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => updatePurchaseOrderStatus(po.po_id, 'ordered')}
+                          className="rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-white"
+                        >
+                          Order Now
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updatePurchaseOrderStatus(po.po_id, 'received');
+                          setPoConfirm(`${po.po_id} marked Received — stock updated across Inventory.`);
+                        }}
+                        className="rounded bg-teal-soft px-2.5 py-1 text-[11px] font-semibold text-on-teal-soft"
+                      >
+                        Receive Stock
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       )}
     </StateBoundary>

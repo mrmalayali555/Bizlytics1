@@ -12,7 +12,7 @@ export const SARVAM_LANG_MAP: Record<LanguageCode, string> = {
 
 const CACHE_KEY = 'bizlytics_sarvam_tx_cache_v3';
 
-function getSarvamKeys(): string[] {
+export function getSarvamKeys(): string[] {
   let runtime = '';
   try {
     runtime = localStorage.getItem('bizlytics_sarvam_keys') || '';

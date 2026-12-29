@@ -1,387 +1,387 @@
 {
-  "generated_at_ist": "2026-12-29T11:20:00+05:30",
+  "generated_at_ist": "2026-12-29T14:15:00+05:30",
   "period": "30d",
   "store_name": "Malabar Fresh Mart (Kochi, Kerala)",
   "currency": "INR",
   "data_quality": {
-    "score": 91,
+    "score": 92,
     "status": "good",
     "warning_message": null,
     "is_synthetic_demo": true,
-    "data_source_label": "Synthetic Demonstration Dataset — Malabar Fresh Mart (Kochi, Kerala)"
+    "data_source_label": "Synthetic Demonstration Dataset \u2014 Malabar Fresh Mart (Kochi, Kerala)"
   },
   "kpis": {
-    "todays_sales_inr": 144367,
-    "period_sales_inr": 4694834,
-    "gross_profit_inr": 1055274,
-    "gross_margin_pct": 22.5,
-    "bills_count": 8402,
-    "avg_bill_value_inr": 559,
-    "sales_vs_previous_period_pct": 1.7,
-    "profit_vs_previous_period_pct": 1.6
+    "todays_sales_inr": 92732,
+    "period_sales_inr": 4487763,
+    "gross_profit_inr": 995034,
+    "gross_margin_pct": 22.2,
+    "bills_count": 7721,
+    "avg_bill_value_inr": 581,
+    "sales_vs_previous_period_pct": -10.6,
+    "profit_vs_previous_period_pct": -10.4
   },
   "daily_revenue_series": [
     {
       "date_or_week": "2026-11-30",
       "label": "30 Nov",
-      "net_sales_inr": 134780,
-      "gross_profit_inr": 30281,
-      "bills_count": 250
+      "net_sales_inr": 135235,
+      "gross_profit_inr": 29985,
+      "bills_count": 239
     },
     {
       "date_or_week": "2026-12-01",
       "label": "1 Dec",
-      "net_sales_inr": 138780,
-      "gross_profit_inr": 31186,
-      "bills_count": 257
+      "net_sales_inr": 131332,
+      "gross_profit_inr": 29119,
+      "bills_count": 223
     },
     {
       "date_or_week": "2026-12-02",
       "label": "2 Dec",
-      "net_sales_inr": 144796,
-      "gross_profit_inr": 32522,
-      "bills_count": 268
+      "net_sales_inr": 144282,
+      "gross_profit_inr": 31990,
+      "bills_count": 272
     },
     {
       "date_or_week": "2026-12-03",
       "label": "3 Dec",
-      "net_sales_inr": 167830,
-      "gross_profit_inr": 37728,
-      "bills_count": 311
+      "net_sales_inr": 161576,
+      "gross_profit_inr": 35825,
+      "bills_count": 286
     },
     {
       "date_or_week": "2026-12-04",
       "label": "4 Dec",
-      "net_sales_inr": 183538,
-      "gross_profit_inr": 41291,
-      "bills_count": 340
+      "net_sales_inr": 179672,
+      "gross_profit_inr": 39837,
+      "bills_count": 309
     },
     {
       "date_or_week": "2026-12-05",
       "label": "5 Dec",
-      "net_sales_inr": 173763,
-      "gross_profit_inr": 39076,
-      "bills_count": 283
+      "net_sales_inr": 194067,
+      "gross_profit_inr": 43029,
+      "bills_count": 307
     },
     {
       "date_or_week": "2026-12-06",
       "label": "6 Dec",
-      "net_sales_inr": 133665,
-      "gross_profit_inr": 30032,
-      "bills_count": 217
+      "net_sales_inr": 190646,
+      "gross_profit_inr": 42270,
+      "bills_count": 334
     },
     {
       "date_or_week": "2026-12-07",
       "label": "7 Dec",
-      "net_sales_inr": 127125,
-      "gross_profit_inr": 28553,
-      "bills_count": 235
+      "net_sales_inr": 147355,
+      "gross_profit_inr": 32672,
+      "bills_count": 273
     },
     {
       "date_or_week": "2026-12-08",
       "label": "8 Dec",
-      "net_sales_inr": 130236,
-      "gross_profit_inr": 29313,
-      "bills_count": 241
+      "net_sales_inr": 127625,
+      "gross_profit_inr": 28297,
+      "bills_count": 231
     },
     {
       "date_or_week": "2026-12-09",
       "label": "9 Dec",
-      "net_sales_inr": 134999,
-      "gross_profit_inr": 30344,
-      "bills_count": 250
+      "net_sales_inr": 129136,
+      "gross_profit_inr": 28632,
+      "bills_count": 245
     },
     {
       "date_or_week": "2026-12-10",
       "label": "10 Dec",
-      "net_sales_inr": 160509,
-      "gross_profit_inr": 36052,
-      "bills_count": 297
+      "net_sales_inr": 138187,
+      "gross_profit_inr": 30639,
+      "bills_count": 255
     },
     {
       "date_or_week": "2026-12-11",
       "label": "11 Dec",
-      "net_sales_inr": 177010,
-      "gross_profit_inr": 39777,
-      "bills_count": 328
+      "net_sales_inr": 167826,
+      "gross_profit_inr": 37211,
+      "bills_count": 269
     },
     {
       "date_or_week": "2026-12-12",
       "label": "12 Dec",
-      "net_sales_inr": 168964,
-      "gross_profit_inr": 37982,
-      "bills_count": 275
+      "net_sales_inr": 163850,
+      "gross_profit_inr": 36329,
+      "bills_count": 264
     },
     {
       "date_or_week": "2026-12-13",
       "label": "13 Dec",
-      "net_sales_inr": 131426,
-      "gross_profit_inr": 29579,
-      "bills_count": 214
+      "net_sales_inr": 189178,
+      "gross_profit_inr": 41945,
+      "bills_count": 298
     },
     {
       "date_or_week": "2026-12-14",
       "label": "14 Dec",
-      "net_sales_inr": 127333,
-      "gross_profit_inr": 28599,
-      "bills_count": 236
+      "net_sales_inr": 118116,
+      "gross_profit_inr": 26189,
+      "bills_count": 206
     },
     {
       "date_or_week": "2026-12-15",
       "label": "15 Dec",
-      "net_sales_inr": 142008,
-      "gross_profit_inr": 31895,
-      "bills_count": 263
+      "net_sales_inr": 121535,
+      "gross_profit_inr": 26947,
+      "bills_count": 231
     },
     {
       "date_or_week": "2026-12-16",
       "label": "16 Dec",
-      "net_sales_inr": 148617,
-      "gross_profit_inr": 33412,
-      "bills_count": 275
+      "net_sales_inr": 128928,
+      "gross_profit_inr": 28586,
+      "bills_count": 223
     },
     {
       "date_or_week": "2026-12-17",
       "label": "17 Dec",
-      "net_sales_inr": 177205,
-      "gross_profit_inr": 39825,
-      "bills_count": 328
+      "net_sales_inr": 146224,
+      "gross_profit_inr": 32421,
+      "bills_count": 260
     },
     {
       "date_or_week": "2026-12-18",
       "label": "18 Dec",
-      "net_sales_inr": 198162,
-      "gross_profit_inr": 44555,
-      "bills_count": 367
+      "net_sales_inr": 164795,
+      "gross_profit_inr": 36539,
+      "bills_count": 265
     },
     {
       "date_or_week": "2026-12-19",
       "label": "19 Dec",
-      "net_sales_inr": 190086,
-      "gross_profit_inr": 42719,
-      "bills_count": 309
+      "net_sales_inr": 184600,
+      "gross_profit_inr": 40930,
+      "bills_count": 327
     },
     {
       "date_or_week": "2026-12-20",
       "label": "20 Dec",
-      "net_sales_inr": 148644,
-      "gross_profit_inr": 33415,
-      "bills_count": 242
+      "net_sales_inr": 178128,
+      "gross_profit_inr": 39495,
+      "bills_count": 289
     },
     {
       "date_or_week": "2026-12-21",
       "label": "21 Dec",
-      "net_sales_inr": 144367,
-      "gross_profit_inr": 32426,
-      "bills_count": 267
+      "net_sales_inr": 129661,
+      "gross_profit_inr": 28749,
+      "bills_count": 247
     },
     {
       "date_or_week": "2026-12-22",
       "label": "22 Dec",
-      "net_sales_inr": 148617,
-      "gross_profit_inr": 33412,
-      "bills_count": 275
+      "net_sales_inr": 131069,
+      "gross_profit_inr": 29061,
+      "bills_count": 232
     },
     {
       "date_or_week": "2026-12-23",
       "label": "23 Dec",
-      "net_sales_inr": 154637,
-      "gross_profit_inr": 34766,
-      "bills_count": 286
+      "net_sales_inr": 162623,
+      "gross_profit_inr": 36057,
+      "bills_count": 271
     },
     {
       "date_or_week": "2026-12-24",
       "label": "24 Dec",
-      "net_sales_inr": 182753,
-      "gross_profit_inr": 41105,
-      "bills_count": 338
+      "net_sales_inr": 186465,
+      "gross_profit_inr": 41343,
+      "bills_count": 306
     },
     {
       "date_or_week": "2026-12-25",
       "label": "25 Dec",
-      "net_sales_inr": 201265,
-      "gross_profit_inr": 45245,
-      "bills_count": 373
+      "net_sales_inr": 198512,
+      "gross_profit_inr": 44014,
+      "bills_count": 306
     },
     {
       "date_or_week": "2026-12-26",
       "label": "26 Dec",
-      "net_sales_inr": 190845,
-      "gross_profit_inr": 42896,
-      "bills_count": 310
+      "net_sales_inr": 122820,
+      "gross_profit_inr": 27232,
+      "bills_count": 201
     },
     {
       "date_or_week": "2026-12-27",
       "label": "27 Dec",
-      "net_sales_inr": 148510,
-      "gross_profit_inr": 33391,
-      "bills_count": 241
+      "net_sales_inr": 128194,
+      "gross_profit_inr": 28423,
+      "bills_count": 220
     },
     {
       "date_or_week": "2026-12-28",
       "label": "28 Dec",
-      "net_sales_inr": 139997,
-      "gross_profit_inr": 31471,
-      "bills_count": 259
+      "net_sales_inr": 93394,
+      "gross_profit_inr": 20707,
+      "bills_count": 169
     },
     {
       "date_or_week": "2026-12-29",
       "label": "29 Dec",
-      "net_sales_inr": 144367,
-      "gross_profit_inr": 32426,
-      "bills_count": 267
+      "net_sales_inr": 92732,
+      "gross_profit_inr": 20561,
+      "bills_count": 163
     }
   ],
   "weekly_revenue_series": [
     {
-      "date_or_week": "2026-10-01",
-      "label": "W1 (1 Oct)",
-      "net_sales_inr": 1087014,
-      "gross_profit_inr": 244307,
-      "bills_count": 1942
+      "date_or_week": "2026-10-07",
+      "label": "W1",
+      "net_sales_inr": 1050469,
+      "gross_profit_inr": 235401,
+      "bills_count": 1818
     },
     {
-      "date_or_week": "2026-10-08",
-      "label": "W2 (8 Oct)",
-      "net_sales_inr": 1100029,
-      "gross_profit_inr": 247265,
-      "bills_count": 1965
+      "date_or_week": "2026-10-14",
+      "label": "W2",
+      "net_sales_inr": 1116494,
+      "gross_profit_inr": 248069,
+      "bills_count": 1852
     },
     {
-      "date_or_week": "2026-10-15",
-      "label": "W3 (15 Oct)",
-      "net_sales_inr": 1041529,
-      "gross_profit_inr": 234112,
-      "bills_count": 1862
+      "date_or_week": "2026-10-21",
+      "label": "W3",
+      "net_sales_inr": 1017096,
+      "gross_profit_inr": 225406,
+      "bills_count": 1774
     },
     {
-      "date_or_week": "2026-10-22",
-      "label": "W4 (22 Oct)",
-      "net_sales_inr": 1049312,
-      "gross_profit_inr": 235836,
-      "bills_count": 1874
+      "date_or_week": "2026-10-28",
+      "label": "W4",
+      "net_sales_inr": 1085192,
+      "gross_profit_inr": 240020,
+      "bills_count": 1835
     },
     {
-      "date_or_week": "2026-10-29",
-      "label": "W5 (29 Oct)",
-      "net_sales_inr": 1106066,
-      "gross_profit_inr": 248574,
-      "bills_count": 1974
+      "date_or_week": "2026-11-04",
+      "label": "W5",
+      "net_sales_inr": 1411187,
+      "gross_profit_inr": 311211,
+      "bills_count": 2295
     },
     {
-      "date_or_week": "2026-11-05",
-      "label": "W6 (5 Nov)",
-      "net_sales_inr": 1076478,
-      "gross_profit_inr": 242044,
-      "bills_count": 1923
+      "date_or_week": "2026-11-11",
+      "label": "W6",
+      "net_sales_inr": 1045410,
+      "gross_profit_inr": 231529,
+      "bills_count": 1828
     },
     {
-      "date_or_week": "2026-11-12",
-      "label": "W7 (12 Nov)",
-      "net_sales_inr": 1031703,
-      "gross_profit_inr": 232020,
-      "bills_count": 1842
+      "date_or_week": "2026-11-18",
+      "label": "W7",
+      "net_sales_inr": 1080562,
+      "gross_profit_inr": 238908,
+      "bills_count": 1905
     },
     {
-      "date_or_week": "2026-11-19",
-      "label": "W8 (19 Nov)",
-      "net_sales_inr": 1074929,
-      "gross_profit_inr": 241686,
-      "bills_count": 1920
+      "date_or_week": "2026-11-25",
+      "label": "W8",
+      "net_sales_inr": 1083027,
+      "gross_profit_inr": 241051,
+      "bills_count": 1857
     },
     {
-      "date_or_week": "2026-11-26",
-      "label": "W9 (26 Nov)",
-      "net_sales_inr": 1106385,
-      "gross_profit_inr": 248640,
-      "bills_count": 1975
+      "date_or_week": "2026-12-02",
+      "label": "W9",
+      "net_sales_inr": 1145223,
+      "gross_profit_inr": 253920,
+      "bills_count": 2012
     },
     {
-      "date_or_week": "2026-12-03",
-      "label": "W10 (3 Dec)",
-      "net_sales_inr": 1051156,
-      "gross_profit_inr": 236337,
-      "bills_count": 1877
+      "date_or_week": "2026-12-09",
+      "label": "W10",
+      "net_sales_inr": 1027828,
+      "gross_profit_inr": 227892,
+      "bills_count": 1768
     },
     {
-      "date_or_week": "2026-12-10",
-      "label": "W11 (10 Dec)",
-      "net_sales_inr": 1055867,
-      "gross_profit_inr": 237296,
-      "bills_count": 1888
+      "date_or_week": "2026-12-16",
+      "label": "W11",
+      "net_sales_inr": 1063405,
+      "gross_profit_inr": 235781,
+      "bills_count": 1843
     },
     {
-      "date_or_week": "2026-12-17",
-      "label": "W12 (17 Dec)",
-      "net_sales_inr": 1161718,
-      "gross_profit_inr": 261118,
-      "bills_count": 2074
+      "date_or_week": "2026-12-23",
+      "label": "W12",
+      "net_sales_inr": 984740,
+      "gross_profit_inr": 218337,
+      "bills_count": 1636
     }
   ],
   "top_categories": [
     {
       "category": "Rice, Flour & Staples",
-      "net_sales_inr": 1291769,
-      "gross_profit_inr": 210333,
-      "margin_pct": 16.3,
-      "units_sold": 6570,
-      "share_pct": 27.5
+      "net_sales_inr": 1227511,
+      "gross_profit_inr": 193590,
+      "margin_pct": 15.8,
+      "units_sold": 6167,
+      "share_pct": 27.4
     },
     {
       "category": "Milk & Dairy Products",
-      "net_sales_inr": 648479,
-      "gross_profit_inr": 113858,
-      "margin_pct": 17.6,
-      "units_sold": 11629,
-      "share_pct": 13.8
+      "net_sales_inr": 628987,
+      "gross_profit_inr": 101590,
+      "margin_pct": 16.2,
+      "units_sold": 11474,
+      "share_pct": 14.0
     },
     {
       "category": "Household Essentials",
-      "net_sales_inr": 515497,
-      "gross_profit_inr": 133982,
-      "margin_pct": 26,
-      "units_sold": 4297,
-      "share_pct": 11
+      "net_sales_inr": 500248,
+      "gross_profit_inr": 130255,
+      "margin_pct": 26.0,
+      "units_sold": 4098,
+      "share_pct": 11.1
     },
     {
       "category": "Fruits & Vegetables",
-      "net_sales_inr": 500355,
-      "gross_profit_inr": 147975,
-      "margin_pct": 29.6,
-      "units_sold": 11118,
-      "share_pct": 10.7
+      "net_sales_inr": 493865,
+      "gross_profit_inr": 145840,
+      "margin_pct": 29.5,
+      "units_sold": 10793,
+      "share_pct": 11.0
     },
     {
       "category": "Beverages",
-      "net_sales_inr": 457779,
-      "gross_profit_inr": 119776,
+      "net_sales_inr": 431798,
+      "gross_profit_inr": 113191,
       "margin_pct": 26.2,
-      "units_sold": 4533,
-      "share_pct": 9.8
+      "units_sold": 4303,
+      "share_pct": 9.6
     },
     {
       "category": "Snacks & Packaged Foods",
-      "net_sales_inr": 455026,
-      "gross_profit_inr": 114541,
-      "margin_pct": 25.2,
-      "units_sold": 6925,
-      "share_pct": 9.7
+      "net_sales_inr": 430638,
+      "gross_profit_inr": 107586,
+      "margin_pct": 25.0,
+      "units_sold": 6516,
+      "share_pct": 9.6
     },
     {
       "category": "Frozen & Refrigerated",
-      "net_sales_inr": 432389,
-      "gross_profit_inr": 112577,
-      "margin_pct": 26,
-      "units_sold": 3353,
-      "share_pct": 9.2
+      "net_sales_inr": 407591,
+      "gross_profit_inr": 106769,
+      "margin_pct": 26.2,
+      "units_sold": 3100,
+      "share_pct": 9.1
     },
     {
       "category": "Personal Care",
-      "net_sales_inr": 393540,
-      "gross_profit_inr": 102232,
-      "margin_pct": 26,
-      "units_sold": 3254,
-      "share_pct": 8.4
+      "net_sales_inr": 367125,
+      "gross_profit_inr": 96213,
+      "margin_pct": 26.2,
+      "units_sold": 3052,
+      "share_pct": 8.2
     }
   ],
   "best_performing_products": [
@@ -391,14 +391,10 @@
       "name": "Jaya White Rice (10 kg)",
       "category": "Rice, Flour & Staples",
       "unit": "packet",
-      "units_sold": 444,
-      "net_sales_inr": 252632,
-      "cogs_inr": 217560,
-      "gross_profit_inr": 35072,
-      "margin_pct": 13.9,
-      "margin_change_pct": 0.2,
-      "discount_given_inr": 3863,
-      "return_loss_inr": 1025
+      "units_sold": 421,
+      "net_sales_inr": 236880,
+      "gross_profit_inr": 29765,
+      "margin_pct": 12.6
     },
     {
       "product_id": "PRD-001",
@@ -406,14 +402,10 @@
       "name": "Palakkad Matta Rice (5 kg)",
       "category": "Rice, Flour & Staples",
       "unit": "packet",
-      "units_sold": 695,
-      "net_sales_inr": 231807,
-      "cogs_inr": 198075,
-      "gross_profit_inr": 33732,
-      "margin_pct": 14.6,
-      "margin_change_pct": -0.4,
-      "discount_given_inr": 3546,
-      "return_loss_inr": 947
+      "units_sold": 699,
+      "net_sales_inr": 231785,
+      "gross_profit_inr": 31773,
+      "margin_pct": 13.7
     },
     {
       "product_id": "PRD-003",
@@ -421,44 +413,10 @@
       "name": "Kera Cold-Pressed Coconut Oil (1 L)",
       "category": "Rice, Flour & Staples",
       "unit": "litre",
-      "units_sold": 819,
-      "net_sales_inr": 198609,
-      "cogs_inr": 171990,
-      "gross_profit_inr": 26619,
-      "margin_pct": 13.4,
-      "margin_change_pct": -1.8,
-      "discount_given_inr": 9396,
-      "return_loss_inr": 840
-    },
-    {
-      "product_id": "PRD-004",
-      "sku": "890101004",
-      "name": "Whole Wheat Chakki Atta (5 kg)",
-      "category": "Rice, Flour & Staples",
-      "unit": "packet",
-      "units_sold": 563,
-      "net_sales_inr": 132559,
-      "cogs_inr": 109785,
-      "gross_profit_inr": 22774,
-      "margin_pct": 17.2,
-      "margin_change_pct": 0.5,
-      "discount_given_inr": 2028,
-      "return_loss_inr": 533
-    },
-    {
-      "product_id": "PRD-008",
-      "sku": "890101008",
-      "name": "Basmati Gold Rice (5 kg)",
-      "category": "Rice, Flour & Staples",
-      "unit": "packet",
-      "units_sold": 221,
-      "net_sales_inr": 125056,
-      "cogs_inr": 106080,
-      "gross_profit_inr": 18976,
-      "margin_pct": 15.2,
-      "margin_change_pct": -2.4,
-      "discount_given_inr": 5914,
-      "return_loss_inr": 525
+      "units_sold": 769,
+      "net_sales_inr": 191384,
+      "gross_profit_inr": 29248,
+      "margin_pct": 15.3
     },
     {
       "product_id": "PRD-027",
@@ -466,14 +424,32 @@
       "name": "Milma Rich Milk (500 ml)",
       "category": "Milk & Dairy Products",
       "unit": "ml",
-      "units_sold": 4581,
-      "net_sales_inr": 124030,
-      "cogs_inr": 109944,
-      "gross_profit_inr": 14086,
-      "margin_pct": 11.4,
-      "margin_change_pct": 0.1,
-      "discount_given_inr": 1926,
-      "return_loss_inr": 2312
+      "units_sold": 4664,
+      "net_sales_inr": 126488,
+      "gross_profit_inr": 12089,
+      "margin_pct": 9.6
+    },
+    {
+      "product_id": "PRD-008",
+      "sku": "890101008",
+      "name": "Basmati Gold Rice (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 216,
+      "net_sales_inr": 125593,
+      "gross_profit_inr": 21498,
+      "margin_pct": 17.1
+    },
+    {
+      "product_id": "PRD-004",
+      "sku": "890101004",
+      "name": "Whole Wheat Chakki Atta (5 kg)",
+      "category": "Rice, Flour & Staples",
+      "unit": "packet",
+      "units_sold": 515,
+      "net_sales_inr": 118766,
+      "gross_profit_inr": 17939,
+      "margin_pct": 15.1
     },
     {
       "product_id": "PRD-030",
@@ -481,14 +457,10 @@
       "name": "Milma Pure Cow Ghee (500 ml)",
       "category": "Milk & Dairy Products",
       "unit": "ml",
-      "units_sold": 317,
-      "net_sales_inr": 118023,
-      "cogs_inr": 99855,
-      "gross_profit_inr": 18168,
-      "margin_pct": 15.4,
-      "margin_change_pct": 0.8,
-      "discount_given_inr": 1833,
-      "return_loss_inr": 2189
+      "units_sold": 281,
+      "net_sales_inr": 105409,
+      "gross_profit_inr": 14947,
+      "margin_pct": 14.2
     },
     {
       "product_id": "PRD-055",
@@ -496,43 +468,61 @@
       "name": "Mineral Drinking Water (1 L Case-12)",
       "category": "Beverages",
       "unit": "box",
-      "units_sold": 563,
-      "net_sales_inr": 115987,
-      "cogs_inr": 76005,
-      "gross_profit_inr": 39982,
-      "margin_pct": 34.5,
-      "margin_change_pct": 0.4,
-      "discount_given_inr": 1774,
-      "return_loss_inr": 469
+      "units_sold": 505,
+      "net_sales_inr": 103867,
+      "gross_profit_inr": 35419,
+      "margin_pct": 34.1
+    },
+    {
+      "product_id": "PRD-072",
+      "sku": "890107002",
+      "name": "Front-Load Laundry Detergent (1 kg)",
+      "category": "Household Essentials",
+      "unit": "kg",
+      "units_sold": 476,
+      "net_sales_inr": 100247,
+      "gross_profit_inr": 19959,
+      "margin_pct": 19.9
+    },
+    {
+      "product_id": "PRD-015",
+      "sku": "890102001",
+      "name": "Nendran Banana Kerala (1 kg)",
+      "category": "Fruits & Vegetables",
+      "unit": "kg",
+      "units_sold": 1430,
+      "net_sales_inr": 95880,
+      "gross_profit_inr": 25730,
+      "margin_pct": 26.8
     }
   ],
   "top_recommendation": {
     "action_id": "rec_reorder_staples_dairy",
-    "title": "Reorder 25 stockout-risk items immediately",
+    "title": "Reorder 11 stockout-risk items immediately",
     "category": "Smart Inventory",
-    "observed": "25 fast-moving products (including Palakkad Matta Rice (5 kg) and Kera Cold-Pressed Coconut Oil (1 L)) have Days of Cover equal to or below their supplier lead time.",
+    "observed": "11 high-velocity products (including Palakkad Matta Rice (5 kg) at 48 packet and Milma Rich Milk) have Days of Cover below supplier lead time.",
     "supporting_data": [
       {
         "label": "Stockout-risk SKUs",
-        "value": "25 products",
+        "value": "11 products",
         "source_module": "Inventory"
       },
       {
         "label": "Low-stock SKUs",
-        "value": "44 products",
+        "value": "14 products",
         "source_module": "Inventory"
       },
       {
         "label": "Calculated PO budget",
-        "value": "₹7,57,974",
+        "value": "\u20b94,09,481",
         "source_module": "Inventory"
       }
     ],
-    "why_it_matters": "Stockouts on daily staples like Rice, Milk, Coconut Oil, and Tomatoes cause shoppers to shift their entire basket to rival supermarkets.",
-    "recommended_action": "Issue purchase orders today for the 25 critical items using calculated Reorder Point quantities.",
-    "expected_impact": "Protects daily staple & dairy revenue across ~57,125 INR/day of demand.",
-    "expected_impact_inr": 94780,
-    "route": "/inventory",
+    "why_it_matters": "Recent stockouts on core Rice & Dairy staples contributed directly to the post-Christmas 7-day sales dip as shoppers dropped partial baskets.",
+    "recommended_action": "Issue purchase orders today for the 11 critical SKUs using calculated Reorder Point quantities.",
+    "expected_impact": "Restores lost staple & dairy availability across high-turn daily items (estimate).",
+    "expected_impact_inr": 68500,
+    "route": "/inventory?filter=stockout_risk",
     "status": "open"
   }
 }

@@ -30,6 +30,8 @@ import {
   type ChartConfig,
 } from '@/components/ui';
 import { useTranslatedRecommendations } from '@/hooks/useTranslatedCopy';
+import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
+import { applyInventoryLedgerOverlays, useStoreLedger } from '@/services/storeLedger';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
 const DONUT_COLORS = ['#172554', '#4F46E5', '#0F9D8A', '#CBD5E1'];
@@ -74,12 +76,47 @@ export function OverviewPage() {
   const overviewQ = useOverviewSummary(period);
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
   const advQ = useAdvisorRecommendations();
+  const ledger = useStoreLedger();
 
   const data = overviewQ.data;
   const inv = invQ.data;
+  const liveInvItems = inv ? applyInventoryLedgerOverlays(inv.items, ledger) : [];
   const rawRecs = advQ.data?.recommendations || [];
   const recs = useTranslatedRecommendations(rawRecs, lang);
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
+
+  // Coherent 365d & 7d metrics + live verified OCR additions
+  const annual = getAnnualAnalytics();
+  const ledger365 = annual.daily_ledger_365d;
+  const ocrSaleRows = ledger.ocrImports.filter((r) => r.record_type === 'sale');
+  const ocrTodaySalesInr = ocrSaleRows.reduce((s, r) => s + r.total_inr, 0);
+  const todayLedger = ledger365[ledger365.length - 1];
+  const yesterdayLedger = ledger365[ledger365.length - 2];
+  const todaysSalesLive = (data?.kpis.todays_sales_inr || todayLedger?.net_sales_inr || 0) + ocrTodaySalesInr;
+  const todaysBillsLive = (todayLedger?.bills_count || 0) + (ocrSaleRows.length > 0 ? 1 : 0);
+  const yesterdaysSales = yesterdayLedger?.net_sales_inr || 0;
+  const vsYesterdayPct =
+    yesterdaysSales > 0 ? Number((((todaysSalesLive - yesterdaysSales) / yesterdaysSales) * 100).toFixed(1)) : 0;
+
+  const cur7dSales = ledger365.slice(-7).reduce((s, d) => s + d.net_sales_inr, 0) + ocrTodaySalesInr;
+  const prev7dSales = ledger365.slice(-14, -7).reduce((s, d) => s + d.net_sales_inr, 0);
+  const weekOverWeekPct =
+    prev7dSales > 0 ? Number((((cur7dSales - prev7dSales) / prev7dSales) * 100).toFixed(1)) : 0;
+  const last30dSales = ledger365.slice(-30).reduce((s, d) => s + d.net_sales_inr, 0) + ocrTodaySalesInr;
+
+  const strongestMonth = annual.monthly_series.reduce(
+    (best, cur) => (cur.net_sales_inr > best.net_sales_inr ? cur : best),
+    annual.monthly_series[0]
+  );
+  const weakestMonth = annual.monthly_series.reduce(
+    (low, cur) => (cur.net_sales_inr < low.net_sales_inr ? cur : low),
+    annual.monthly_series[0]
+  );
+  const leastSellingProducts = [...liveInvItems]
+    .sort((a, b) => a.avg_daily_demand * a.selling_price_inr - b.avg_daily_demand * b.selling_price_inr)
+    .slice(0, 3);
+  const leastCategory = data?.top_categories[data.top_categories.length - 1];
+  const bestCategory = data?.top_categories[0];
 
   const top3Cats = data?.top_categories.slice(0, 3) || [];
   const otherShare = Math.max(
@@ -200,10 +237,10 @@ export function OverviewPage() {
           <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             <StatCard
               label={t('overview.todaysRevenue')}
-              value={formatINR(data.kpis.todays_sales_inr)}
-              badgeText={`↑ ${formatPctDelta(data.kpis.sales_vs_previous_period_pct)}`}
-              badgeTone="teal"
-              helperText={`${t('overview.vsDailyAvg')} (${periodLabel})`}
+              value={formatINR(todaysSalesLive)}
+              badgeText={`${vsYesterdayPct >= 0 ? '↑' : '↓'} ${formatPctDelta(vsYesterdayPct)} vs Yesterday`}
+              badgeTone={vsYesterdayPct >= 0 ? 'teal' : 'warning'}
+              helperText={`Yesterday: ${formatINR(yesterdaysSales)} · ${todaysBillsLive} bills today`}
             />
             <StatCard
               label={`${t('overview.grossProfit')} (${periodLabel})`}
@@ -213,24 +250,24 @@ export function OverviewPage() {
               helperText={`${data.kpis.gross_margin_pct}% ${t('overview.grossMarginHelper')}`}
             />
             <StatCard
-              label={t('overview.totalBills')}
-              value={data.kpis.bills_count.toLocaleString('en-IN')}
-              badgeText={`Avg ${formatINR(data.kpis.avg_bill_value_inr)}`}
-              badgeTone="accent"
-              helperText={`${t('overview.acrossPosCheckouts')} (${periodLabel})`}
+              label="7-Day vs 30-Day Sales"
+              value={formatINRCompact(cur7dSales)}
+              badgeText={`7D: ${formatPctDelta(weekOverWeekPct)}`}
+              badgeTone={weekOverWeekPct >= 0 ? 'teal' : 'error'}
+              helperText={`30D: ${formatINRCompact(last30dSales)} · Avg bill ${formatINR(data.kpis.avg_bill_value_inr)}`}
             />
             <StatCard
               label={t('overview.stockAlerts')}
               value={
                 inv
-                  ? `${inv.summary.stockout_risk_count + inv.summary.approaching_expiry_count} Items`
+                  ? `${liveInvItems.filter((i) => i.status === 'stockout_risk').length + inv.summary.approaching_expiry_count} Items`
                   : '—'
               }
               badgeText={inv ? `${inv.summary.expired_count} ${t('overview.expiredBadge')}` : undefined}
               badgeTone="warning"
               helperText={
                 inv
-                  ? `${inv.summary.stockout_risk_count} / ${inv.summary.approaching_expiry_count} ${t('overview.stockoutNearExpiry')}`
+                  ? `${liveInvItems.filter((i) => i.status === 'stockout_risk').length} stockout · ${inv.summary.approaching_expiry_count} near expiry`
                   : t('overview.checkingInventory')
               }
             />
@@ -636,6 +673,63 @@ export function OverviewPage() {
               </div>
             </section>
           )}
+
+          {/* Priority 2: Best/Least Products & Categories + 7-Day Trend Explanation + Strongest/Weakest Month */}
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <article className="card-surface p-4 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-teal">Best-Selling Products (30D)</p>
+              {data.best_performing_products.slice(0, 3).map((p, idx) => (
+                <div key={p.product_id} className="flex justify-between gap-2 text-[12px]">
+                  <span className="truncate font-medium text-on-surface">{idx + 1}. {p.name}</span>
+                  <span className="shrink-0 font-semibold text-primary tabular-nums">{formatINRCompact(p.net_sales_inr)}</span>
+                </div>
+              ))}
+            </article>
+
+            <article className="card-surface p-4 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-warning">Least-Selling Products</p>
+              {leastSellingProducts.map((p, idx) => (
+                <div key={p.product_id} className="flex justify-between gap-2 text-[12px]">
+                  <span className="truncate font-medium text-on-surface">{idx + 1}. {p.name}</span>
+                  <span className="shrink-0 text-text-secondary tabular-nums">{p.avg_daily_demand}/d · {p.current_stock} left</span>
+                </div>
+              ))}
+            </article>
+
+            <article className="card-surface p-4 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Categories &amp; 365D Extremes</p>
+              {bestCategory && (
+                <p className="text-[12px] text-on-surface">
+                  <strong>Best Dept:</strong> {bestCategory.category} ({formatINRCompact(bestCategory.net_sales_inr)})
+                </p>
+              )}
+              {leastCategory && (
+                <p className="text-[12px] text-text-secondary">
+                  <strong>Lowest Dept:</strong> {leastCategory.category} ({formatINRCompact(leastCategory.net_sales_inr)})
+                </p>
+              )}
+              {strongestMonth && weakestMonth && (
+                <p className="text-[11px] text-text-secondary pt-1 border-t border-border">
+                  Peak month: <strong>{strongestMonth.month_label}</strong> ({formatINRCompact(strongestMonth.net_sales_inr)}) · Lean: <strong>{weakestMonth.month_label}</strong> ({formatINRCompact(weakestMonth.net_sales_inr)})
+                </p>
+              )}
+            </article>
+
+            <article className="card-surface p-4 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-accent">7-Day Trend Explanation</p>
+              <p className="text-[12px] font-semibold text-on-surface">
+                {weekOverWeekPct < 0 ? `Sales decreased ${Math.abs(weekOverWeekPct)}%` : `Sales grew ${weekOverWeekPct}%`} vs prior 7 days
+              </p>
+              <p className="text-[11px] text-text-secondary leading-relaxed">
+                {weekOverWeekPct < 0
+                  ? 'Post-Christmas bill normalization combined with low Rice/Dairy shelf cover softened 7D turnover.'
+                  : 'Weekend and staple basket volume lifted recent 7D POS billing above prior week.'}
+              </p>
+              <Link to="/sales" className="inline-block text-[11px] font-semibold text-accent hover:underline">
+                Open 7-Day Sales Breakdown →
+              </Link>
+            </article>
+          </section>
         </div>
       )}
     </StateBoundary>
