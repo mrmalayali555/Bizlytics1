@@ -97,14 +97,14 @@ export function ForecastPage() {
           {/* Top 4 KPIs (matching Stitch 8._forecasting) */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
-              label="Predicted Next 7-Day Sales"
+              label="Indicative Next 7-Day Forecast"
               value={formatINR(f7?.total_forecast_inr || data.total_forecast_inr)}
-              helperText={`MAPE ${data.accuracy.mape_pct}% · ${data.accuracy.history_days_used}d POS history`}
+              helperText={`Heuristic weekday model · ${data.accuracy.history_days_used}d POS basis`}
             />
             <StatCard
-              label={`Predicted ${horizon === '30d' ? 'Next 30-Day' : 'Selected'} Sales`}
+              label={`Indicative ${horizon === '30d' ? 'Next 30-Day' : 'Selected'} Scenario`}
               value={formatINR(data.total_forecast_inr)}
-              helperText={`${data.accuracy.confidence_level_pct}% confidence interval`}
+              helperText="Spread range only — not validated out-of-sample accuracy"
             />
             <StatCard
               label="Expected Product Demand"
@@ -167,7 +167,7 @@ export function ForecastPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
                   <span className="h-3 w-3 rounded-full bg-accent-soft border border-accent/30 inline-block" />
-                  {data.accuracy.confidence_level_pct}% Confidence Band
+                  Illustrative Model Spread Band (± heuristic bounds)
                 </span>
               </div>
             }
@@ -192,7 +192,7 @@ export function ForecastPage() {
                         if (Array.isArray(val)) {
                           return [
                             `${formatINR(Number(val[0]))} – ${formatINR(Number(val[1]))}`,
-                            `${data.accuracy.confidence_level_pct}% Confidence`,
+                            'Heuristic Spread Band',
                           ];
                         }
                         if (name === 'actual_inr' || name === 'predicted_inr') return formatINR(Number(val));
@@ -364,11 +364,14 @@ export function ForecastPage() {
             </div>
           </section>
 
-          {/* Honest Accuracy & Limitations */}
-          <section className="rounded-xl border border-border bg-surface-card p-4 text-[12px] text-text-secondary space-y-1">
+          {/* Honest Accuracy & Limitations (Section 8 integrity) */}
+          <section className="rounded-xl border border-border bg-surface-card p-4 text-[12px] text-text-secondary space-y-1.5">
             <p className="flex items-center gap-1.5 font-semibold text-on-surface">
               <AlertCircle className="h-4 w-4 text-accent" />
-              Model Accuracy &amp; Honest Limitations ({data.accuracy.model_name})
+              Forecast Methodology &amp; Validation Notice ({data.accuracy.model_name})
+            </p>
+            <p className="text-on-surface-subtle">
+              These projections are baseline heuristic trends built from trailing weekday/seasonality weights on synthetic store history; MAPE (~{data.accuracy.mape_pct}%) and interval spreads are not independently validated out-of-sample accuracy guarantees.
             </p>
             <ul className="list-disc pl-5 space-y-0.5">
               {data.accuracy.limitations.map((l, idx) => (

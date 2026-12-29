@@ -22,10 +22,13 @@ import {
   Circle,
   Copy,
   Globe,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   PhoneOff,
   Plus,
+  RotateCcw,
   Sparkles,
   Square,
   ThumbsDown,
@@ -48,7 +51,10 @@ import {
   transcribeWithSarvam,
 } from '@/services/sarvam';
 import {
+  ANALYSED_WINDOW_LABEL,
   buildDeterministicFallback,
+  getDynamicSuggestedQuestions,
+  isGeminiConfigured,
   runStoreAiAgent,
   type AgentAnalysisReply,
   type AgentChartSpec,
@@ -213,6 +219,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   });
   // Auto voice output stays OFF by default so replies never talk unexpectedly
   const [autoSpeak, setAutoSpeak] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const [showPromptMenu, setShowPromptMenu] = useState(false);
   const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
   const [livePhase, setLivePhase] = useState<LiveVoicePhase>('idle');
@@ -220,7 +227,18 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   const [liveReplyText, setLiveReplyText] = useState<string>('');
 
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState<AgentAnalysisReply[]>([]);
+  const [messages, setMessages] = useState<AgentAnalysisReply[]>(() => {
+    try {
+      const raw = localStorage.getItem('bizlytics_agent_thread_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore storage failures
+    }
+    return [];
+  });
   const [isThinking, setIsThinking] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -245,6 +263,11 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   }, [liveVoiceOpen]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem('bizlytics_agent_thread_v2', JSON.stringify(messages.slice(-20)));
+    } catch {
+      // ignore storage limits
+    }
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isThinking]);
 
@@ -571,15 +594,20 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
 
   if (!open) return null;
 
-  const quickPrompts = QUICK_PROMPTS_BY_LANG[lang] || QUICK_PROMPTS_BY_LANG.en;
+  const quickPrompts =
+    lang === 'en' ? getDynamicSuggestedQuestions() : QUICK_PROMPTS_BY_LANG[lang] || QUICK_PROMPTS_BY_LANG.en;
   const activeLangMeta = SUPPORTED_LANGUAGES.find((l) => l.code === lang) || SUPPORTED_LANGUAGES[0];
 
   return (
     <aside
       aria-label="Bizlytics AI Business Agent"
-      className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[400px] flex-col border-l border-border bg-surface-card shadow-xl lg:sticky lg:top-0 lg:h-screen lg:w-[350px] lg:shadow-none xl:w-[375px]"
+      className={
+        fullScreen
+          ? 'fixed inset-0 z-50 flex w-full flex-col bg-surface-card shadow-2xl lg:inset-4 lg:rounded-2xl lg:border lg:border-border'
+          : 'fixed inset-y-0 right-0 z-50 flex w-full max-w-[400px] flex-col border-l border-border bg-surface-card shadow-xl lg:sticky lg:top-0 lg:h-screen lg:w-[350px] lg:shadow-none xl:w-[375px]'
+      }
     >
-      {/* Sticky Header (matches Stitch Bizlytics AI Agent Language Setup design) */}
+      {/* Sticky Header */}
       <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-card px-4">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-primary-soft text-accent">
@@ -588,12 +616,36 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           <div className="min-w-0">
             <h2 className="truncate text-[14px] font-semibold text-on-surface">Bizlytics AI Agent</h2>
             <p className="truncate text-[11px] font-medium text-text-secondary">
-              {liveVoiceOpen ? 'Live Voice Mode · Multi-Language' : 'Gemini · Sarvam Voice'}
+              {liveVoiceOpen
+                ? 'Live Voice Mode · Multi-Language'
+                : isGeminiConfigured()
+                ? 'Gemini Ready · Sarvam Voice'
+                : 'Analytics Fallback Mode'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setMessages([])}
+              title="Clear conversation history"
+              aria-label="Clear conversation history"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-border bg-surface-subtle text-text-secondary hover:text-error"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setFullScreen((v) => !v)}
+            title={fullScreen ? 'Exit full-screen chat' : 'Open full-screen chat'}
+            aria-label={fullScreen ? 'Exit full-screen chat' : 'Open full-screen chat'}
+            className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-sm border border-border bg-surface-subtle text-on-surface-subtle hover:border-border-strong"
+          >
+            {fullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -643,6 +695,14 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           </button>
         </div>
       </header>
+
+      {/* Date Range + Grounding Status Strip */}
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface px-4 py-1.5 text-[10px] font-medium text-text-secondary">
+        <span className="truncate">Window: {ANALYSED_WINDOW_LABEL}</span>
+        <span className="shrink-0 font-semibold text-primary">
+          {isGeminiConfigured() ? 'AI + Analytics' : 'Deterministic'}
+        </span>
+      </div>
 
       {/* Main Workspace */}
       {liveVoiceOpen ? (
@@ -948,7 +1008,40 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                     </span>
                   </div>
 
-                  <p className="text-[13px] leading-relaxed text-on-surface">{msg.answer}</p>
+                  <p className="text-[13px] font-medium leading-relaxed text-on-surface">
+                    {msg.direct_answer || msg.answer}
+                  </p>
+
+                  {msg.supporting_numbers && msg.supporting_numbers.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {msg.supporting_numbers.map((num, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded-md border border-border bg-surface px-2 py-0.5 text-[10px] font-semibold text-primary tabular-nums"
+                        >
+                          {num}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {msg.relevant_entities && msg.relevant_entities.length > 0 && (
+                    <p className="text-[11px] text-text-secondary">
+                      <strong className="text-on-surface">Products/Depts:</strong> {msg.relevant_entities.join(', ')}
+                    </p>
+                  )}
+
+                  {msg.explanation && (
+                    <p className="text-[12px] leading-relaxed text-on-surface-subtle">
+                      <strong className="text-on-surface">Explanation:</strong> {msg.explanation}
+                    </p>
+                  )}
+
+                  {msg.data_limitations && (
+                    <p className="rounded bg-surface px-2.5 py-1.5 text-[10px] text-text-secondary">
+                      <strong>Data Limits:</strong> {msg.data_limitations}
+                    </p>
+                  )}
 
                   {msg.chart && <InlineAgentChart chart={msg.chart} />}
 

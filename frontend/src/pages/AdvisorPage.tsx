@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Copy, Globe, Mic, MicOff, Sparkles, Square, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, CheckCircle2, Copy, Globe, Mic, MicOff, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ActionDecision, AdvisorAskResponse, AdvisorProvider, LanguageCode } from '@contracts/types';
 import {
@@ -10,7 +10,14 @@ import {
   useRespondAdvisorAction,
 } from '@/api/hooks';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import { buildDeterministicFallback, isGeminiConfigured, probeGeminiServerProxy, runStoreAiAgent } from '@/services/geminiAgent';
+import {
+  ANALYSED_WINDOW_LABEL,
+  buildDeterministicFallback,
+  getDynamicSuggestedQuestions,
+  isGeminiConfigured,
+  probeGeminiServerProxy,
+  runStoreAiAgent,
+} from '@/services/geminiAgent';
 import { askProvider } from '@/services/aiProviderClient';
 import { isSarvamConfigured, playTtsAudio, probeSarvamServerProxy, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
 import {
@@ -40,7 +47,26 @@ export function AdvisorPage() {
   const respondMut = useRespondAdvisorAction();
 
   const [question, setQuestion] = useState('');
-  const [thread, setThread] = useState<AdvisorAskResponse[]>([]);
+  const [thread, setThread] = useState<AdvisorAskResponse[]>(() => {
+    try {
+      const raw = localStorage.getItem('bizlytics_advisor_page_thread_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bizlytics_advisor_page_thread_v1', JSON.stringify(thread.slice(-15)));
+    } catch {
+      // ignore
+    }
+  }, [thread]);
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -109,11 +135,24 @@ export function AdvisorPage() {
           const liveAi = await runStoreAiAgent(clean, lang);
           finalAnswer = liveAi.answer;
           finalEngine = liveAi.engine;
+          finalProvider = liveAi.engine === 'gemini' ? 'gemini' : null;
+          finalModel = liveAi.engine === 'gemini' ? liveAi.modelUsed || 'gemini' : null;
           finalFallback =
-            liveAi.engine === 'gemini' ? null : 'Gemini fallback used the deterministic analytics answer.';
+            liveAi.engine === 'gemini'
+              ? null
+              : 'Deterministic Store Analytics fallback used (Gemini key/proxy unavailable or returned fallback).';
           finalRecommendation = {
             ...res.recommendation,
-            observed: liveAi.answer,
+            category: 'AI Business Analysis',
+            title: liveAi.recommended_action,
+            observed: liveAi.direct_answer || liveAi.answer,
+            supporting_data:
+              liveAi.supporting_numbers?.map((v, idx) => ({
+                label: `Metric ${idx + 1}`,
+                value: v,
+                source_module: 'Store Analytics',
+              })) || res.recommendation.supporting_data,
+            why_it_matters: liveAi.explanation || res.recommendation.why_it_matters,
             recommended_action: liveAi.recommended_action,
             route: liveAi.route || res.recommendation.route,
           };
@@ -132,8 +171,10 @@ export function AdvisorPage() {
         }
       } catch (err) {
         const raw = err instanceof Error ? err.message : 'Provider call failed';
+        finalProvider = null;
+        finalModel = null;
         finalFallback = raw.toLowerCase().includes('failed to fetch')
-          ? 'Browser blocked the direct provider call (CORS or network). Start the FastAPI backend and set VITE_API_URL for reliable AI answers.'
+          ? 'Browser blocked direct provider call — fell back to local analytics.'
           : raw;
       }
     } else {
@@ -143,10 +184,21 @@ export function AdvisorPage() {
         finalAnswer = (await translateWithSarvam(det.answer, lang, 'en')).translatedText;
       }
       finalEngine = 'analytics_fallback';
-      finalFallback = null;
+      finalProvider = null;
+      finalModel = null;
+      finalFallback = `Calculated offline (${ANALYSED_WINDOW_LABEL}) — no AI LLM invoked.`;
       finalRecommendation = {
         ...res.recommendation,
-        observed: finalAnswer,
+        category: 'Deterministic Analytics',
+        title: det.recommended_action,
+        observed: det.direct_answer || finalAnswer,
+        supporting_data:
+          det.supporting_numbers?.map((v, idx) => ({
+            label: `Metric ${idx + 1}`,
+            value: v,
+            source_module: 'POS & Stock Ledger',
+          })) || res.recommendation.supporting_data,
+        why_it_matters: det.explanation || res.recommendation.why_it_matters,
         recommended_action: det.recommended_action,
         route: det.route || res.recommendation.route,
       };
@@ -261,11 +313,24 @@ export function AdvisorPage() {
               <h2 className="text-[15px] font-semibold text-on-surface">Ask Bizlytics about your business...</h2>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-surface border border-border px-2.5 py-1 text-[11px] font-medium text-text-secondary">
+                {ANALYSED_WINDOW_LABEL}
+              </span>
               {data && (
                 <span className="rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
-                  {data.ai_engine === 'gemini' ? 'AI + Python Analytics' : 'Deterministic Analytics Mode'}
+                  {isGeminiConfigured() ? 'Gemini Configured' : 'Deterministic Fallback Active'}
                 </span>
+              )}
+              {thread.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setThread([])}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:text-error"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Clear History</span>
+                </button>
               )}
               <div className="relative flex items-center">
                 <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-secondary" />
@@ -327,7 +392,10 @@ export function AdvisorPage() {
           {voiceNote && <p className="text-[12px] font-medium text-accent">{voiceNote}</p>}
 
           <div className="flex flex-wrap gap-2">
-            {SUPERMARKET_PROMPTS.map((p) => (
+            {[...getDynamicSuggestedQuestions().map((q) => q.query), ...SUPERMARKET_PROMPTS]
+              .filter((v, idx, arr) => arr.indexOf(v) === idx)
+              .slice(0, 7)
+              .map((p) => (
               <button
                 key={p}
                 type="button"

@@ -37,6 +37,8 @@ export interface AgentTableRow {
   action: string;
 }
 
+export const ANALYSED_WINDOW_LABEL = '30 Dec 2025 – 29 Dec 2026 (365D POS & Live Store Ledger)';
+
 export interface AgentAnalysisReply {
   id: string;
   question: string;
@@ -45,6 +47,12 @@ export interface AgentAnalysisReply {
   modelUsed?: string;
   keyUsed?: number;
   answer: string;
+  direct_answer?: string;
+  supporting_numbers?: string[];
+  relevant_entities?: string[];
+  explanation?: string;
+  data_limitations?: string;
+  analysed_date_range?: string;
   speak_text: string;
   recommended_action: string;
   route?: string;
@@ -524,6 +532,29 @@ const FILLER_TOKENS = new Set([
   'what', 'which', 'store', 'please', 'there', 'now',
 ]);
 
+export function getDynamicSuggestedQuestions(): Array<{ label: string; query: string }> {
+  const ctx = buildStoreAnalyticsContext();
+  const s7 = ctx.seven_day_sales_variance;
+  return [
+    {
+      label: `Why did 7D sales shift ${s7.change_pct}% (${s7.current_7d_sales_inr.toLocaleString('en-IN')})?`,
+      query: 'Why did my sales decrease this week?',
+    },
+    {
+      label: `Reorder ${ctx.stockout_risk_items.length} critical stockout SKUs`,
+      query: 'Which products should I reorder tomorrow?',
+    },
+    {
+      label: `Free ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')} slow & ${ctx.overstocked_items.length} overstocked SKUs`,
+      query: 'Which products should I stop purchasing?',
+    },
+    {
+      label: 'Compare category profit & margin graph',
+      query: 'Compare profit by category',
+    },
+  ];
+}
+
 export function buildDeterministicFallback(question: string, lang: LanguageCode): AgentAnalysisReply {
   const ctx = buildStoreAnalyticsContext();
   const q = question.toLowerCase();
@@ -538,28 +569,50 @@ export function buildDeterministicFallback(question: string, lang: LanguageCode)
     q.includes('improve sales')
   ) {
     const s7 = ctx.seven_day_sales_variance;
+    const stockNames = ctx.stockout_risk_items.slice(0, 3).map((i) => i.name);
     return {
       id: `ag_${Date.now()}`,
       question,
       language: lang,
       engine: 'analytics_fallback',
-      answer: `Observed Evidence: Last 7 days closed at ₹${s7.current_7d_sales_inr.toLocaleString('en-IN')} vs ₹${s7.previous_7d_sales_inr.toLocaleString('en-IN')} in the prior week (${s7.change_pct}%). Transaction volume shifted ${s7.bills_change_pct}% and avg bill value shifted ${s7.aov_change_pct}%. Explanation: Post-Christmas shopping normalized after Dec 25 while ${ctx.stockout_risk_items.length} critical stockouts (${ctx.stockout_risk_items.slice(0, 2).map((i) => i.name).join(', ')}) constrained daily staples. Suggested Action: Reorder the ${ctx.stockout_risk_items.length} critical SKUs today and pair chilled dairy/snacks weekend bundles. Limitation: Unfulfilled demand when items hit zero stock is estimated, not logged by POS.`,
-      speak_text: `Last 7 days sales shifted ${s7.change_pct}% due to post-Christmas easing and ${ctx.stockout_risk_items.length} staple stockouts. Reorder Rice and Dairy immediately.`,
-      recommended_action: 'Open Sales 7-Day Variance & Inventory Reorder.',
+      analysed_date_range: ANALYSED_WINDOW_LABEL,
+      direct_answer: `Last 7 days revenue changed by ${s7.change_pct}% (₹${s7.current_7d_sales_inr.toLocaleString('en-IN')} vs ₹${s7.previous_7d_sales_inr.toLocaleString('en-IN')} in the prior week).`,
+      supporting_numbers: [
+        `Current 7D: ₹${s7.current_7d_sales_inr.toLocaleString('en-IN')}`,
+        `Previous 7D: ₹${s7.previous_7d_sales_inr.toLocaleString('en-IN')}`,
+        `Bills Δ: ${s7.bills_change_pct}% | Avg Bill Δ: ${s7.aov_change_pct}%`,
+        `Critical stockouts: ${ctx.stockout_risk_items.length} SKUs`,
+      ],
+      relevant_entities: stockNames.length > 0 ? stockNames : ['Rice, Flour & Staples', 'Milk & Dairy Products'],
+      explanation: `Transaction count fell ${s7.bills_change_pct}% as post-Christmas footfall normalized while ${ctx.stockout_risk_items.length} critical SKUs sat below supplier lead time. Post-holiday easing + staple stockouts remain hypotheses since lost unfulfilled walk-aways are unlogged.`,
+      data_limitations: 'POS logs completed bills only; lost walk-away sales on empty shelves and competitor local offers are not recorded.',
+      answer: `Direct Answer: Last 7 days revenue shifted ${s7.change_pct}% (₹${s7.current_7d_sales_inr.toLocaleString('en-IN')} vs ₹${s7.previous_7d_sales_inr.toLocaleString('en-IN')}). Bill count changed ${s7.bills_change_pct}% and avg bill value changed ${s7.aov_change_pct}%. Check ${ctx.stockout_risk_items.length} critical staple stockouts (${stockNames.slice(0, 2).join(', ')}) — replenish immediately.`,
+      speak_text: `Last 7 days sales shifted ${s7.change_pct}% due to post-Christmas bill normalization and ${ctx.stockout_risk_items.length} staple stockouts. Reorder critical Rice and Dairy items today.`,
+      recommended_action: 'Open 7-Day Sales Investigation & Reorder Critical Stockouts',
       route: '/sales',
     };
   }
 
   if (q.includes('stop purchasing') || q.includes('overstock')) {
     const pauseCount = ctx.overstocked_items.length + ctx.least_selling_low_margin_items.slice(0, 4).length;
+    const names = [...ctx.overstocked_items.slice(0, 2).map((i) => i.name), ...ctx.least_selling_low_margin_items.slice(0, 2).map((i) => i.name)];
     return {
       id: `ag_${Date.now()}`,
       question,
       language: lang,
       engine: 'analytics_fallback',
-      answer: `Observed Evidence: ${ctx.overstocked_items.length} active SKUs carry ≥35 days of stock cover (led by ${ctx.overstocked_items.slice(0, 2).map((i) => `${i.name} at ${i.current_stock} units`).join(', ')}) plus ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')} locked in slow/dead specialty stock (${pauseCount} items total flagged to pause). Suggested Action: Set Purchase Order qty to 0 on these items until Days of Cover drops below 14 days, freeing working capital for daily staples.`,
-      speak_text: `Pause repeat orders on ${pauseCount} overstocked and slow items to free ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')}.`,
-      recommended_action: 'Filter Inventory by Overstocked & Dead Stock.',
+      analysed_date_range: ANALYSED_WINDOW_LABEL,
+      direct_answer: `Pause repeat orders on ${pauseCount} overstocked and slow/dead SKUs holding ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')} of slow/dead capital.`,
+      supporting_numbers: [
+        `Overstocked SKUs (≥35d cover): ${ctx.overstocked_items.length}`,
+        `Slow/Dead capital tied up: ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')}`,
+      ],
+      relevant_entities: names,
+      explanation: 'Items with ≥35 days of stock cover or 45+ idle days freeze store working capital without lifting gross profit.',
+      data_limitations: 'Slow capital freed upon clearance releases cash into working capital — it is not incremental profit earned.',
+      answer: `Pause repeat orders on ${ctx.overstocked_items.length} active overstocked SKUs (≥35d cover) and slow specialty stock tying up ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')}. Redirect PO cash to fast-moving staples.`,
+      speak_text: `Pause repeat orders on ${pauseCount} overstocked and slow items holding ₹${ctx.profit_summary.slow_moving_capital_inr.toLocaleString('en-IN')} in capital.`,
+      recommended_action: 'Review Overstocked & Dead Stock in Inventory',
       route: '/inventory?filter=overstocked',
     };
   }
@@ -986,6 +1039,80 @@ export function buildDeterministicFallback(question: string, lang: LanguageCode)
   };
 }
 
+const VALID_AGENT_ROUTES = [
+  '/overview',
+  '/products',
+  '/inventory',
+  '/sales',
+  '/suppliers',
+  '/forecast',
+  '/profit',
+  '/customers',
+  '/advisor',
+  '/upload',
+  '/settings',
+] as const;
+
+export function normalizeAgentRoute(raw?: string, fallbackRoute?: string): string | undefined {
+  if (!raw || typeof raw !== 'string') return fallbackRoute;
+  let cleaned = raw.trim();
+  if (!cleaned) return fallbackRoute;
+  cleaned = cleaned.replace(/^https?:\/\/[^/]+/i, '');
+  const [pathRaw, queryRaw] = cleaned.split('?');
+  let normPath = pathRaw.trim().toLowerCase().replace(/\/+$/, '');
+  if (!normPath.startsWith('/')) normPath = `/${normPath}`;
+  if (normPath === '/') normPath = '/overview';
+
+  if ((VALID_AGENT_ROUTES as readonly string[]).includes(normPath)) {
+    return queryRaw ? `${normPath}?${queryRaw}` : normPath;
+  }
+
+  let mapped: string | undefined;
+  if (normPath.includes('sales') || normPath.includes('revenue') || normPath.includes('bill')) {
+    mapped = '/sales';
+  } else if (
+    normPath.includes('inventory') ||
+    normPath.includes('stock') ||
+    normPath.includes('expir') ||
+    normPath.includes('reorder')
+  ) {
+    mapped = '/inventory';
+  } else if (
+    normPath.includes('profit') ||
+    normPath.includes('margin') ||
+    normPath.includes('finance') ||
+    normPath.includes('cash')
+  ) {
+    mapped = '/profit';
+  } else if (normPath.includes('product') || normPath.includes('catalog') || normPath.includes('sku')) {
+    mapped = '/products';
+  } else if (
+    normPath.includes('customer') ||
+    normPath.includes('churn') ||
+    normPath.includes('rfm') ||
+    normPath.includes('basket')
+  ) {
+    mapped = '/customers';
+  } else if (normPath.includes('forecast') || normPath.includes('demand')) {
+    mapped = '/forecast';
+  } else if (normPath.includes('supplier') || normPath.includes('vendor')) {
+    mapped = '/suppliers';
+  } else if (normPath.includes('upload') || normPath.includes('ocr') || normPath.includes('csv')) {
+    mapped = '/upload';
+  } else if (normPath.includes('setting')) {
+    mapped = '/settings';
+  } else if (normPath.includes('advisor') || normPath.includes('chat')) {
+    mapped = '/advisor';
+  } else if (normPath.includes('overview') || normPath.includes('home') || normPath.includes('dashboard')) {
+    mapped = '/overview';
+  }
+
+  if (mapped) {
+    return queryRaw ? `${mapped}?${queryRaw}` : mapped;
+  }
+  return fallbackRoute || '/overview';
+}
+
 /**
  * Main Store AI Agent chat endpoint grounded in live/random store + customer data.
  */
@@ -1025,7 +1152,8 @@ CRITICAL RULES:
 4. Include specific customer insights (purchase frequency, favorite products, 60d churn root-cause, Sunday regular -> Saturday WhatsApp coupon -> missed -> Next Saturday follow-up) when asked about customers.
 5. ONLY include a "chart" object when comparing multiple products/categories/customers/dates OR when the user asks for a graph/chart/trend. For yes/no stock questions ("is X available?"), single-item checks, or out-of-catalog questions, OMIT "chart" and "rows" completely!
 6. Keep "speak_text" under 2 short sentences so text-to-voice sounds natural.
-7. Structure analytical answers with concise Evidence, Explanation, Suggested Action, Supported Impact (only if backed by STORE ANALYTICS DATA — never invent rupee numbers), and Data Limitations when relevant (noting synthetic demo or missing payables/unfulfilled-stockout logs).
+7. ALWAYS return structured analyst fields grounded strictly in STORE ANALYTICS DATA (never invent numbers): direct_answer (1 concise sentence), supporting_numbers (2–4 short numeric metric strings), relevant_entities (specific product/category names), explanation (why it matters / hypotheses clearly distinct from measured facts), recommended_action, and data_limitations (mention synthetic dataset or missing payment/unfulfilled-stockout ledgers).
+8. For "route", pick ONLY an exact valid route: /overview, /products, /inventory, /inventory?filter=stockout_risk, /inventory?filter=expiring, /inventory?filter=dead_stock, /sales, /suppliers, /forecast, /profit, /customers, /advisor, /upload, or /settings. Never invent custom slugs like /sales_analysis.
 
 ${internetSignals ? `LIVE INTERNET SIGNALS (Weather & Festivals):\n${JSON.stringify(internetSignals)}\n` : ''}
 STORE ANALYTICS DATA:
@@ -1037,6 +1165,11 @@ USER QUESTION: ${question}`;
     type: 'OBJECT',
     properties: {
       answer: { type: 'STRING' },
+      direct_answer: { type: 'STRING' },
+      supporting_numbers: { type: 'ARRAY', items: { type: 'STRING' } },
+      relevant_entities: { type: 'ARRAY', items: { type: 'STRING' } },
+      explanation: { type: 'STRING' },
+      data_limitations: { type: 'STRING' },
       speak_text: { type: 'STRING' },
       recommended_action: { type: 'STRING' },
       route: { type: 'STRING' },
@@ -1084,7 +1217,7 @@ USER QUESTION: ${question}`;
   });
   const parsed = result?.data;
   if (result && parsed && typeof parsed.answer === 'string' && parsed.answer.trim().length > 0) {
-    const answerText = parsed.answer;
+    const answerText = parsed.direct_answer || parsed.answer;
     return {
       id: `gem_${Date.now()}`,
       question,
@@ -1092,10 +1225,16 @@ USER QUESTION: ${question}`;
       engine: 'gemini',
       modelUsed: result.modelUsed,
       keyUsed: result.keyUsed,
-      answer: answerText,
+      analysed_date_range: ANALYSED_WINDOW_LABEL,
+      answer: parsed.answer,
+      direct_answer: answerText,
+      supporting_numbers: parsed.supporting_numbers?.length ? parsed.supporting_numbers : undefined,
+      relevant_entities: parsed.relevant_entities?.length ? parsed.relevant_entities : undefined,
+      explanation: parsed.explanation || undefined,
+      data_limitations: parsed.data_limitations || ctx.data_limitations[0],
       speak_text: parsed.speak_text || answerText,
       recommended_action: parsed.recommended_action || fallback.recommended_action,
-      route: parsed.route || undefined,
+      route: normalizeAgentRoute(parsed.route, fallback.route),
       chart: parsed.chart && parsed.chart.data?.length ? parsed.chart : undefined,
       rows: parsed.rows && parsed.rows.length ? parsed.rows : undefined,
     };
@@ -1107,12 +1246,13 @@ USER QUESTION: ${question}`;
     const txAct = await translateWithSarvam(fallback.recommended_action, language, 'en');
     return {
       ...fallback,
+      analysed_date_range: ANALYSED_WINDOW_LABEL,
       answer: txAns.translatedText,
       speak_text: txSpeak.translatedText,
       recommended_action: txAct.translatedText,
     };
   }
-  return fallback;
+  return { ...fallback, analysed_date_range: ANALYSED_WINDOW_LABEL };
 }
 
 /**

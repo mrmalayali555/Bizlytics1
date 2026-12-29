@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 import type { OverviewPeriod } from '@contracts/types';
-import { useOverviewSummary, useProfitIntelligence } from '@/api/hooks';
+import { useInventoryOverview, useOverviewSummary, useProfitIntelligence } from '@/api/hooks';
 import {
   AiPageBar,
   ChartContainer,
@@ -23,13 +23,72 @@ const profitTrendConfig: ChartConfig = {
 
 export function ProfitPage() {
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
+  const [productLens, setProductLens] = useState<'best_selling' | 'lowest_selling' | 'highest_margin' | 'lowest_margin' | 'declining'>('best_selling');
 
   const profitQ = useProfitIntelligence(period);
   const overviewQ = useOverviewSummary(period);
+  const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
 
   const data = profitQ.data;
   const overview = overviewQ.data;
   const isEmpty = !profitQ.isLoading && !profitQ.isError && (!data || data.category_profits.length === 0);
+
+  const skuAnalytics = useMemo(() => {
+    const items = invQ.data?.items || [];
+    const scaleDays = period === '7d' ? 7 : period === '90d' ? 90 : period === '365d' ? 365 : 30;
+    return items.map((item) => {
+      const unitMarginPct =
+        item.selling_price_inr > 0
+          ? Number((((item.selling_price_inr - item.purchase_cost_inr) / item.selling_price_inr) * 100).toFixed(1))
+          : 0;
+      const estUnits = Math.round(item.avg_daily_demand * scaleDays);
+      const estRevenueInr = estUnits * item.selling_price_inr;
+      const estProfitInr = estUnits * (item.selling_price_inr - item.purchase_cost_inr);
+      return {
+        product_id: item.product_id,
+        name: item.name,
+        category: item.category,
+        unit: item.unit,
+        avgDaily: item.avg_daily_demand,
+        estUnits,
+        estRevenueInr,
+        estProfitInr,
+        marginPct: unitMarginPct,
+      };
+    });
+  }, [invQ.data, period]);
+
+  const lensRows = useMemo(() => {
+    if (productLens === 'declining' && data) {
+      return data.declining_margin_products.map((p) => ({
+        id: p.product_id,
+        name: p.name,
+        category: p.category,
+        revenueInr: p.net_sales_inr,
+        profitInr: p.gross_profit_inr,
+        marginPct: p.margin_pct,
+        note: `Margin shift ${p.margin_change_pct}% (Disc + Ret: ${formatINR(p.discount_given_inr + p.return_loss_inr)})`,
+      }));
+    }
+    const sorted = [...skuAnalytics].sort((a, b) => {
+      if (productLens === 'lowest_selling') return a.estRevenueInr - b.estRevenueInr;
+      if (productLens === 'highest_margin') return b.marginPct - a.marginPct;
+      if (productLens === 'lowest_margin') return a.marginPct - b.marginPct;
+      return b.estRevenueInr - a.estRevenueInr;
+    });
+    return sorted.slice(0, 8).map((s) => ({
+      id: s.product_id,
+      name: s.name,
+      category: s.category,
+      revenueInr: s.estRevenueInr,
+      profitInr: s.estProfitInr,
+      marginPct: s.marginPct,
+      note:
+        s.marginPct < 17
+          ? `High-turn / low-margin (${s.avgDaily}/d) — avoid flat discounts`
+          : `${s.avgDaily} ${s.unit}/day run-rate`,
+    }));
+  }, [productLens, data, skuAnalytics]);
 
   const maxCatProfit = Math.max(1, ...(data?.category_profits.map((c) => c.gross_profit_inr) || [1]));
 
@@ -335,6 +394,77 @@ export function ProfitPage() {
           })()}
 
           <RecommendationPanel recommendation={data.top_recommendation} />
+
+          {/* Section 5: Complete 5-Lens Product Profitability Breakdown */}
+          <section className="card-surface overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-on-surface">Product Profitability Explorer (5 Lenses)</h3>
+                <p className="text-[12px] text-text-secondary">
+                  Derived from catalog costs &amp; daily demand run-rates · Payment ledgers / fixed expenses require separate accounting upload
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                {(
+                  [
+                    { id: 'best_selling', label: 'Best-Selling' },
+                    { id: 'lowest_selling', label: 'Lowest-Selling' },
+                    { id: 'highest_margin', label: 'Highest Margin %' },
+                    { id: 'lowest_margin', label: 'Lowest Margin %' },
+                    { id: 'declining', label: 'Declining Margins' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setProductLens(t.id)}
+                    className={`rounded-lg border px-2.5 py-1 transition ${
+                      productLens === t.id
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-border bg-surface text-text-secondary hover:text-on-surface'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead className="border-b border-border bg-surface-subtle text-[12px] text-on-surface-subtle">
+                  <tr>
+                    <th className="px-4 py-2.5">Product</th>
+                    <th className="px-4 py-2.5">Category</th>
+                    <th className="px-4 py-2.5 text-right">Est. Revenue</th>
+                    <th className="px-4 py-2.5 text-right">Est. Gross Profit</th>
+                    <th className="px-4 py-2.5 text-right">Margin %</th>
+                    <th className="px-4 py-2.5">Analytical Note</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {lensRows.map((row) => (
+                    <tr key={row.id} className="hover:bg-surface">
+                      <td className="px-4 py-2.5 font-semibold text-on-surface">{row.name}</td>
+                      <td className="px-4 py-2.5 text-text-secondary">{row.category}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums">{formatINR(row.revenueInr)}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-teal tabular-nums">
+                        {formatINR(row.profitInr)}
+                      </td>
+                      <td
+                        className={`px-4 py-2.5 text-right font-bold tabular-nums ${
+                          row.marginPct < 17 ? 'text-warning' : 'text-primary'
+                        }`}
+                      >
+                        {row.marginPct}%
+                      </td>
+                      <td className="px-4 py-2.5 text-[12px] text-text-secondary">{row.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
       )}
     </StateBoundary>

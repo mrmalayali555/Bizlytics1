@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { Calendar, CheckCircle2, PackagePlus, Plus, Search, Truck } from 'lucide-react';
+import { Calendar, CheckCircle2, Info, PackagePlus, Plus, Search, Truck, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { InventoryFilter } from '@contracts/types';
 import { useInventoryOverview } from '@/api/hooks';
@@ -29,14 +29,18 @@ const expiryConfig: ChartConfig = {
 };
 
 type ExtendedInventoryFilter = InventoryFilter | 'overstocked' | 'fast' | 'medium';
+type InventorySortKey = 'po_desc' | 'cover_asc' | 'cover_desc' | 'val_desc' | 'name_asc';
 
 export function InventoryPage() {
   const [searchParams] = useSearchParams();
   const initialFilter = (searchParams.get('filter') as ExtendedInventoryFilter) || 'all';
 
   const [filter, setFilter] = useState<ExtendedInventoryFilter>(initialFilter);
+  const [sortBy, setSortBy] = useState<InventorySortKey>('po_desc');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [inspectedProductId, setInspectedProductId] = useState<string | null>(null);
+  const [showAssumptions, setShowAssumptions] = useState(false);
   const [poToast, setPoToast] = useState<string | null>(null);
   const [scheduledDate, setScheduledDate] = useState(() => {
     const d = new Date();
@@ -76,7 +80,7 @@ export function InventoryPage() {
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return allLiveItems.filter((item) => {
+    const list = allLiveItems.filter((item) => {
       if (filter === 'overstocked' && classifyVelocity(item) !== 'overstocked') return false;
       if (filter === 'fast' && classifyVelocity(item) !== 'fast') return false;
       if (filter === 'medium' && classifyVelocity(item) !== 'medium') return false;
@@ -85,7 +89,19 @@ export function InventoryPage() {
       }
       return true;
     });
-  }, [allLiveItems, filter, search]);
+    return [...list].sort((a, b) => {
+      if (sortBy === 'cover_asc') return a.days_of_cover - b.days_of_cover;
+      if (sortBy === 'cover_desc') return b.days_of_cover - a.days_of_cover;
+      if (sortBy === 'val_desc') return b.stock_valuation_inr - a.stock_valuation_inr;
+      if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+      return b.suggested_purchase_qty * b.purchase_cost_inr - a.suggested_purchase_qty * a.purchase_cost_inr;
+    });
+  }, [allLiveItems, filter, search, sortBy]);
+
+  const inspectedItem = useMemo(
+    () => allLiveItems.find((i) => i.product_id === inspectedProductId) || null,
+    [allLiveItems, inspectedProductId]
+  );
 
   const liveSummary = useMemo(() => {
     if (!baseData) return null;
@@ -392,14 +408,20 @@ export function InventoryPage() {
             />
           </section>
 
-          {/* Priority 3: Data-Backed Item Recommendations Strip */}
+          {/* Priority 3: Data-Backed Item Recommendations Strip (Click to inspect SKU record) */}
           {(overstockedLead || expiring7dLead) && (
             <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {overstockedLead && (
-                <article className="card-surface p-4 space-y-1.5 border-l-4 border-l-warning">
-                  <span className="inline-block rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-warning-soft">
-                    Overstock / Slow-Movement Alert
-                  </span>
+                <article
+                  onClick={() => setInspectedProductId(overstockedLead.product_id)}
+                  className="card-surface cursor-pointer p-4 space-y-1.5 border-l-4 border-l-warning transition hover:border-accent"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-block rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-warning-soft">
+                      Overstock / Slow-Movement Alert
+                    </span>
+                    <span className="text-[11px] font-semibold text-accent">Click to inspect SKU →</span>
+                  </div>
                   <h3 className="text-[14px] font-semibold text-on-surface">{overstockedLead.name}</h3>
                   <p className="text-[12px] leading-relaxed text-on-surface-subtle">
                     Your store currently holds <strong>{overstockedLead.current_stock} {overstockedLead.unit}</strong> ({overstockedLead.days_of_cover} days of cover at {overstockedLead.avg_daily_demand}/day recent rate). Purchasing additional stock right now is unnecessary — pause the next PO and allow shelf sell-through.
@@ -408,16 +430,116 @@ export function InventoryPage() {
               )}
 
               {expiring7dLead && (
-                <article className="card-surface p-4 space-y-1.5 border-l-4 border-l-error">
-                  <span className="inline-block rounded-full bg-error-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-error-soft">
-                    Expiring Within 7 Days ({expiring7dLead.days_to_expiry}d left)
-                  </span>
+                <article
+                  onClick={() => setInspectedProductId(expiring7dLead.product_id)}
+                  className="card-surface cursor-pointer p-4 space-y-1.5 border-l-4 border-l-error transition hover:border-accent"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-block rounded-full bg-error-soft px-2.5 py-0.5 text-[11px] font-semibold text-on-error-soft">
+                      Expiring Within 7 Days ({expiring7dLead.days_to_expiry}d left)
+                    </span>
+                    <span className="text-[11px] font-semibold text-accent">Click to inspect SKU →</span>
+                  </div>
                   <h3 className="text-[14px] font-semibold text-on-surface">{expiring7dLead.product_name}</h3>
                   <p className="text-[12px] leading-relaxed text-on-surface-subtle">
                     <strong>{expiring7dLead.quantity} {expiring7dLead.unit}</strong> ({formatINR(expiring7dLead.stock_value_inr)} value, Batch {expiring7dLead.batch_no}) expires on {formatShortDate(expiring7dLead.expiry_date)}. Move to a front shelf with a 15–20% markdown before expiry.
                   </p>
                 </article>
               )}
+            </section>
+          )}
+
+          {/* Selected Product Inspection Panel */}
+          {inspectedItem && (
+            <section className="card-surface p-5 space-y-3 border-l-4 border-l-primary">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-accent">
+                    Inspected Inventory Record · {inspectedItem.sku}
+                  </span>
+                  <h3 className="text-[16px] font-bold text-primary">{inspectedItem.name}</h3>
+                  <p className="text-[12px] text-text-secondary">
+                    {inspectedItem.category} · Supplier: {inspectedItem.supplier_name} · Lead time: {inspectedItem.supplier_lead_time_days}d
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedProductId(null)}
+                  aria-label="Close inspected SKU panel"
+                  className="rounded-lg border border-border bg-surface p-1.5 text-text-secondary hover:text-on-surface"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-[12px] sm:grid-cols-3 lg:grid-cols-6">
+                <div className="rounded-lg bg-surface p-2.5">
+                  <span className="text-text-secondary">Stock On Hand</span>
+                  <p className="font-bold text-on-surface tabular-nums">{inspectedItem.current_stock} {inspectedItem.unit}</p>
+                </div>
+                <div className="rounded-lg bg-surface p-2.5">
+                  <span className="text-text-secondary">In Transit (PO)</span>
+                  <p className="font-bold text-accent tabular-nums">{inspectedItem.stock_in_transit} {inspectedItem.unit}</p>
+                </div>
+                <div className="rounded-lg bg-surface p-2.5">
+                  <span className="text-text-secondary">Days of Cover</span>
+                  <p className="font-bold text-on-surface tabular-nums">{inspectedItem.days_of_cover}d</p>
+                </div>
+                <div className="rounded-lg bg-surface p-2.5">
+                  <span className="text-text-secondary">Reorder Point</span>
+                  <p className="font-bold text-on-surface tabular-nums">{inspectedItem.reorder_point} {inspectedItem.unit}</p>
+                </div>
+                <div className="rounded-lg bg-surface p-2.5">
+                  <span className="text-text-secondary">Valuation / Cost</span>
+                  <p className="font-bold text-primary tabular-nums">{formatINR(inspectedItem.stock_valuation_inr)}</p>
+                </div>
+                <div className="rounded-lg bg-surface p-2.5">
+                  <span className="text-text-secondary">Suggested Order</span>
+                  <p className="font-bold text-teal tabular-nums">
+                    {inspectedItem.suggested_purchase_qty > 0 ? `${inspectedItem.suggested_purchase_qty} ${inspectedItem.unit}` : 'None needed'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddProductId(inspectedItem.product_id);
+                    setAddCost(String(inspectedItem.purchase_cost_inr));
+                    setAddSupplier(inspectedItem.supplier_name);
+                    setShowAddStock(true);
+                  }}
+                  className="rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white"
+                >
+                  Add Stock for This SKU
+                </button>
+                {inspectedItem.suggested_purchase_qty > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const po = createPurchaseOrderEntry({
+                        supplier_name: inspectedItem.supplier_name,
+                        scheduled_date: scheduledDate,
+                        status: 'pending',
+                        items: [
+                          {
+                            product_id: inspectedItem.product_id,
+                            name: inspectedItem.name,
+                            unit: inspectedItem.unit,
+                            qty: inspectedItem.suggested_purchase_qty,
+                            unit_cost_inr: inspectedItem.purchase_cost_inr,
+                          },
+                        ],
+                      });
+                      setPoToast(`Scheduled ${po.po_id} for ${inspectedItem.name} (${formatINR(po.total_cost_inr)}).`);
+                    }}
+                    className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-1.5 text-[11px] font-semibold text-accent"
+                  >
+                    Create 1-SKU PO ({inspectedItem.suggested_purchase_qty} {inspectedItem.unit})
+                  </button>
+                )}
+              </div>
             </section>
           )}
 
@@ -615,9 +737,19 @@ export function InventoryPage() {
           <section className="card-surface overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
               <div>
-                <h3 className="text-[15px] font-semibold text-on-surface">Reorder &amp; Stock Velocity Ledger</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[15px] font-semibold text-on-surface">Reorder &amp; Stock Velocity Ledger</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowAssumptions((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded bg-surface px-2 py-0.5 text-[11px] font-semibold text-accent border border-border"
+                  >
+                    <Info className="h-3 w-3" />
+                    <span>{showAssumptions ? 'Hide Formulas' : 'Formula Assumptions'}</span>
+                  </button>
+                </div>
                 <p className="text-[12px] text-text-secondary">
-                  Calculated from average daily demand, supplier lead time, safety stock, and stock in transit
+                  Click any product row to inspect full batch/supplier record and calculation assumptions
                 </p>
               </div>
 
@@ -649,6 +781,18 @@ export function InventoryPage() {
                   <option value="expiring">Expiring Soon</option>
                   <option value="expired">Expired</option>
                 </select>
+                <select
+                  aria-label="Sort inventory"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as InventorySortKey)}
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[12px] font-medium"
+                >
+                  <option value="po_desc">Sort: Highest PO Value</option>
+                  <option value="cover_asc">Sort: Lowest Cover (d)</option>
+                  <option value="cover_desc">Sort: Highest Cover (d)</option>
+                  <option value="val_desc">Sort: Highest Valuation</option>
+                  <option value="name_asc">Sort: Name (A–Z)</option>
+                </select>
                 <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary">
                   <Calendar className="h-3.5 w-3.5" />
                   <input
@@ -668,6 +812,27 @@ export function InventoryPage() {
                 </button>
               </div>
             </div>
+
+            {showAssumptions && (
+              <div className="grid grid-cols-1 gap-3 border-b border-border bg-surface p-4 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <p className="font-bold text-primary">Avg Daily Demand</p>
+                  <p className="text-text-secondary">Estimated from trailing 30-day unit run-rate per SKU (excluding zero-sale slow specialty periods).</p>
+                </div>
+                <div>
+                  <p className="font-bold text-primary">Lead Time &amp; Safety Stock</p>
+                  <p className="text-text-secondary">Uses supplier-specific delivery lag (2–6 days) plus shelf buffer units protecting weekend spikes.</p>
+                </div>
+                <div>
+                  <p className="font-bold text-primary">Reorder Point &amp; Cover</p>
+                  <p className="text-text-secondary">Cover = Stock ÷ Daily Demand. ROP = (Demand × Lead Time) + Safety Stock.</p>
+                </div>
+                <div>
+                  <p className="font-bold text-primary">Incoming Inventory</p>
+                  <p className="text-text-secondary">Purchase Orders marked &ldquo;Ordered&rdquo; add to Stock in Transit and reduce new PO suggestions automatically.</p>
+                </div>
+              </div>
+            )}
 
             <div className="overflow-x-auto">
               <table className="w-full min-w-[880px] border-collapse text-left text-[13px]">
@@ -709,7 +874,13 @@ export function InventoryPage() {
                           />
                         </td>
                         <td className="px-4 py-3">
-                          <p className="font-semibold text-on-surface">{item.name}</p>
+                          <button
+                            type="button"
+                            onClick={() => setInspectedProductId(item.product_id)}
+                            className="text-left hover:underline"
+                          >
+                            <p className="font-semibold text-primary">{item.name}</p>
+                          </button>
                           <p className="text-[11px] text-text-secondary">
                             {item.supplier_name}
                             {item.stock_in_transit > 0 ? ` · ${item.stock_in_transit} in transit` : ''}

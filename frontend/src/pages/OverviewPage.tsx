@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -15,11 +15,28 @@ import {
   YAxis,
 } from 'recharts';
 import { Link } from 'react-router-dom';
-import { Activity, Pencil, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
+import {
+  Activity,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ListChecks,
+  Pencil,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { LanguageCode, OverviewPeriod } from '@contracts/types';
 import { useAppState } from '@/context/AppStateContext';
-import { useAdvisorRecommendations, useInventoryOverview, useOverviewSummary } from '@/api/hooks';
+import {
+  useAdvisorRecommendations,
+  useInventoryOverview,
+  useOverviewSummary,
+  useProfitIntelligence,
+} from '@/api/hooks';
 import {
   ChartContainer,
   ChartTooltip,
@@ -31,7 +48,13 @@ import {
 } from '@/components/ui';
 import { useTranslatedRecommendations } from '@/hooks/useTranslatedCopy';
 import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
-import { applyInventoryLedgerOverlays, useStoreLedger } from '@/services/storeLedger';
+import {
+  applyInventoryLedgerOverlays,
+  classifyVelocity,
+  setActionPlanTaskStatus,
+  useStoreLedger,
+  type ActionPlanStatus,
+} from '@/services/storeLedger';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
 const DONUT_COLORS = ['#172554', '#4F46E5', '#0F9D8A', '#CBD5E1'];
@@ -53,6 +76,17 @@ const weeklyConfig: ChartConfig = {
   gross_profit_inr: { label: 'Gross Profit', color: '#0F9D8A' },
 };
 
+interface ActionPlanTask {
+  id: string;
+  priority: 'Urgent' | 'High' | 'Medium';
+  title: string;
+  evidence: string;
+  recommendedAction: string;
+  relatedTarget: string;
+  impactNote?: string;
+  route: string;
+}
+
 export function OverviewPage() {
   const { t, i18n } = useTranslation();
   const lang = (i18n.language || 'en') as LanguageCode;
@@ -68,6 +102,8 @@ export function OverviewPage() {
   });
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState(String(monthlyBaseGoal));
+  const [healthExpanded, setHealthExpanded] = useState(false);
+  const [actionFilter, setActionFilter] = useState<'all' | ActionPlanStatus>('all');
 
   useEffect(() => {
     setGoalDraft(String(monthlyBaseGoal));
@@ -76,16 +112,36 @@ export function OverviewPage() {
   const overviewQ = useOverviewSummary(period);
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
   const advQ = useAdvisorRecommendations();
+  const profitQ = useProfitIntelligence('30d');
   const ledger = useStoreLedger();
 
   const data = overviewQ.data;
   const inv = invQ.data;
-  const liveInvItems = inv ? applyInventoryLedgerOverlays(inv.items, ledger) : [];
+  const liveInvItems = useMemo(
+    () => (inv ? applyInventoryLedgerOverlays(inv.items, ledger) : []),
+    [inv, ledger]
+  );
   const rawRecs = advQ.data?.recommendations || [];
   const recs = useTranslatedRecommendations(rawRecs, lang);
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
 
-  // Coherent 365d & 7d metrics + live verified OCR additions
+  const top3Cats = data?.top_categories.slice(0, 3) || [];
+  const otherShare = Math.max(
+    0,
+    Number((100 - top3Cats.reduce((acc, c) => acc + c.share_pct, 0)).toFixed(1))
+  );
+  const donutData = [
+    ...top3Cats.map((c) => ({ name: c.category, value: c.share_pct })),
+    ...(otherShare > 0 ? [{ name: 'Other Departments', value: otherShare }] : []),
+  ];
+
+  const peakDay =
+    data?.daily_revenue_series.reduce(
+      (best, cur) => (cur.net_sales_inr > best.net_sales_inr ? cur : best),
+      data.daily_revenue_series[0]
+    ) || null;
+
+  // Reconciled 365d & 7d POS figures + verified OCR sales
   const annual = getAnnualAnalytics();
   const ledger365 = annual.daily_ledger_365d;
   const ocrSaleRows = ledger.ocrImports.filter((r) => r.record_type === 'sale');
@@ -118,22 +174,6 @@ export function OverviewPage() {
   const leastCategory = data?.top_categories[data.top_categories.length - 1];
   const bestCategory = data?.top_categories[0];
 
-  const top3Cats = data?.top_categories.slice(0, 3) || [];
-  const otherShare = Math.max(
-    0,
-    Number((100 - top3Cats.reduce((acc, c) => acc + c.share_pct, 0)).toFixed(1))
-  );
-  const donutData = [
-    ...top3Cats.map((c) => ({ name: c.category, value: c.share_pct })),
-    ...(otherShare > 0 ? [{ name: 'Other Departments', value: otherShare }] : []),
-  ];
-
-  const peakDay =
-    data?.daily_revenue_series.reduce(
-      (best, cur) => (cur.net_sales_inr > best.net_sales_inr ? cur : best),
-      data.daily_revenue_series[0]
-    ) || null;
-
   // Configurable Sales Target & Pace Intelligence
   const periodDaysTotal = period === '7d' ? 7 : period === '90d' ? 90 : period === '365d' ? 365 : 30;
   const elapsedDays = period === '7d' ? 5 : period === '90d' ? 78 : period === '365d' ? 344 : 26;
@@ -155,23 +195,193 @@ export function OverviewPage() {
     ? Math.round((achievedSales / Math.max(1, elapsedDays)) * periodDaysTotal)
     : 0;
 
-  // Dynamic Business Health Score calculated strictly from live store ratios
-  const healthMetrics = (() => {
+  // Dynamic Store Business Health calculated strictly from live store metrics (revenue, margin, stockout/expiry, capital)
+  const healthMetrics = useMemo(() => {
     if (!data || !inv) return null;
-    const revScore = Math.max(35, Math.min(100, Math.round(72 + data.kpis.sales_vs_previous_period_pct * 2.5)));
-    const marginScore = Math.max(30, Math.min(100, Math.round(data.kpis.gross_margin_pct * 3.8)));
-    const invScore = Math.max(25, Math.min(100, Math.round(100 - (inv.summary.stockout_risk_count / Math.max(1, inv.summary.total_products)) * 160)));
-    const expScore = Math.max(25, Math.min(100, Math.round(100 - inv.summary.expired_count * 10 - inv.summary.approaching_expiry_count * 2)));
-    const capScore = Math.max(30, Math.min(100, Math.round(100 - (inv.summary.dead_stock_value_inr / Math.max(1, inv.summary.total_stock_valuation_inr)) * 240)));
-    const overall = Math.round(revScore * 0.25 + marginScore * 0.25 + invScore * 0.2 + expScore * 0.15 + capScore * 0.15);
-    const status = overall >= 78 ? 'Healthy' : overall >= 60 ? 'Needs Attention' : 'At Risk';
-    return { overall, status, revScore, marginScore, invScore, expScore, capScore };
-  })();
+    const totalValuation = Math.max(
+      1,
+      liveInvItems.reduce((s, i) => s + i.stock_valuation_inr, 0)
+    );
+    const totalSkus = Math.max(1, liveInvItems.length);
+    const stockoutCount = liveInvItems.filter((i) => i.status === 'stockout_risk').length;
+    const lowStockCount = liveInvItems.filter((i) => i.status === 'low_stock').length;
+    const slowDeadValuation = liveInvItems
+      .filter((i) => i.status === 'slow_moving' || i.status === 'dead_stock')
+      .reduce((s, i) => s + i.stock_valuation_inr, 0);
+    const overstockedCount = liveInvItems.filter((i) => classifyVelocity(i) === 'overstocked').length;
 
-  // Cash-Flow & Working Capital metrics separated from profit earned
+    const revScore = Math.max(30, Math.min(100, Math.round(74 + weekOverWeekPct * 1.4 + data.kpis.sales_vs_previous_period_pct * 0.8)));
+    const profitScore = Math.max(30, Math.min(100, Math.round(data.kpis.gross_margin_pct * 3.7)));
+    const invPenalty =
+      (stockoutCount / totalSkus) * 140 +
+      inv.summary.expired_count * 7 +
+      inv.summary.approaching_expiry_count * 1.2 +
+      (lowStockCount / totalSkus) * 20;
+    const inventoryScore = Math.max(20, Math.min(100, Math.round(100 - invPenalty)));
+    const slowPct = (slowDeadValuation / totalValuation) * 100;
+    const capitalScore = Math.max(
+      25,
+      Math.min(100, Math.round(98 - slowPct * 3.2 - overstockedCount * 1.5))
+    );
+
+    const overall = Math.round(
+      revScore * 0.25 + profitScore * 0.25 + inventoryScore * 0.3 + capitalScore * 0.2
+    );
+    const status = overall >= 78 ? 'Healthy' : overall >= 60 ? 'Needs Attention' : 'At Risk';
+
+    // Baseline comparison using static seeded snapshot vs live stock ledger adjustments
+    const baselineStockoutCount = inv.summary.stockout_risk_count;
+    const baselineInvScore = Math.max(
+      20,
+      Math.min(
+        100,
+        Math.round(
+          100 -
+            ((baselineStockoutCount / totalSkus) * 140 +
+              inv.summary.expired_count * 7 +
+              inv.summary.approaching_expiry_count * 1.2 +
+              (inv.summary.low_stock_count / totalSkus) * 20)
+        )
+      )
+    );
+    const baselineOverall = Math.round(
+      revScore * 0.25 + profitScore * 0.25 + baselineInvScore * 0.3 + capitalScore * 0.2
+    );
+    const ledgerScoreDelta = overall - baselineOverall;
+
+    return {
+      overall,
+      status,
+      revScore,
+      profitScore,
+      inventoryScore,
+      capitalScore,
+      stockoutCount,
+      slowDeadValuation,
+      slowPct: Number(slowPct.toFixed(1)),
+      overstockedCount,
+      ledgerScoreDelta,
+    };
+  }, [data, inv, liveInvItems, weekOverWeekPct]);
+
+  // Priority 2C: Today's Action Plan generated strictly from live analytics
+  const actionPlanTasks = useMemo<ActionPlanTask[]>(() => {
+    if (!inv) return [];
+    const tasks: ActionPlanTask[] = [];
+    const expiredBatches = inv.expiring_batches.filter((b) => b.status === 'expired' || b.days_to_expiry <= 0);
+    const nearExpiry7d = inv.expiring_batches.filter((b) => b.days_to_expiry >= 1 && b.days_to_expiry <= 7);
+    const stockoutItems = liveInvItems.filter((i) => i.status === 'stockout_risk');
+    const lowRopItems = liveInvItems.filter((i) => i.status === 'low_stock' && i.suggested_purchase_qty > 0);
+    const slowDeadItems = liveInvItems.filter((i) => i.status === 'slow_moving' || i.status === 'dead_stock');
+    const declining = profitQ.data?.declining_margin_products || [];
+
+    if (expiredBatches.length > 0) {
+      const val = expiredBatches.reduce((s, b) => s + b.stock_value_inr, 0);
+      tasks.push({
+        id: 'plan_remove_expired',
+        priority: 'Urgent',
+        title: `Remove ${expiredBatches.length} already-expired batch(es) from sale`,
+        evidence: `${expiredBatches.map((b) => `${b.product_name} (${b.batch_no})`).join(', ')} have passed expiry.`,
+        recommendedAction: 'Quarantine from display shelves immediately to avoid food-safety compliance risk.',
+        relatedTarget: `${expiredBatches[0].product_name} · ${formatINR(val)} write-off cost`,
+        route: '/inventory?filter=expired',
+      });
+    }
+
+    if (stockoutItems.length > 0) {
+      const poBudget = stockoutItems.reduce((s, i) => s + i.suggested_purchase_qty * i.purchase_cost_inr, 0);
+      tasks.push({
+        id: 'plan_stockout_risk',
+        priority: 'Urgent',
+        title: `Review & reorder ${stockoutItems.length} stockout-risk product(s)`,
+        evidence: `Days of cover ≤ supplier lead time (led by ${stockoutItems.slice(0, 2).map((i) => `${i.name} at ${i.days_of_cover}d`).join(' & ')}).`,
+        recommendedAction: `Schedule Purchase Orders totaling ${formatINR(poBudget)} using Reorder Point formulas.`,
+        relatedTarget: `${stockoutItems[0].name} + ${Math.max(0, stockoutItems.length - 1)} SKU(s)`,
+        impactNote: 'Protects staple basket continuity (sales impact unlogged if stocked out)',
+        route: '/inventory?filter=stockout_risk',
+      });
+    }
+
+    if (nearExpiry7d.length > 0) {
+      const riskVal = nearExpiry7d.reduce((s, b) => s + b.stock_value_inr, 0);
+      tasks.push({
+        id: 'plan_near_expiry',
+        priority: 'High',
+        title: `Check ${nearExpiry7d.length} batch(es) expiring within 7 days`,
+        evidence: `${nearExpiry7d[0].product_name} (${nearExpiry7d[0].quantity} ${nearExpiry7d[0].unit}) expires in ${nearExpiry7d[0].days_to_expiry}d.`,
+        recommendedAction: 'Move 1–7 day dairy/bakery batches to front shelves with a 15–20% markdown tag.',
+        relatedTarget: `${formatINR(riskVal)} total batch cost at risk`,
+        impactNote: `Est. ~${formatINR(Math.round(riskVal * 0.72))} cost recovery if cleared before expiry`,
+        route: '/inventory?filter=expiring',
+      });
+    }
+
+    if (lowRopItems.length > 0) {
+      const lowPoCost = lowRopItems.reduce((s, i) => s + i.suggested_purchase_qty * i.purchase_cost_inr, 0);
+      tasks.push({
+        id: 'plan_below_rop',
+        priority: 'High',
+        title: `Reorder ${lowRopItems.length} SKU(s) below Reorder Point`,
+        evidence: `Current stock + transit dropped below (Daily Demand × Lead Time + Safety Stock).`,
+        recommendedAction: `Confirm scheduled replenishment batch (${formatINR(lowPoCost)} PO draft value).`,
+        relatedTarget: `${lowRopItems[0].name} (${lowRopItems[0].current_stock}/${lowRopItems[0].reorder_point} ${lowRopItems[0].unit})`,
+        route: '/inventory?filter=low_stock',
+      });
+    }
+
+    if (slowDeadItems.length > 0) {
+      const lockedVal = slowDeadItems.reduce((s, i) => s + i.stock_valuation_inr, 0);
+      tasks.push({
+        id: 'plan_slow_moving',
+        priority: 'Medium',
+        title: `Review ${slowDeadItems.length} slow/dead-stock SKU(s) locking cash`,
+        evidence: `${slowDeadItems.map((i) => i.name.split('(')[0].trim()).slice(0, 2).join(', ')} have not moved in 45–112 days.`,
+        recommendedAction: 'Set repeat Purchase Order qty to 0 and bundle slow specialty stock near billing counters.',
+        relatedTarget: `${formatINR(lockedVal)} working capital tied up`,
+        impactNote: 'Working capital freed into cash upon clearance (distinct from gross profit)',
+        route: '/inventory?filter=dead_stock',
+      });
+    }
+
+    if (declining.length > 0) {
+      const topDecline = declining[0];
+      const erosion = declining.reduce((s, p) => s + p.discount_given_inr + p.return_loss_inr, 0);
+      tasks.push({
+        id: 'plan_declining_margins',
+        priority: 'Medium',
+        title: `Investigate ${declining.length} declining-margin product(s)`,
+        evidence: `${topDecline.name} dropped ${topDecline.margin_change_pct}% due to discounts/returns (${formatINR(erosion)} across group).`,
+        recommendedAction: 'Audit unapproved promo discounts on low-margin staples and review produce handling.',
+        relatedTarget: `${topDecline.name} (${topDecline.margin_pct}% margin)`,
+        route: '/profit',
+      });
+    }
+
+    return tasks;
+  }, [inv, liveInvItems, profitQ.data]);
+
+  const actionSummaryCounts = useMemo(() => {
+    const counts = { pending: 0, completed: 0, postponed: 0, dismissed: 0 };
+    for (const task of actionPlanTasks) {
+      const st = ledger.actionPlanStatuses[task.id]?.status || 'pending';
+      counts[st] += 1;
+    }
+    return counts;
+  }, [actionPlanTasks, ledger.actionPlanStatuses]);
+
+  const visibleActionTasks = useMemo(() => {
+    return actionPlanTasks.filter((t) => {
+      const st = ledger.actionPlanStatuses[t.id]?.status || 'pending';
+      return actionFilter === 'all' || st === actionFilter;
+    });
+  }, [actionPlanTasks, actionFilter, ledger.actionPlanStatuses]);
+
+  // Financial figures strictly scoped to accrual POS & inventory records (no fabricated bank cash flow)
   const netSalesInr = data?.kpis.period_sales_inr || 0;
-  const cogsOutflowInr = data ? netSalesInr - data.kpis.gross_profit_inr : 0;
-  const operatingSurplusInr = data?.kpis.gross_profit_inr || 0;
+  const cogsInr = data ? netSalesInr - data.kpis.gross_profit_inr : 0;
+  const grossProfitInr = data?.kpis.gross_profit_inr || 0;
+  const liveStockValuationInr = liveInvItems.reduce((s, i) => s + i.stock_valuation_inr, 0) || (inv?.summary.total_stock_valuation_inr ?? 0);
+  const livePoCommitmentInr = liveInvItems.reduce((s, i) => s + i.suggested_purchase_qty * i.purchase_cost_inr, 0) || (inv?.summary.recommended_po_total_inr ?? 0);
 
   return (
     <StateBoundary
@@ -183,60 +393,100 @@ export function OverviewPage() {
     >
       {data && (
         <div className="flex flex-col gap-6">
-          {/* Section 2A: Compact Business Health Summary (Calculated from Revenue, Margin, Stockout Risk, Expiry & Locked Capital) */}
+          {/* 1. Store Business Health + Expandable Calculation Breakdown */}
           {healthMetrics && inv && (
-            <section
-              aria-label="Business Health Summary"
-              className="card-surface p-4 flex flex-wrap items-center justify-between gap-4 border-l-4 border-l-accent"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-                  <Activity className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-[14px] font-bold text-primary">
-                      {lang === 'ml' ? 'ബിസിനസ് ആരോഗ്യ നിലവാരം' : 'Store Business Health'}: {healthMetrics.overall}/100
-                    </h2>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        healthMetrics.status === 'Healthy'
-                          ? 'bg-success-soft text-on-success-soft'
-                          : healthMetrics.status === 'Needs Attention'
-                          ? 'bg-warning-soft text-on-warning-soft'
-                          : 'bg-error-soft text-on-error-soft'
-                      }`}
-                    >
-                      {healthMetrics.status}
-                    </span>
+            <section aria-label="Store Business Health" className="card-surface p-4 border-l-4 border-l-accent space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                    <Activity className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-[15px] font-bold text-primary">
+                        {lang === 'ml' ? 'ബിസിനസ് ആരോഗ്യ നിലവാരം' : 'Store Business Health'}: {healthMetrics.overall}/100
+                      </h2>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          healthMetrics.status === 'Healthy'
+                            ? 'bg-success-soft text-on-success-soft'
+                            : healthMetrics.status === 'Needs Attention'
+                            ? 'bg-warning-soft text-on-warning-soft'
+                            : 'bg-error-soft text-on-error-soft'
+                        }`}
+                      >
+                        {healthMetrics.status}
+                      </span>
+                      {healthMetrics.ledgerScoreDelta !== 0 && (
+                        <span className="rounded-full bg-teal-soft px-2 py-0.5 text-[11px] font-semibold text-on-teal-soft">
+                          {healthMetrics.ledgerScoreDelta > 0 ? `+${healthMetrics.ledgerScoreDelta}` : healthMetrics.ledgerScoreDelta} pts after stock updates
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] text-text-secondary">
+                      Weighted index computed from live sales trend, gross margin, stock/expiry exposure, and slow-moving capital.
+                    </p>
                   </div>
-                  <p className="text-[12px] text-text-secondary">
-                    Revenue {formatPctDelta(data.kpis.sales_vs_previous_period_pct)} · Margin {data.kpis.gross_margin_pct}% · {inv.summary.stockout_risk_count} stockout risk · {inv.summary.expired_count} expired / {inv.summary.approaching_expiry_count} near expiry · {formatINRCompact(inv.summary.dead_stock_value_inr)} slow capital
-                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
+                    Revenue: {healthMetrics.revScore}/100
+                  </span>
+                  <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
+                    Profitability: {healthMetrics.profitScore}/100
+                  </span>
+                  <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-warning">
+                    Inventory: {healthMetrics.inventoryScore}/100
+                  </span>
+                  <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-teal-soft">
+                    Working Capital: {healthMetrics.capitalScore}/100
+                  </span>
+                  <button
+                    type="button"
+                    aria-expanded={healthExpanded}
+                    onClick={() => setHealthExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-surface"
+                  >
+                    <span>{healthExpanded ? 'Hide Details' : 'How calculated?'}</span>
+                    {healthExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
-                  Rev: {healthMetrics.revScore}
-                </span>
-                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
-                  Margin: {healthMetrics.marginScore}
-                </span>
-                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-warning">
-                  Stock: {healthMetrics.invScore}
-                </span>
-                <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-teal-soft">
-                  Capital: {healthMetrics.capScore}
-                </span>
-              </div>
+              {healthExpanded && (
+                <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 text-[12px] md:grid-cols-3">
+                  <div className="rounded-lg bg-surface p-3 space-y-1">
+                    <p className="font-bold text-primary">Formula &amp; Weights (Actual Ratios)</p>
+                    <p className="text-text-secondary leading-relaxed">
+                      <strong>25%</strong> Revenue ({healthMetrics.revScore}) + <strong>25%</strong> Margin ({healthMetrics.profitScore}) +{' '}
+                      <strong>30%</strong> Inventory ({healthMetrics.inventoryScore}) + <strong>20%</strong> Capital ({healthMetrics.capitalScore}) ={' '}
+                      <strong>{healthMetrics.overall}/100</strong>.
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-surface p-3 space-y-1">
+                    <p className="font-bold text-on-surface">Why the Score Stands Here</p>
+                    <p className="text-text-secondary leading-relaxed">
+                      7D sales changed <strong>{formatPctDelta(weekOverWeekPct)}</strong> (30D: {formatPctDelta(data.kpis.sales_vs_previous_period_pct)}) with{' '}
+                      <strong>{data.kpis.gross_margin_pct}%</strong> margin, <strong>{healthMetrics.stockoutCount}</strong> stockout SKUs,{' '}
+                      <strong>{inv.summary.expired_count}</strong> expired batches, and <strong>{healthMetrics.slowPct}%</strong> stock value locked in slow/dead items.
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-surface p-3 space-y-1">
+                    <p className="font-bold text-teal">How to Improve This Score</p>
+                    <p className="text-text-secondary leading-relaxed">
+                      Quarantining expired batches (+stock safety), replenishing the {healthMetrics.stockoutCount} stockout-risk staples (+Inventory score), and clearing {formatINR(healthMetrics.slowDeadValuation)} idle stock raises overall health above 80.
+                    </p>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
-          {/* Top 4 KPI Cards (2x2 when right AI sidebar docked at 1280px, 4-col on ultra-wide) */}
+          {/* 2. KPI Summary Cards */}
           <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             <StatCard
-              label={t('overview.todaysRevenue')}
+              label="Today's vs Yesterday's Sales"
               value={formatINR(todaysSalesLive)}
               badgeText={`${vsYesterdayPct >= 0 ? '↑' : '↓'} ${formatPctDelta(vsYesterdayPct)} vs Yesterday`}
               badgeTone={vsYesterdayPct >= 0 ? 'teal' : 'warning'}
@@ -245,35 +495,179 @@ export function OverviewPage() {
             <StatCard
               label={`${t('overview.grossProfit')} (${periodLabel})`}
               value={formatINR(data.kpis.gross_profit_inr)}
-              badgeText={formatPctDelta(data.kpis.profit_vs_previous_period_pct)}
+              badgeText={`Margin ${data.kpis.gross_margin_pct}%`}
               badgeTone={data.kpis.profit_vs_previous_period_pct >= 0 ? 'teal' : 'warning'}
-              helperText={`${data.kpis.gross_margin_pct}% ${t('overview.grossMarginHelper')}`}
+              helperText={`${formatPctDelta(data.kpis.profit_vs_previous_period_pct)} vs prev period · Sales − COGS`}
             />
             <StatCard
-              label="7-Day vs 30-Day Sales"
+              label="7-Day & 30-Day Sales"
               value={formatINRCompact(cur7dSales)}
               badgeText={`7D: ${formatPctDelta(weekOverWeekPct)}`}
               badgeTone={weekOverWeekPct >= 0 ? 'teal' : 'error'}
-              helperText={`30D: ${formatINRCompact(last30dSales)} · Avg bill ${formatINR(data.kpis.avg_bill_value_inr)}`}
+              helperText={`30D: ${formatINRCompact(last30dSales)} · ${data.kpis.bills_count.toLocaleString('en-IN')} bills · Avg ${formatINR(data.kpis.avg_bill_value_inr)}`}
             />
             <StatCard
-              label={t('overview.stockAlerts')}
-              value={
-                inv
-                  ? `${liveInvItems.filter((i) => i.status === 'stockout_risk').length + inv.summary.approaching_expiry_count} Items`
-                  : '—'
-              }
-              badgeText={inv ? `${inv.summary.expired_count} ${t('overview.expiredBadge')}` : undefined}
+              label="Stockout & Expiry Risk"
+              value={`${liveInvItems.filter((i) => i.status === 'stockout_risk').length} Stockout SKUs`}
+              badgeText={inv ? `${inv.summary.expired_count} Expired · ${inv.summary.approaching_expiry_count} ≤14d` : undefined}
               badgeTone="warning"
               helperText={
                 inv
-                  ? `${liveInvItems.filter((i) => i.status === 'stockout_risk').length} stockout · ${inv.summary.approaching_expiry_count} near expiry`
+                  ? `${inv.expiring_batches.filter((b) => b.days_to_expiry >= 1 && b.days_to_expiry <= 7).length} batches expire in ≤7 days`
                   : t('overview.checkingInventory')
               }
             />
           </section>
 
-          {/* Row 2: Sales Performance Over Time (8 cols) + Target Ring & Category Donut (4 cols) */}
+          {/* 3. Today's Action Plan (Prioritised, Live Analytics-Backed, Persistent Status) */}
+          {actionPlanTasks.length > 0 && (
+            <section aria-label="Today's Action Plan" className="card-surface p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white">
+                    <ListChecks className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2 className="text-[15px] font-bold text-on-surface">Today&apos;s Action Plan</h2>
+                    <p className="text-[12px] text-text-secondary">
+                      Prioritised tasks derived from live inventory, batch expiry, and margin calculations
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                  {(
+                    [
+                      { id: 'all', label: `All (${actionPlanTasks.length})` },
+                      { id: 'pending', label: `Pending (${actionSummaryCounts.pending})` },
+                      { id: 'completed', label: `Completed (${actionSummaryCounts.completed})` },
+                      { id: 'postponed', label: `Postponed (${actionSummaryCounts.postponed})` },
+                      { id: 'dismissed', label: `Dismissed (${actionSummaryCounts.dismissed})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setActionFilter(f.id)}
+                      className={`rounded-lg border px-2.5 py-1 transition ${
+                        actionFilter === f.id
+                          ? 'border-primary bg-primary text-white'
+                          : 'border-border bg-surface text-text-secondary hover:text-on-surface'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {visibleActionTasks.length === 0 ? (
+                <p className="rounded-lg border border-border bg-surface p-4 text-[12px] text-text-secondary">
+                  No tasks currently marked &ldquo;{actionFilter}&rdquo;. Switch filters above to inspect other items.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  {visibleActionTasks.map((task) => {
+                    const currentStatus: ActionPlanStatus =
+                      ledger.actionPlanStatuses[task.id]?.status || 'pending';
+                    const isDone = currentStatus === 'completed';
+                    const isMuted = currentStatus === 'dismissed';
+                    return (
+                      <article
+                        key={task.id}
+                        className={`flex flex-col justify-between gap-2.5 rounded-xl border p-4 transition ${
+                          isDone
+                            ? 'border-success/30 bg-success-soft/30'
+                            : isMuted
+                            ? 'border-border bg-surface/60 opacity-75'
+                            : 'border-border bg-white'
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                  task.priority === 'Urgent'
+                                    ? 'bg-error-soft text-on-error-soft'
+                                    : task.priority === 'High'
+                                    ? 'bg-warning-soft text-on-warning-soft'
+                                    : 'bg-accent-soft text-accent'
+                                }`}
+                              >
+                                {task.priority}
+                              </span>
+                              <Link to={task.route} className="text-[13px] font-semibold text-primary hover:underline truncate">
+                                {task.title}
+                              </Link>
+                            </div>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                                currentStatus === 'completed'
+                                  ? 'bg-success-soft text-on-success-soft'
+                                  : currentStatus === 'postponed'
+                                  ? 'bg-warning-soft text-on-warning-soft'
+                                  : currentStatus === 'dismissed'
+                                  ? 'bg-surface-subtle text-text-secondary'
+                                  : 'bg-accent-soft text-accent'
+                              }`}
+                            >
+                              {currentStatus}
+                            </span>
+                          </div>
+
+                          <p className="text-[12px] text-on-surface-subtle">
+                            <strong>Evidence:</strong> {task.evidence}
+                          </p>
+                          <p className="text-[12px] text-text-secondary">
+                            <strong>Action:</strong> {task.recommendedAction}
+                          </p>
+                          <p className="text-[11px] text-text-secondary">
+                            <strong>Focus:</strong> {task.relatedTarget}
+                            {task.impactNote ? ` · ${task.impactNote}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setActionPlanTaskStatus(task.id, currentStatus === 'completed' ? 'pending' : 'completed')}
+                              className="inline-flex items-center gap-1 rounded border border-teal/30 bg-teal-soft/60 px-2 py-1 text-[11px] font-semibold text-on-teal-soft hover:bg-teal-soft"
+                            >
+                              <Check className="h-3 w-3" />
+                              <span>{currentStatus === 'completed' ? 'Reopen' : 'Complete'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setActionPlanTaskStatus(task.id, 'postponed')}
+                              className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-text-secondary hover:text-on-surface"
+                            >
+                              <Clock className="h-3 w-3" />
+                              <span>Postpone</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setActionPlanTaskStatus(task.id, 'dismissed')}
+                              className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-text-secondary hover:text-error"
+                            >
+                              <X className="h-3 w-3" />
+                              <span>Dismiss</span>
+                            </button>
+                          </div>
+                          <Link to={task.route} className="text-[12px] font-semibold text-accent hover:underline">
+                            Inspect Module →
+                          </Link>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 4. Sales Performance Over Time + Target Ring & Category Donut */}
           <section className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
             <div className="min-w-0 2xl:col-span-8">
               <ChartWrapper
@@ -286,25 +680,23 @@ export function OverviewPage() {
                         key={p}
                         type="button"
                         onClick={() => setPeriod(p)}
-                        className={`rounded-md px-2.5 py-1 text-[12px] font-semibold uppercase transition-colors ${
-                          period === p ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary hover:text-on-surface'
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                          period === p ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'
                         }`}
                       >
-                        {p === '365d' ? '1Y' : p}
+                        {p === '365d' ? '1Y' : p.toUpperCase()}
                       </button>
                     ))}
                   </div>
                 }
                 footerSlot={
                   <>
-                    <div className="flex items-center gap-4">
-                      <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
-                        <span className="h-0.5 w-3.5 bg-accent inline-block" />
-                        {t('overview.netSalesInr')}
-                      </span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-on-surface">
+                      <span className="h-2.5 w-2.5 rounded-full bg-accent inline-block" />
+                      {t('overview.netSalesInr')}
+                    </span>
                     {peakDay && (
-                      <span className="font-semibold text-on-teal-soft tabular-nums">
+                      <span>
                         {t('overview.peakDay')}: {formatINR(peakDay.net_sales_inr)} ({peakDay.label})
                       </span>
                     )}
@@ -312,9 +704,9 @@ export function OverviewPage() {
                 }
               >
                 <ChartContainer config={revenueConfig} className="h-64 w-full">
-                  <AreaChart data={data.daily_revenue_series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <AreaChart data={data.daily_revenue_series} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                     <defs>
-                      <linearGradient id="indigoFill" x1="0" y1="0" x2="0" y2="1">
+                      <linearGradient id="overviewSalesFill" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} />
                         <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.01} />
                       </linearGradient>
@@ -343,7 +735,7 @@ export function OverviewPage() {
                       dataKey="net_sales_inr"
                       stroke="#4F46E5"
                       strokeWidth={2.5}
-                      fill="url(#indigoFill)"
+                      fill="url(#overviewSalesFill)"
                     />
                   </AreaChart>
                 </ChartContainer>
@@ -351,7 +743,7 @@ export function OverviewPage() {
             </div>
 
             <div className="min-w-0 2xl:col-span-4 grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-1 gap-4">
-              {/* Period Sales Target Intelligence Card (Configurable + Pace Projections) */}
+              {/* Period Sales Target Intelligence Card */}
               <article className="card-surface p-5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -447,7 +839,7 @@ export function OverviewPage() {
                     <p className="font-semibold text-accent tabular-nums">{formatINR(requiredDailyAvgInr)}/day</p>
                   </div>
                   <div>
-                    <span className="text-text-secondary">Projected Period Total:</span>
+                    <span className="text-text-secondary">Projected Pace Total:</span>
                     <p className="font-semibold text-teal tabular-nums">{formatINRCompact(projectedPeriodInr)}</p>
                   </div>
                 </div>
@@ -482,34 +874,33 @@ export function OverviewPage() {
                           <ChartTooltipContent
                             active={active}
                             payload={payload as never[]}
-                            hideLabel
-                            formatter={(val) => `${val}%`}
+                            formatter={(v) => `${v}%`}
                           />
                         )}
                       />
                     </PieChart>
                   </ChartContainer>
 
-                  <ul className="min-w-0 flex-1 space-y-2 text-[12px]">
+                  <div className="min-w-0 flex-1 space-y-2 text-[12px]">
                     {donutData.map((d, idx) => (
-                      <li key={d.name} className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 min-w-0">
+                      <div key={d.name} className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 truncate text-on-surface-subtle">
                           <span
                             className="h-2.5 w-2.5 shrink-0 rounded-full"
                             style={{ backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length] }}
                           />
-                          <span className="truncate text-on-surface-subtle">{d.name}</span>
+                          <span className="truncate">{d.name}</span>
                         </span>
                         <span className="font-semibold text-on-surface tabular-nums">{d.value}%</span>
-                      </li>
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 </div>
               </article>
             </div>
           </section>
 
-          {/* Row 3: Revenue vs Gross Profit Bars (6 cols) + Bizlytics AI Insights & Store Alerts (6 cols) */}
+          {/* 5. Weekly Revenue vs Gross Profit + AI Insights Snapshot */}
           <section className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
             <div className="min-w-0 2xl:col-span-6">
               <ChartWrapper
@@ -569,7 +960,7 @@ export function OverviewPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => triggerAiAgent('Analyze our live store overview, customer retention, slow-moving stock, and profit priorities with a chart')}
+                  onClick={() => triggerAiAgent('Analyze our 7-day sales drop (-7.4%), stockout items, and profit priorities')}
                   className="text-[12px] font-semibold text-accent hover:underline"
                 >
                   {t('overview.askBizlyticsAi')}
@@ -597,14 +988,9 @@ export function OverviewPage() {
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold truncate ${pillStyles[i % 4]}`}>
-                              {rec.category}
-                            </span>
-                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-primary border border-border">
-                              {i < 2 ? 'High' : 'Medium'}
-                            </span>
-                          </div>
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold truncate ${pillStyles[i % 4]}`}>
+                            {rec.category}
+                          </span>
                           {rec.expected_impact_inr && (
                             <span className="text-[11px] font-semibold text-text-secondary tabular-nums shrink-0">
                               Est. +{formatINRCompact(rec.expected_impact_inr)}
@@ -614,13 +1000,10 @@ export function OverviewPage() {
                         <p className="text-[12px] leading-snug text-on-surface">{rec.observed}</p>
                         <p className="inline-flex items-center gap-1 text-[10px] text-text-secondary">
                           <ShieldCheck className="h-3 w-3 text-teal" />
-                          <span>Confidence: High ({data.data_quality.score}% data score) · Estimate</span>
+                          <span>Derived from analytics ({data.data_quality.score}% quality) · Estimate</span>
                         </p>
                       </div>
-                      <Link
-                        to={rec.route}
-                        className="text-[12px] font-semibold text-accent hover:underline"
-                      >
+                      <Link to={rec.route} className="text-[12px] font-semibold text-accent hover:underline">
                         {rec.title} →
                       </Link>
                     </div>
@@ -630,51 +1013,53 @@ export function OverviewPage() {
             </article>
           </section>
 
-          {/* Sections 2G & 2H: Cash-Flow & Working Capital Overview (Strictly Grounded — Zero Fabricated Payables) */}
+          {/* 6. Sales & Inventory Financial Snapshot (Strictly honest — no bank cash-flow claims without payment ledger) */}
           {inv && (
             <section className="card-surface p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Wallet className="h-4 w-4 text-primary" />
                   <h3 className="text-[15px] font-semibold text-on-surface">
-                    Cash-Flow &amp; Working Capital Summary ({periodLabel})
+                    Sales &amp; Inventory Financial Snapshot ({periodLabel})
                   </h3>
                 </div>
                 <span className="text-[11px] text-text-secondary">
-                  Inventory value released is working capital freed, not gross profit earned.
+                  POS accrual accounting — Net Sales &amp; COGS are not bank cash flow or paid supplier vouchers.
                 </span>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-border bg-surface p-3.5">
-                  <p className="text-[11px] font-medium text-text-secondary">Gross Sales Cash Inflow</p>
+                  <p className="text-[11px] font-medium text-text-secondary">Net Sales (POS Billed Revenue)</p>
                   <p className="mt-0.5 text-[18px] font-bold text-primary tabular-nums">{formatINRCompact(netSalesInr)}</p>
-                  <p className="text-[11px] text-text-secondary">POS &amp; UPI/Card collections</p>
+                  <p className="text-[11px] text-text-secondary">After discounts; settlement mode unlogged</p>
                 </div>
                 <div className="rounded-xl border border-border bg-surface p-3.5">
-                  <p className="text-[11px] font-medium text-text-secondary">Variable Stock Cost Outflow</p>
-                  <p className="mt-0.5 text-[18px] font-bold text-on-surface tabular-nums">{formatINRCompact(cogsOutflowInr)}</p>
-                  <p className="text-[11px] text-text-secondary">Gross Margin Surplus: {formatINRCompact(operatingSurplusInr)}</p>
+                  <p className="text-[11px] font-medium text-text-secondary">Cost of Goods Sold (COGS) &amp; Margin</p>
+                  <p className="mt-0.5 text-[18px] font-bold text-on-surface tabular-nums">{formatINRCompact(cogsInr)}</p>
+                  <p className="text-[11px] text-text-secondary">Gross Profit: {formatINRCompact(grossProfitInr)} ({data.kpis.gross_margin_pct}%)</p>
                 </div>
                 <div className="rounded-xl border border-border bg-surface p-3.5">
-                  <p className="text-[11px] font-medium text-text-secondary">Recommended PO Cash Commitment</p>
+                  <p className="text-[11px] font-medium text-text-secondary">Inventory Valuation &amp; PO Draft</p>
                   <p className="mt-0.5 text-[18px] font-bold text-accent tabular-nums">
-                    {formatINR(inv.summary.recommended_po_total_inr)}
+                    {formatINRCompact(liveStockValuationInr)}
                   </p>
-                  <p className="text-[11px] text-text-secondary">Stock tied up: {formatINRCompact(inv.summary.total_stock_valuation_inr)}</p>
+                  <p className="text-[11px] text-text-secondary">
+                    Recommended PO budget: {formatINR(livePoCommitmentInr)} (draft)
+                  </p>
                 </div>
                 <div className="rounded-xl border border-border bg-surface p-3.5">
                   <p className="text-[11px] font-medium text-text-secondary">Payables, Receivables &amp; Fixed Expenses</p>
-                  <p className="mt-0.5 text-[13px] font-semibold text-warning">Credit Ledger Not Uploaded</p>
+                  <p className="mt-0.5 text-[13px] font-semibold text-warning">Payment Ledgers Not Uploaded</p>
                   <p className="text-[11px] text-text-secondary">
-                    Upload supplier bills &amp; expense CSV to unlock payable dues (never fabricated).
+                    Actual supplier dues, credit sales &amp; rent/power expenses require accounting upload (never fabricated).
                   </p>
                 </div>
               </div>
             </section>
           )}
 
-          {/* Priority 2: Best/Least Products & Categories + 7-Day Trend Explanation + Strongest/Weakest Month */}
+          {/* 7. Best/Least Products & Categories + 365D Extremes + 7-Day Trend Link */}
           <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article className="card-surface p-4 space-y-2">
               <p className="text-[11px] font-bold uppercase tracking-wide text-teal">Best-Selling Products (30D)</p>
@@ -716,17 +1101,15 @@ export function OverviewPage() {
             </article>
 
             <article className="card-surface p-4 space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-accent">7-Day Trend Explanation</p>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-accent">7-Day Sales Investigation</p>
               <p className="text-[12px] font-semibold text-on-surface">
-                {weekOverWeekPct < 0 ? `Sales decreased ${Math.abs(weekOverWeekPct)}%` : `Sales grew ${weekOverWeekPct}%`} vs prior 7 days
+                {weekOverWeekPct < 0 ? `7D revenue down ${Math.abs(weekOverWeekPct)}%` : `7D revenue up ${weekOverWeekPct}%`} vs prior 7 days
               </p>
               <p className="text-[11px] text-text-secondary leading-relaxed">
-                {weekOverWeekPct < 0
-                  ? 'Post-Christmas bill normalization combined with low Rice/Dairy shelf cover softened 7D turnover.'
-                  : 'Weekend and staple basket volume lifted recent 7D POS billing above prior week.'}
+                Separates measured bill/ticket/stockout facts from hypotheses and unknown factors.
               </p>
               <Link to="/sales" className="inline-block text-[11px] font-semibold text-accent hover:underline">
-                Open 7-Day Sales Breakdown →
+                Investigate &ldquo;Why did sales change?&rdquo; →
               </Link>
             </article>
           </section>

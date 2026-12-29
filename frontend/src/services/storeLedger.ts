@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react';
 import type { InventoryProductItem } from '@contracts/types';
 
 export type PurchaseOrderStatus = 'pending' | 'ordered' | 'received';
+export type ActionPlanStatus = 'pending' | 'completed' | 'dismissed' | 'postponed';
+
+export interface ActionPlanStatusRecord {
+  status: ActionPlanStatus;
+  updated_at_ist: string;
+}
 
 export interface StockAdjustmentEntry {
   id: string;
@@ -47,6 +53,7 @@ interface StoreLedgerState {
   adjustments: StockAdjustmentEntry[];
   purchaseOrders: PurchaseOrderEntry[];
   ocrImports: VerifiedOcrImportEntry[];
+  actionPlanStatuses: Record<string, ActionPlanStatusRecord>;
 }
 
 const STORAGE_KEY = 'bizlytics_store_ledger_v1';
@@ -96,6 +103,7 @@ function defaultState(): StoreLedgerState {
       },
     ],
     ocrImports: [],
+    actionPlanStatuses: {},
   };
 }
 
@@ -110,6 +118,10 @@ export function readStoreLedger(): StoreLedgerState {
         ? parsed.purchaseOrders
         : defaultState().purchaseOrders,
       ocrImports: Array.isArray(parsed.ocrImports) ? parsed.ocrImports : [],
+      actionPlanStatuses:
+        parsed.actionPlanStatuses && typeof parsed.actionPlanStatuses === 'object'
+          ? parsed.actionPlanStatuses
+          : {},
     };
   } catch {
     return defaultState();
@@ -327,4 +339,18 @@ export function classifyVelocity(item: InventoryProductItem): 'fast' | 'medium' 
   if (item.days_of_cover >= 35) return 'overstocked';
   if (item.avg_daily_demand >= 12) return 'fast';
   return 'medium';
+}
+
+export function setActionPlanTaskStatus(actionId: string, status: ActionPlanStatus): void {
+  const cur = readStoreLedger();
+  writeStoreLedger({
+    ...cur,
+    actionPlanStatuses: {
+      ...cur.actionPlanStatuses,
+      [actionId]: {
+        status,
+        updated_at_ist: nowIst(),
+      },
+    },
+  });
 }
