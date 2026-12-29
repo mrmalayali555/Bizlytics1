@@ -116,7 +116,10 @@ export function AdvisorPage() {
           finalFallback = null;
         }
       } catch (err) {
-        finalFallback = err instanceof Error ? err.message : 'Provider call failed';
+        const raw = err instanceof Error ? err.message : 'Provider call failed';
+        finalFallback = raw.toLowerCase().includes('failed to fetch')
+          ? 'Browser blocked the direct provider call (CORS or network). Start the FastAPI backend and set VITE_API_URL for reliable AI answers.'
+          : raw;
       }
     } else if (lang !== 'en' && sarvamReady) {
       const tx = await translateWithSarvam(res.answer, lang, 'en');
