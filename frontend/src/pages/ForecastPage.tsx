@@ -7,8 +7,6 @@ import {
   ComposedChart,
   Line,
   ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
@@ -16,8 +14,33 @@ import { AlertCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ForecastHorizon } from '@contracts/types';
 import { useDemandForecast, useInventoryOverview, useProductForecast } from '@/api/hooks';
-import { AiPageBar, ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
+import {
+  AiPageBar,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartWrapper,
+  StatCard,
+  StateBoundary,
+  type ChartConfig,
+} from '@/components/ui';
 import { formatINR, formatINRCompact } from '@/utils/formatters';
+
+const forecastConfig: ChartConfig = {
+  actual_inr: { label: 'Historical Actuals', color: '#172554' },
+  predicted_inr: { label: 'Predicted Sales', color: '#4F46E5' },
+  confidenceBand: { label: 'Confidence Band', color: '#EEF2FF' },
+};
+
+const productConfig: ChartConfig = {
+  actual_units: { label: 'Actual', color: '#172554' },
+  predicted_units: { label: 'Forecast', color: '#0F9D8A' },
+  band: { label: 'Unit Band', color: '#E6F7F4' },
+};
+
+const weekdayConfig: ChartConfig = {
+  avg_sales_inr: { label: 'Avg Sales', color: '#4F46E5' },
+};
 
 export function ForecastPage() {
   const [horizon, setHorizon] = useState<ForecastHorizon>('30d');
@@ -149,65 +172,69 @@ export function ForecastPage() {
               </div>
             }
           >
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chartData} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    width={52}
-                    tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                  />
-                  <Tooltip
-                    formatter={(val: unknown, name: string) => {
-                      if (Array.isArray(val)) {
-                        return [
-                          `${formatINR(Number(val[0]))} – ${formatINR(Number(val[1]))}`,
-                          `${data.accuracy.confidence_level_pct}% Confidence`,
-                        ];
-                      }
-                      return [formatINR(Number(val)), name];
-                    }}
-                  />
-                  {todayLabel && (
-                    <ReferenceLine
-                      x={todayLabel}
-                      stroke="#CBD5E1"
-                      strokeWidth={1.5}
-                      label={{ value: 'Today', position: 'top', fontSize: 11, fill: '#64748B' }}
+            <ChartContainer config={forecastConfig} className="h-72 w-full">
+              <ComposedChart data={chartData} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#64748B' }}
+                  width={52}
+                  tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
+                />
+                <ChartTooltip
+                  content={({ active, payload, label }) => (
+                    <ChartTooltipContent
+                      active={active}
+                      payload={payload as never[]}
+                      label={label}
+                      labelFormatter={(value) => value}
+                      formatter={(val, name) => {
+                        if (Array.isArray(val)) {
+                          return [
+                            `${formatINR(Number(val[0]))} – ${formatINR(Number(val[1]))}`,
+                            `${data.accuracy.confidence_level_pct}% Confidence`,
+                          ];
+                        }
+                        if (name === 'actual_inr' || name === 'predicted_inr') return formatINR(Number(val));
+                        return formatINRCompact(Number(val));
+                      }}
                     />
                   )}
-                  <Area
-                    type="monotone"
-                    dataKey="confidenceBand"
-                    stroke="none"
-                    fill="#EEF2FF"
-                    fillOpacity={0.9}
-                    name="Confidence Band"
+                />
+                {todayLabel && (
+                  <ReferenceLine
+                    x={todayLabel}
+                    stroke="#CBD5E1"
+                    strokeWidth={1.5}
+                    label={{ value: 'Today', position: 'top', fontSize: 11, fill: '#64748B' }}
                   />
-                  <Line
-                    type="monotone"
-                    dataKey="actual_inr"
-                    stroke="#172554"
-                    strokeWidth={2.5}
-                    dot={{ r: 2.5, fill: '#172554' }}
-                    name="Historical Actuals"
-                    connectNulls={false}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="predicted_inr"
-                    stroke="#4F46E5"
-                    strokeWidth={2.5}
-                    strokeDasharray="6 4"
-                    dot={{ r: 2.5, fill: '#4F46E5' }}
-                    name="Predicted Sales"
-                    connectNulls={false}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
+                )}
+                <Area
+                  type="monotone"
+                  dataKey="confidenceBand"
+                  stroke="none"
+                  fill="#EEF2FF"
+                  fillOpacity={0.9}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="actual_inr"
+                  stroke="#172554"
+                  strokeWidth={2.5}
+                  dot={{ r: 2.5, fill: '#172554' }}
+                  connectNulls={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="predicted_inr"
+                  stroke="#4F46E5"
+                  strokeWidth={2.5}
+                  strokeDasharray="6 4"
+                  dot={{ r: 2.5, fill: '#4F46E5' }}
+                  connectNulls={false}
+                />
+              </ComposedChart>
+            </ChartContainer>
           </ChartWrapper>
 
           {/* Row 2: Product-Level Forecast Drill-down + Day-of-Week Pattern */}
@@ -232,27 +259,42 @@ export function ForecastPage() {
                 }
               >
                 {prod && (
-                  <div className="h-52 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart
-                        data={prod.series.map((s) => ({
-                          ...s,
-                          band:
-                            s.lower_bound_units !== null && s.upper_bound_units !== null
-                              ? [s.lower_bound_units, s.upper_bound_units]
-                              : null,
-                        }))}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                        <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} minTickGap={14} />
-                        <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={34} />
-                        <Tooltip />
-                        <Area type="monotone" dataKey="band" stroke="none" fill="#E6F7F4" name="Unit Band" />
-                        <Line type="monotone" dataKey="actual_units" stroke="#172554" strokeWidth={2} name={`Actual (${prod.unit})`} connectNulls={false} />
-                        <Line type="monotone" dataKey="predicted_units" stroke="#0F9D8A" strokeWidth={2.5} strokeDasharray="5 4" name={`Forecast (${prod.unit})`} connectNulls={false} />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <ChartContainer config={productConfig} className="h-52 w-full">
+                    <ComposedChart
+                      data={prod.series.map((s) => ({
+                        ...s,
+                        band:
+                          s.lower_bound_units !== null && s.upper_bound_units !== null
+                            ? [s.lower_bound_units, s.upper_bound_units]
+                            : null,
+                      }))}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} minTickGap={14} />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={34} />
+                      <ChartTooltip
+                        content={({ active, payload, label }) => (
+                          <ChartTooltipContent
+                            active={active}
+                            payload={payload as never[]}
+                            label={label}
+                            labelFormatter={(value) => value}
+                            formatter={(val, name) => {
+                              if (Array.isArray(val)) {
+                                return [`${val[0]} – ${val[1]} ${prod.unit}`, 'Unit Band'];
+                              }
+                              if (name === 'actual_units') return [`${val} ${prod.unit}`, `Actual (${prod.unit})`];
+                              if (name === 'predicted_units') return [`${val} ${prod.unit}`, `Forecast (${prod.unit})`];
+                              return String(val);
+                            }}
+                          />
+                        )}
+                      />
+                      <Area type="monotone" dataKey="band" stroke="none" fill="#E6F7F4" />
+                      <Line type="monotone" dataKey="actual_units" stroke="#172554" strokeWidth={2} connectNulls={false} />
+                      <Line type="monotone" dataKey="predicted_units" stroke="#0F9D8A" strokeWidth={2.5} strokeDasharray="5 4" connectNulls={false} />
+                    </ComposedChart>
+                  </ChartContainer>
                 )}
               </ChartWrapper>
             </div>
@@ -262,17 +304,24 @@ export function ForecastPage() {
                 title="Day-of-Week Traffic Pattern"
                 subtitle="Fri–Sun supermarket demand uplift"
               >
-                <div className="h-52 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.weekday_pattern} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="weekday" tick={{ fontSize: 11, fill: '#64748B' }} />
-                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`} />
-                      <Tooltip formatter={(val: unknown) => [formatINRCompact(Number(val)), 'Avg Sales']} />
-                      <Bar dataKey="avg_sales_inr" fill="#4F46E5" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={weekdayConfig} className="h-52 w-full">
+                  <BarChart data={data.weekday_pattern} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="weekday" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`} />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINRCompact(Number(val))}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="avg_sales_inr" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
           </section>

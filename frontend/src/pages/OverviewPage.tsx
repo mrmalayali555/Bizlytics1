@@ -8,8 +8,9 @@ import {
   Cell,
   Pie,
   PieChart,
-  ResponsiveContainer,
-  Tooltip,
+  PolarAngleAxis,
+  RadialBar,
+  RadialBarChart,
   XAxis,
   YAxis,
 } from 'recharts';
@@ -19,11 +20,36 @@ import { useTranslation } from 'react-i18next';
 import type { LanguageCode, OverviewPeriod } from '@contracts/types';
 import { useAppState } from '@/context/AppStateContext';
 import { useAdvisorRecommendations, useInventoryOverview, useOverviewSummary } from '@/api/hooks';
-import { ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartWrapper,
+  StatCard,
+  StateBoundary,
+  type ChartConfig,
+} from '@/components/ui';
 import { useTranslatedRecommendations } from '@/hooks/useTranslatedCopy';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
 const DONUT_COLORS = ['#172554', '#4F46E5', '#0F9D8A', '#CBD5E1'];
+
+const revenueConfig: ChartConfig = {
+  net_sales_inr: { label: 'Net Sales (INR)', color: '#4F46E5' },
+};
+
+const targetConfig: ChartConfig = {
+  progress: { label: 'Target progress', color: '#0F9D8A' },
+};
+
+const categoryConfig: ChartConfig = {
+  value: { label: 'Share' },
+};
+
+const weeklyConfig: ChartConfig = {
+  net_sales_inr: { label: 'Net Sales', color: '#172554' },
+  gross_profit_inr: { label: 'Gross Profit', color: '#0F9D8A' },
+};
 
 export function OverviewPage() {
   const { t, i18n } = useTranslation();
@@ -248,35 +274,42 @@ export function OverviewPage() {
                   </>
                 }
               >
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data.daily_revenue_series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="indigoFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} />
-                          <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.01} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: '#64748B' }}
-                        width={52}
-                        tickFormatter={(v: number) =>
-                          v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : `₹${Math.round(v / 1000)}k`
-                        }
-                      />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Net Sales']} />
-                      <Area
-                        type="monotone"
-                        dataKey="net_sales_inr"
-                        stroke="#4F46E5"
-                        strokeWidth={2.5}
-                        fill="url(#indigoFill)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={revenueConfig} className="h-64 w-full">
+                  <AreaChart data={data.daily_revenue_series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="indigoFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} />
+                        <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.01} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      width={52}
+                      tickFormatter={(v: number) =>
+                        v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : `₹${Math.round(v / 1000)}k`
+                      }
+                    />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINR(Number(val))}
+                        />
+                      )}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="net_sales_inr"
+                      stroke="#4F46E5"
+                      strokeWidth={2.5}
+                      fill="url(#indigoFill)"
+                    />
+                  </AreaChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
 
@@ -308,21 +341,24 @@ export function OverviewPage() {
                   </div>
 
                   <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
-                    <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
-                      <circle cx="32" cy="32" r="26" fill="none" stroke="#E2E8F0" strokeWidth="6" />
-                      <circle
-                        cx="32"
-                        cy="32"
-                        r="26"
-                        fill="none"
-                        stroke="#0F9D8A"
-                        strokeWidth="6"
-                        strokeLinecap="round"
-                        strokeDasharray={2 * Math.PI * 26}
-                        strokeDashoffset={2 * Math.PI * 26 * (1 - targetPct / 100)}
-                      />
-                    </svg>
-                    <span className="absolute text-[13px] font-bold text-on-surface tabular-nums">
+                    <ChartContainer config={targetConfig} className="h-16 w-16">
+                      <RadialBarChart
+                        data={[{ name: 'target', progress: targetPct }]}
+                        innerRadius="74%"
+                        outerRadius="100%"
+                        startAngle={90}
+                        endAngle={-270}
+                      >
+                        <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
+                        <RadialBar
+                          dataKey="progress"
+                          background={{ fill: '#E2E8F0' }}
+                          cornerRadius={8}
+                          fill="#0F9D8A"
+                        />
+                      </RadialBarChart>
+                    </ChartContainer>
+                    <span className="pointer-events-none absolute text-[13px] font-bold text-on-surface tabular-nums">
                       {targetPct}%
                     </span>
                   </div>
@@ -388,27 +424,34 @@ export function OverviewPage() {
                 </div>
 
                 <div className="flex items-center gap-4">
-                  <div className="h-32 w-32 shrink-0">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={donutData}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={36}
-                          outerRadius={56}
-                          paddingAngle={2}
-                        >
-                          {donutData.map((_, idx) => (
-                            <Cell key={idx} fill={DONUT_COLORS[idx % DONUT_COLORS.length]} />
-                          ))}
-                        </Pie>
-                        <Tooltip formatter={(val: unknown) => [`${val}%`, 'Share']} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <ChartContainer config={categoryConfig} className="h-32 w-32 shrink-0">
+                    <PieChart>
+                      <Pie
+                        data={donutData}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={36}
+                        outerRadius={56}
+                        paddingAngle={2}
+                      >
+                        {donutData.map((_, idx) => (
+                          <Cell key={idx} fill={DONUT_COLORS[idx % DONUT_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <ChartTooltip
+                        content={({ active, payload }) => (
+                          <ChartTooltipContent
+                            active={active}
+                            payload={payload as never[]}
+                            hideLabel
+                            formatter={(val) => `${val}%`}
+                          />
+                        )}
+                      />
+                    </PieChart>
+                  </ChartContainer>
 
                   <ul className="min-w-0 flex-1 space-y-2 text-[12px]">
                     {donutData.map((d, idx) => (
@@ -453,22 +496,29 @@ export function OverviewPage() {
                   </div>
                 }
               >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.weekly_revenue_series.slice(-6)} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} tickFormatter={(l: string) => l.split(' ')[0]} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: '#64748B' }}
-                        width={46}
-                        tickFormatter={(v: number) => `${(v / 100000).toFixed(0)}L`}
-                      />
-                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Bar dataKey="net_sales_inr" fill="#172554" radius={[4, 4, 0, 0]} name="Net Sales" barSize={18} />
-                      <Bar dataKey="gross_profit_inr" fill="#0F9D8A" radius={[4, 4, 0, 0]} name="Gross Profit" barSize={18} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={weeklyConfig} className="h-60 w-full">
+                  <BarChart data={data.weekly_revenue_series.slice(-6)} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} tickFormatter={(l: string) => l.split(' ')[0]} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      width={46}
+                      tickFormatter={(v: number) => `${(v / 100000).toFixed(0)}L`}
+                    />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINR(Number(val))}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="net_sales_inr" fill="#172554" radius={[4, 4, 0, 0]} barSize={18} />
+                    <Bar dataKey="gross_profit_inr" fill="#0F9D8A" radius={[4, 4, 0, 0]} barSize={18} />
+                  </BarChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
 

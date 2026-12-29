@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, CheckCircle2, Copy, Globe, Mic, MicOff, Sparkles, Square, Volume2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { ActionDecision, AdvisorAskResponse, LanguageCode } from '@contracts/types';
+import type { ActionDecision, AdvisorAskResponse, AdvisorProvider, LanguageCode } from '@contracts/types';
 import {
+  useAdvisorProviders,
   useAdvisorRecommendations,
   useAskAdvisor,
   useProfitIntelligence,
@@ -11,7 +12,12 @@ import {
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import { isGeminiConfigured, runStoreAiAgent } from '@/services/geminiAgent';
 import { isSarvamConfigured, playTtsAudio, stopActiveTts, transcribeWithSarvam, translateWithSarvam } from '@/services/sarvam';
-import { RecommendationPanel, StateBoundary } from '@/components/ui';
+import {
+  AdvisorProviderSettings,
+  RecommendationPanel,
+  StateBoundary,
+  useAdvisorProviderSettings,
+} from '@/components/ui';
 import { formatINR } from '@/utils/formatters';
 
 const SUPERMARKET_PROMPTS = [
@@ -24,6 +30,7 @@ const SUPERMARKET_PROMPTS = [
 
 export function AdvisorPage() {
   const { t, i18n } = useTranslation();
+  const providersQ = useAdvisorProviders();
   const recQ = useAdvisorRecommendations();
   const profitQ = useProfitIntelligence('30d');
   const askMut = useAskAdvisor();
@@ -36,6 +43,11 @@ export function AdvisorPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Multi-provider AI settings (stored only in this browser).
+  const remoteProviders = useMemo<AdvisorProvider[]>(() => providersQ.data?.providers ?? [], [providersQ.data]);
+  const aiSettings = useAdvisorProviderSettings(remoteProviders);
+  const providers = aiSettings.providers;
 
   // Interactive What-If Profit Simulator state (Fixed + Variable cost separation)
   const [pricePct, setPricePct] = useState(0);
@@ -70,7 +82,11 @@ export function AdvisorPage() {
     setQuestion('');
     setVoiceNote(null);
 
-    const res = await askMut.mutateAsync({ question: clean, language: lang });
+    const res = await askMut.mutateAsync({
+      question: clean,
+      language: lang,
+      ...aiSettings.requestFields,
+    });
     if (isGeminiConfigured()) {
       const liveAi = await runStoreAiAgent(clean, lang);
       setThread((prev) => [
@@ -90,7 +106,6 @@ export function AdvisorPage() {
       ]);
       return;
     }
-
     let answerText = res.answer;
     if (lang !== 'en' && sarvamReady) {
       const tx = await translateWithSarvam(res.answer, lang, 'en');
@@ -195,7 +210,7 @@ export function AdvisorPage() {
             <div className="flex items-center gap-2">
               {data && (
                 <span className="rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
-                  {data.ai_engine === 'gemini' ? 'Gemini AI + Python Analytics' : 'Deterministic Analytics Mode'}
+                  {data.ai_engine === 'gemini' ? 'AI + Python Analytics' : 'Deterministic Analytics Mode'}
                 </span>
               )}
               <div className="relative flex items-center">
@@ -215,6 +230,8 @@ export function AdvisorPage() {
               </div>
             </div>
           </div>
+
+          <AdvisorProviderSettings settings={aiSettings} />
 
           <form
             onSubmit={(e) => {
@@ -323,6 +340,14 @@ export function AdvisorPage() {
                       </button>
                     </div>
                   </div>
+                  <p className="text-[11px] text-text-secondary">
+                    {msg.ai_provider
+                      ? `Answered via ${providers.find((p) => p.id === msg.ai_provider)?.label ?? msg.ai_provider}${
+                          msg.ai_model ? ` · ${msg.ai_model}` : ''
+                        }`
+                      : 'Answered by the built-in deterministic analytics engine'}
+                    {msg.fallback_reason ? ` — ${msg.fallback_reason}` : ''}
+                  </p>
                   <RecommendationPanel
                     recommendation={msg.recommendation}
                     showDecisionControls

@@ -1,19 +1,24 @@
 import { useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { CheckCircle2, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import type { InventoryFilter } from '@contracts/types';
 import { useInventoryOverview } from '@/api/hooks';
-import { AiPageBar, ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
+import {
+  AiPageBar,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartWrapper,
+  StatCard,
+  StateBoundary,
+  type ChartConfig,
+} from '@/components/ui';
 import { formatINR, formatINRCompact, formatShortDate } from '@/utils/formatters';
+
+const expiryConfig: ChartConfig = {
+  value_inr: { label: 'Batch Value', color: '#0F9D8A' },
+};
 
 export function InventoryPage() {
   const [searchParams] = useSearchParams();
@@ -211,21 +216,28 @@ export function InventoryPage() {
                   </span>
                 }
               >
-                <div className="h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.expiry_buckets} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: '#64748B' }}
-                        width={46}
-                        tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                      />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Batch Value']} />
-                      <Bar dataKey="value_inr" fill="#0F9D8A" radius={[6, 6, 0, 0]} barSize={36} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={expiryConfig} className="h-56 w-full">
+                  <BarChart data={data.expiry_buckets} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      width={46}
+                      tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
+                    />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINR(Number(val))}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="value_inr" fill="#0F9D8A" radius={[6, 6, 0, 0]} barSize={36} />
+                  </BarChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
 

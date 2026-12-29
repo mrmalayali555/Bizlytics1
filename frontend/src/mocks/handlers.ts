@@ -19,6 +19,7 @@ import type {
   ActionRespondRequest,
   ActionStatus,
   AdvisorAskRequest,
+  AdvisorProvider,
   AdvisorRecommendationsResponse,
   MeResponse,
   StructuredRecommendation,
@@ -33,6 +34,21 @@ const mockState = {
   advisor: clone(advisorRecommendationsJson) as AdvisorRecommendationsResponse,
   qualityReports: {} as Record<string, typeof datasetsQualityJson>,
 };
+
+const MOCK_PROVIDERS: AdvisorProvider[] = [
+  { id: 'gemini', label: 'Google Gemini', default_model: 'gemini-2.0-flash', key_url: 'https://aistudio.google.com/apikey', notes: 'Free tier available. Get a key from Google AI Studio.', server_key_configured: false },
+  { id: 'openai', label: 'OpenAI (ChatGPT)', default_model: 'gpt-4o-mini', key_url: 'https://platform.openai.com/api-keys', notes: 'Uses the OpenAI Chat Completions API.', server_key_configured: false },
+  { id: 'openrouter', label: 'OpenRouter', default_model: 'openai/gpt-4o-mini', key_url: 'https://openrouter.ai/keys', notes: 'One key for hundreds of models (OpenAI, Claude, Gemini, Llama and more).', server_key_configured: false },
+  { id: 'zai', label: 'Z.ai (GLM)', default_model: 'glm-4.5-flash', key_url: 'https://z.ai/manage-apikey/apikey-list', notes: 'Zhipu AI / Z.ai GLM models via OpenAI-compatible endpoint.', server_key_configured: false },
+  { id: 'nvidia', label: 'NVIDIA NIM', default_model: 'meta/llama-3.1-8b-instruct', key_url: 'https://build.nvidia.com', notes: 'NVIDIA NIM hosted models (Llama, Nemotron, Mistral and more).', server_key_configured: false },
+  { id: 'anthropic', label: 'Anthropic (Claude)', default_model: 'claude-3-5-haiku-latest', key_url: 'https://console.anthropic.com/settings/keys', notes: 'Uses the Anthropic Messages API.', server_key_configured: false },
+  { id: 'groq', label: 'Groq', default_model: 'llama-3.1-8b-instant', key_url: 'https://console.groq.com/keys', notes: 'Very fast open-model inference.', server_key_configured: false },
+  { id: 'deepseek', label: 'DeepSeek', default_model: 'deepseek-chat', key_url: 'https://platform.deepseek.com/api_keys', notes: 'DeepSeek chat models via OpenAI-compatible API.', server_key_configured: false },
+  { id: 'mistral', label: 'Mistral AI', default_model: 'mistral-small-latest', key_url: 'https://console.mistral.ai/api-keys', notes: 'Mistral Small / Large models.', server_key_configured: false },
+  { id: 'xai', label: 'xAI (Grok)', default_model: 'grok-3-mini', key_url: 'https://console.x.ai', notes: 'xAI Grok models via OpenAI-compatible API.', server_key_configured: false },
+  { id: 'together', label: 'Together AI', default_model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', key_url: 'https://api.together.ai/settings/api-keys', notes: 'Open-source models hosted by Together AI.', server_key_configured: false },
+  { id: 'custom', label: 'Custom (OpenAI-compatible)', default_model: '', key_url: '', notes: 'Your own OpenAI-compatible endpoint (Ollama, LM Studio, LiteLLM, vLLM, a gateway or a proxy).', server_key_configured: false },
+];
 
 function nowIST(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, '+05:30');
@@ -285,12 +301,20 @@ function answerAdvisorQuestion(req: AdvisorAskRequest) {
     answer = `Tomorrow's urgent reorders cover ${inventoryOverviewJson.summary.stockout_risk_count} stockout-risk items (led by Milma Rich Milk 500 ml with 0.4 days cover, Country Tomato, and Kera Coconut Oil 1L) plus ${inventoryOverviewJson.summary.low_stock_count} low-stock staples. Total calculated PO budget across low & stockout items is ₹${inventoryOverviewJson.summary.recommended_po_total_inr.toLocaleString('en-IN')}.`;
   }
 
+  const provider = req.provider ? MOCK_PROVIDERS.find((p) => p.id === req.provider) : undefined;
+  const isCustom = req.provider === 'custom' && Boolean(req.base_url);
+
   return {
     query_id: `adv_${Date.now()}`,
     question: req.question,
     language: req.language,
     ai_engine: 'analytics_fallback' as const,
     is_fallback: true,
+    ai_provider: isCustom ? 'custom' : provider?.id ?? null,
+    ai_model: isCustom ? req.model || null : provider ? req.model || provider.default_model : null,
+    fallback_reason: provider || isCustom
+      ? 'Mock mode: no external LLM call is made. Start the FastAPI backend with a provider key to get live AI answers.'
+      : null,
     answer,
     recommendation: picked,
     suggested_questions: [
@@ -584,6 +608,11 @@ function makeHandlers(prefix: string) {
       data.summary.discount_impact_inr = Math.round(data.summary.discount_impact_inr * mult);
       data.summary.return_impact_inr = Math.round(data.summary.return_impact_inr * mult);
       return HttpResponse.json(data, { status: 200 });
+    }),
+
+    http.get(`${prefix}/advisor/providers`, async () => {
+      await delay(80);
+      return HttpResponse.json({ providers: clone(MOCK_PROVIDERS) }, { status: 200 });
     }),
 
     http.get(`${prefix}/advisor/recommendations`, async () => {

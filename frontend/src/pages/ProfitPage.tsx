@@ -1,17 +1,25 @@
 import { useState } from 'react';
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 import type { OverviewPeriod } from '@contracts/types';
 import { useOverviewSummary, useProfitIntelligence } from '@/api/hooks';
-import { AiPageBar, ChartWrapper, RecommendationPanel, StatCard, StateBoundary } from '@/components/ui';
+import {
+  AiPageBar,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartWrapper,
+  RecommendationPanel,
+  StatCard,
+  StateBoundary,
+  type ChartConfig,
+} from '@/components/ui';
 import { formatINR, formatINRCompact } from '@/utils/formatters';
+
+const profitTrendConfig: ChartConfig = {
+  net_sales_inr: { label: 'Net Sales', color: '#172554' },
+  cogs_inr: { label: 'COGS', color: '#64748B' },
+  gross_profit_inr: { label: 'Gross Profit', color: '#0F9D8A' },
+};
 
 export function ProfitPage() {
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
@@ -167,23 +175,30 @@ export function ProfitPage() {
                   </div>
                 }
               >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={trendSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: '#64748B' }}
-                        width={46}
-                        tickFormatter={(v: number) => `${(v / 100000).toFixed(0)}L`}
-                      />
-                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Line type="monotone" dataKey="net_sales_inr" stroke="#172554" strokeWidth={2.5} dot={{ r: 3 }} name="Net Sales" />
-                      <Line type="monotone" dataKey="cogs_inr" stroke="#64748B" strokeWidth={2} strokeDasharray="4 4" dot={false} name="COGS" />
-                      <Line type="monotone" dataKey="gross_profit_inr" stroke="#0F9D8A" strokeWidth={2.5} dot={{ r: 3 }} name="Gross Profit" />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={profitTrendConfig} className="h-60 w-full">
+                  <LineChart data={trendSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      width={46}
+                      tickFormatter={(v: number) => `${(v / 100000).toFixed(0)}L`}
+                    />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINR(Number(val))}
+                        />
+                      )}
+                    />
+                    <Line type="monotone" dataKey="net_sales_inr" stroke="#172554" strokeWidth={2.5} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey="cogs_inr" stroke="#64748B" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+                    <Line type="monotone" dataKey="gross_profit_inr" stroke="#0F9D8A" strokeWidth={2.5} dot={{ r: 3 }} />
+                  </LineChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
 

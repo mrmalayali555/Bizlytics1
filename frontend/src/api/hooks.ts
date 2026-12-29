@@ -23,6 +23,7 @@ export const queryKeys = {
   customers: ['customers-intelligence'] as const,
   profit: (period: OverviewPeriod) => ['profit-intelligence', period] as const,
   advisorRecommendations: ['advisor-recommendations'] as const,
+  advisorProviders: ['advisor-providers'] as const,
 };
 
 export function useMe() {
@@ -209,6 +210,18 @@ export function useProfitIntelligence(period: OverviewPeriod) {
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/profit/intelligence', { params: { query: { period } } });
       if (error || !data) throw new Error(extractApiErrorMessage(error, 'Failed to load profit intelligence'));
+      return data;
+    },
+  });
+}
+
+export function useAdvisorProviders() {
+  return useQuery({
+    queryKey: queryKeys.advisorProviders,
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/advisor/providers');
+      if (error || !data) throw new Error(extractApiErrorMessage(error, 'Failed to load AI providers'));
       return data;
     },
   });

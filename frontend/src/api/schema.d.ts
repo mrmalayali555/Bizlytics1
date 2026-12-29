@@ -225,6 +225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/advisor/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List supported AI providers and their default models */
+        get: operations["getAdvisorProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/advisor/recommendations": {
         parameters: {
             query?: never;
@@ -840,9 +857,28 @@ export interface components {
             recommendations: components["schemas"]["StructuredRecommendation"][];
             decision_log: components["schemas"]["ActionDecisionRecord"][];
         };
+        AdvisorProvider: {
+            id: string;
+            label: string;
+            default_model: string;
+            key_url: string;
+            notes?: string;
+            server_key_configured: boolean;
+        };
+        AdvisorProvidersResponse: {
+            providers: components["schemas"]["AdvisorProvider"][];
+        };
         AdvisorAskRequest: {
             question: string;
             language: components["schemas"]["LanguageCode"];
+            /** @description Provider id or alias (gemini, openai/chatgpt, openrouter, zai, nvidia/nim, anthropic, groq, deepseek, mistral, xai, together) */
+            provider?: string;
+            /** @description Optional user-supplied API key for the selected provider */
+            api_key?: string;
+            /** @description Optional model override for the selected provider */
+            model?: string;
+            /** @description OpenAI-compatible base URL for provider="custom" (for example http://localhost:11434/v1) */
+            base_url?: string;
         };
         AdvisorAskResponse: {
             query_id: string;
@@ -856,6 +892,9 @@ export interface components {
             suggested_questions: string[];
             /** Format: date-time */
             answered_at_ist: string;
+            ai_provider?: string | null;
+            ai_model?: string | null;
+            fallback_reason?: string | null;
         };
     };
     responses: {
@@ -1204,6 +1243,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfitIntelligenceResponse"];
+                };
+            };
+        };
+    };
+    getAdvisorProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Supported AI providers (server keys are never exposed) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorProvidersResponse"];
                 };
             };
         };

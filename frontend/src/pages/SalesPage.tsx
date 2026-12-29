@@ -5,16 +5,41 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import type { OverviewPeriod } from '@contracts/types';
 import { useOverviewSummary } from '@/api/hooks';
-import { AiPageBar, ChartWrapper, StatCard, StateBoundary } from '@/components/ui';
+import {
+  AiPageBar,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartWrapper,
+  StatCard,
+  StateBoundary,
+  type ChartConfig,
+} from '@/components/ui';
 import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
+
+const revenueConfig: ChartConfig = {
+  net_sales_inr: { label: 'Net Sales', color: '#4F46E5' },
+};
+
+const productsConfig: ChartConfig = {
+  net_sales_inr: { label: 'Net Sales', color: '#172554' },
+};
+
+const trafficConfig: ChartConfig = {
+  avg_bills_count: { label: 'This Year Traffic', color: '#4F46E5' },
+  prev_year_avg_bills: { label: 'Previous Year Traffic', color: '#CBD5E1' },
+};
+
+const annualSalesConfig: ChartConfig = {
+  net_sales_inr: { label: 'This Year (2026)', color: '#0F9D8A' },
+  prev_year_sales_inr: { label: 'Previous Year (2025)', color: '#CBD5E1' },
+};
 
 export function SalesPage() {
   const [period, setPeriod] = useState<OverviewPeriod>('30d');
@@ -118,35 +143,42 @@ export function SalesPage() {
                   </div>
                 }
               >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="salesIndigo" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} />
-                          <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.01} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={16} />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: '#64748B' }}
-                        width={52}
-                        tickFormatter={(v: number) =>
-                          v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : `₹${Math.round(v / 1000)}k`
-                        }
-                      />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Net Sales']} />
-                      <Area
-                        type="monotone"
-                        dataKey="net_sales_inr"
-                        stroke="#4F46E5"
-                        strokeWidth={2.5}
-                        fill="url(#salesIndigo)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={revenueConfig} className="h-60 w-full">
+                  <AreaChart data={series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="salesIndigo" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} />
+                        <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.01} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={16} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      width={52}
+                      tickFormatter={(v: number) =>
+                        v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : `₹${Math.round(v / 1000)}k`
+                      }
+                    />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINR(Number(val))}
+                        />
+                      )}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="net_sales_inr"
+                      stroke="#4F46E5"
+                      strokeWidth={2.5}
+                      fill="url(#salesIndigo)"
+                    />
+                  </AreaChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
 
@@ -155,31 +187,38 @@ export function SalesPage() {
                 title="Best-Performing Products"
                 subtitle="Top SKUs by 30-day revenue (₹)"
               >
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={data.best_performing_products.slice(0, 6)}
-                      layout="vertical"
-                      margin={{ top: 4, right: 12, left: 8, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
-                      <XAxis
-                        type="number"
-                        tick={{ fontSize: 10, fill: '#64748B' }}
-                        tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
-                      />
-                      <YAxis
-                        dataKey="name"
-                        type="category"
-                        width={136}
-                        tick={{ fontSize: 10, fill: '#334155' }}
-                        tickFormatter={(n: string) => (n.length > 20 ? `${n.slice(0, 18)}…` : n)}
-                      />
-                      <Tooltip formatter={(val: unknown) => [formatINR(Number(val)), 'Net Sales']} />
-                      <Bar dataKey="net_sales_inr" fill="#172554" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={productsConfig} className="h-60 w-full">
+                  <BarChart
+                    data={data.best_performing_products.slice(0, 6)}
+                    layout="vertical"
+                    margin={{ top: 4, right: 12, left: 8, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      tick={{ fontSize: 10, fill: '#64748B' }}
+                      tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
+                    />
+                    <YAxis
+                      dataKey="name"
+                      type="category"
+                      width={136}
+                      tick={{ fontSize: 10, fill: '#334155' }}
+                      tickFormatter={(n: string) => (n.length > 20 ? `${n.slice(0, 18)}…` : n)}
+                    />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINR(Number(val))}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="net_sales_inr" fill="#172554" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
           </section>
@@ -250,18 +289,25 @@ export function SalesPage() {
                   </span>
                 }
               >
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={annual.traffic_comparisons} margin={{ top: 8, right: 8, left: 0, bottom: 16 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} interval={0} angle={-12} textAnchor="end" height={42} />
-                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={42} />
-                      <Tooltip formatter={(val: unknown, name: string) => [`${val} shoppers/day`, name]} />
-                      <Bar dataKey="avg_bills_count" name="This Year Traffic" fill="#4F46E5" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="prev_year_avg_bills" name="Previous Year Traffic" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={trafficConfig} className="h-64 w-full">
+                  <BarChart data={annual.traffic_comparisons} margin={{ top: 8, right: 8, left: 0, bottom: 16 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} interval={0} angle={-12} textAnchor="end" height={42} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={42} />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => `${val} shoppers/day`}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="avg_bills_count" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="prev_year_avg_bills" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
 
@@ -275,18 +321,25 @@ export function SalesPage() {
                   </span>
                 }
               >
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={annual.monthly_series} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="month_label" tick={{ fontSize: 10, fill: '#64748B' }} />
-                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 100000)}L`} />
-                      <Tooltip formatter={(val: unknown, name: string) => [formatINR(Number(val)), name]} />
-                      <Bar dataKey="net_sales_inr" name="This Year (2026)" fill="#0F9D8A" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="prev_year_sales_inr" name="Previous Year (2025)" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={annualSalesConfig} className="h-64 w-full">
+                  <BarChart data={annual.monthly_series} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="month_label" tick={{ fontSize: 10, fill: '#64748B' }} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 100000)}L`} />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => formatINR(Number(val))}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="net_sales_inr" fill="#0F9D8A" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="prev_year_sales_inr" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ChartContainer>
               </ChartWrapper>
             </div>
           </section>

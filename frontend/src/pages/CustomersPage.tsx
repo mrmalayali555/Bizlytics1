@@ -1,13 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import {
   CalendarClock,
   Info,
@@ -24,11 +16,15 @@ import { queryKeys, useCustomerIntelligence } from '@/api/hooks';
 import { CustomerDetailAnalyzer } from '@/components/customers/CustomerDetailAnalyzer';
 import {
   AiPageBar,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
   ChartWrapper,
   RecommendationPanel,
   StatCard,
   StateBoundary,
   WhatsAppButton,
+  type ChartConfig,
 } from '@/components/ui';
 import {
   buildCustomerWhatsAppMessage,
@@ -40,6 +36,10 @@ import {
   saveLiveCustomers,
 } from '@/services/customerIntelligenceEngine';
 import { formatINR } from '@/utils/formatters';
+
+const basketConfig: ChartConfig = {
+  confidence_pct: { label: 'Confidence', color: '#0F9D8A' },
+};
 
 type CadenceFilter = 'all' | 'saturday_queue' | 'missed_sunday' | 'churned_60d';
 
@@ -468,23 +468,30 @@ export function CustomersPage() {
                 title="Market-Basket Associations (Confidence %)"
                 subtitle="Products frequently bought together in the same supermarket bill"
               >
-                <div className="h-44 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={data.basket_associations.map((b) => ({
-                        pair: `${b.item_a.split(' ')[0]} + ${b.item_b.split(' ')[0]}`,
-                        confidence_pct: b.confidence_pct,
-                      }))}
-                      margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis dataKey="pair" tick={{ fontSize: 11, fill: '#64748B' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v: number) => `${v}%`} />
-                      <Tooltip formatter={(v: unknown) => [`${v}%`, 'Confidence']} />
-                      <Bar dataKey="confidence_pct" fill="#0F9D8A" radius={[6, 6, 0, 0]} barSize={42} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <ChartContainer config={basketConfig} className="h-44 w-full">
+                  <BarChart
+                    data={data.basket_associations.map((b) => ({
+                      pair: `${b.item_a.split(' ')[0]} + ${b.item_b.split(' ')[0]}`,
+                      confidence_pct: b.confidence_pct,
+                    }))}
+                    margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="pair" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v: number) => `${v}%`} />
+                    <ChartTooltip
+                      content={({ active, payload, label }) => (
+                        <ChartTooltipContent
+                          active={active}
+                          payload={payload as never[]}
+                          label={label}
+                          formatter={(val) => `${val}%`}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="confidence_pct" fill="#0F9D8A" radius={[6, 6, 0, 0]} barSize={42} />
+                  </BarChart>
+                </ChartContainer>
               </ChartWrapper>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
