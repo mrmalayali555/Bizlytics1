@@ -29,7 +29,9 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { LanguageCode, OverviewPeriod } from '@contracts/types';
+import type { LanguageCode, OverviewPeriod, StructuredRecommendation } from '@contracts/types';
+
+const EMPTY_RECS: StructuredRecommendation[] = [];
 import { useAppState } from '@/context/AppStateContext';
 import {
   useAdvisorRecommendations,
@@ -46,7 +48,7 @@ import {
   StateBoundary,
   type ChartConfig,
 } from '@/components/ui';
-import { useTranslatedRecommendations } from '@/hooks/useTranslatedCopy';
+import { useTranslatedRecommendations, useTranslatedTextMap } from '@/hooks/useTranslatedCopy';
 import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
 import {
   applyInventoryLedgerOverlays,
@@ -121,7 +123,7 @@ export function OverviewPage() {
     () => (inv ? applyInventoryLedgerOverlays(inv.items, ledger) : []),
     [inv, ledger]
   );
-  const rawRecs = advQ.data?.recommendations || [];
+  const rawRecs = advQ.data?.recommendations ?? EMPTY_RECS;
   const recs = useTranslatedRecommendations(rawRecs, lang);
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
 
@@ -383,6 +385,100 @@ export function OverviewPage() {
   const liveStockValuationInr = liveInvItems.reduce((s, i) => s + i.stock_valuation_inr, 0) || (inv?.summary.total_stock_valuation_inr ?? 0);
   const livePoCommitmentInr = liveInvItems.reduce((s, i) => s + i.suggested_purchase_qty * i.purchase_cost_inr, 0) || (inv?.summary.recommended_po_total_inr ?? 0);
 
+  // Batch-translate ALL Overview dynamic strings, labels, and Action Plan tasks seamlessly when non-English UI is active
+  const vsYesterdayHelper = `Yesterday: ${formatINR(yesterdaysSales)} · ${todaysBillsLive} bills today`;
+  const gpHelper = `${formatPctDelta(data?.kpis.profit_vs_previous_period_pct || 0)} vs prev period · Sales − COGS`;
+  const sales7dHelper = `30D: ${formatINRCompact(last30dSales)} · ${(data?.kpis.bills_count || 0).toLocaleString('en-IN')} bills · Avg ${formatINR(data?.kpis.avg_bill_value_inr || 0)}`;
+  const expiryHelper7d = inv
+    ? `${inv.expiring_batches.filter((b) => b.days_to_expiry >= 1 && b.days_to_expiry <= 7).length} batches expire in ≤7 days`
+    : '';
+  const stockoutSkusVal = `${liveInvItems.filter((i) => i.status === 'stockout_risk').length} Stockout SKUs`;
+  const wowHeadline = `${weekOverWeekPct < 0 ? `7D revenue down ${Math.abs(weekOverWeekPct)}%` : `7D revenue up ${weekOverWeekPct}%`} vs prior 7 days`;
+
+  const dynamicOverviewStrings = useMemo(() => {
+    const list: string[] = [
+      healthMetrics?.status || '',
+      'Revenue',
+      'Profitability',
+      'Inventory',
+      'Working Capital',
+      'Formula & Weights (Actual Ratios)',
+      'Why the Score Stands Here',
+      'How to Improve This Score',
+      "Today's vs Yesterday's Sales",
+      '7-Day & 30-Day Sales',
+      'Stockout & Expiry Risk',
+      vsYesterdayHelper,
+      gpHelper,
+      sales7dHelper,
+      expiryHelper7d,
+      stockoutSkusVal,
+      'All',
+      'Pending',
+      'Completed',
+      'Postponed',
+      'Dismissed',
+      'Urgent',
+      'High',
+      'Medium',
+      'pending',
+      'completed',
+      'postponed',
+      'dismissed',
+      'Complete',
+      'Reopen',
+      'Postpone',
+      'Dismiss',
+      'Evidence',
+      'Action',
+      'Focus',
+      'Inspect Module →',
+      'Edit',
+      'Save Goal',
+      'Remaining Target',
+      'Days Remaining',
+      'Required Daily Avg',
+      'Projected Pace Total',
+      'Other Departments',
+      'Derived from analytics',
+      'Estimate',
+      'Est.',
+      'POS accrual accounting — Net Sales & COGS are not bank cash flow or paid supplier vouchers.',
+      'Net Sales (POS Billed Revenue)',
+      'After discounts; settlement mode unlogged',
+      'Cost of Goods Sold (COGS) & Margin',
+      'Inventory Valuation & PO Draft',
+      'Payables, Receivables & Fixed Expenses',
+      'Payment Ledgers Not Uploaded',
+      'Actual supplier dues, credit sales & rent/power expenses require accounting upload (never fabricated).',
+      'Best Dept',
+      'Lowest Dept',
+      wowHeadline,
+      'Separates measured bill/ticket/stockout facts from hypotheses and unknown factors.',
+      'Investigate “Why did sales change?” →',
+      ...actionPlanTasks.flatMap((tItem) => [
+        tItem.title,
+        tItem.evidence,
+        tItem.recommendedAction,
+        tItem.relatedTarget,
+        tItem.impactNote || '',
+      ]),
+    ];
+    return list.filter(Boolean);
+  }, [
+    healthMetrics?.status,
+    vsYesterdayHelper,
+    gpHelper,
+    sales7dHelper,
+    expiryHelper7d,
+    stockoutSkusVal,
+    wowHeadline,
+    actionPlanTasks,
+  ]);
+
+  const txMap = useTranslatedTextMap(dynamicOverviewStrings, lang);
+  const tr = (text: string) => txMap[text] || text;
+
   return (
     <StateBoundary
       isLoading={overviewQ.isLoading}
@@ -404,7 +500,7 @@ export function OverviewPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-[15px] font-bold text-primary">
-                        {lang === 'ml' ? 'ബിസിനസ് ആരോഗ്യ നിലവാരം' : 'Store Business Health'}: {healthMetrics.overall}/100
+                        {t('overview.businessHealthTitle')}: {healthMetrics.overall}/100
                       </h2>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -415,32 +511,32 @@ export function OverviewPage() {
                             : 'bg-error-soft text-on-error-soft'
                         }`}
                       >
-                        {healthMetrics.status}
+                        {tr(healthMetrics.status)}
                       </span>
                       {healthMetrics.ledgerScoreDelta !== 0 && (
                         <span className="rounded-full bg-teal-soft px-2 py-0.5 text-[11px] font-semibold text-on-teal-soft">
-                          {healthMetrics.ledgerScoreDelta > 0 ? `+${healthMetrics.ledgerScoreDelta}` : healthMetrics.ledgerScoreDelta} pts after stock updates
+                          {healthMetrics.ledgerScoreDelta > 0 ? `+${healthMetrics.ledgerScoreDelta}` : healthMetrics.ledgerScoreDelta} pts
                         </span>
                       )}
                     </div>
                     <p className="text-[12px] text-text-secondary">
-                      Weighted index computed from live sales trend, gross margin, stock/expiry exposure, and slow-moving capital.
+                      {t('overview.businessHealthSubtitle')}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
                   <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
-                    Revenue: {healthMetrics.revScore}/100
+                    {tr('Revenue')}: {healthMetrics.revScore}/100
                   </span>
                   <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-surface">
-                    Profitability: {healthMetrics.profitScore}/100
+                    {tr('Profitability')}: {healthMetrics.profitScore}/100
                   </span>
                   <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-warning">
-                    Inventory: {healthMetrics.inventoryScore}/100
+                    {tr('Inventory')}: {healthMetrics.inventoryScore}/100
                   </span>
                   <span className="rounded-lg bg-surface px-2.5 py-1 border border-border text-on-teal-soft">
-                    Working Capital: {healthMetrics.capitalScore}/100
+                    {tr('Working Capital')}: {healthMetrics.capitalScore}/100
                   </span>
                   <button
                     type="button"
@@ -448,7 +544,7 @@ export function OverviewPage() {
                     onClick={() => setHealthExpanded((v) => !v)}
                     className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-surface"
                   >
-                    <span>{healthExpanded ? 'Hide Details' : 'How calculated?'}</span>
+                    <span>{healthExpanded ? t('overview.hideDetails') : t('overview.howCalculated')}</span>
                     {healthExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                   </button>
                 </div>
@@ -457,25 +553,25 @@ export function OverviewPage() {
               {healthExpanded && (
                 <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 text-[12px] md:grid-cols-3">
                   <div className="rounded-lg bg-surface p-3 space-y-1">
-                    <p className="font-bold text-primary">Formula &amp; Weights (Actual Ratios)</p>
+                    <p className="font-bold text-primary">{tr('Formula & Weights (Actual Ratios)')}</p>
                     <p className="text-text-secondary leading-relaxed">
-                      <strong>25%</strong> Revenue ({healthMetrics.revScore}) + <strong>25%</strong> Margin ({healthMetrics.profitScore}) +{' '}
-                      <strong>30%</strong> Inventory ({healthMetrics.inventoryScore}) + <strong>20%</strong> Capital ({healthMetrics.capitalScore}) ={' '}
+                      <strong>25%</strong> {tr('Revenue')} ({healthMetrics.revScore}) + <strong>25%</strong> {tr('Profitability')} ({healthMetrics.profitScore}) +{' '}
+                      <strong>30%</strong> {tr('Inventory')} ({healthMetrics.inventoryScore}) + <strong>20%</strong> {tr('Working Capital')} ({healthMetrics.capitalScore}) ={' '}
                       <strong>{healthMetrics.overall}/100</strong>.
                     </p>
                   </div>
                   <div className="rounded-lg bg-surface p-3 space-y-1">
-                    <p className="font-bold text-on-surface">Why the Score Stands Here</p>
+                    <p className="font-bold text-on-surface">{tr('Why the Score Stands Here')}</p>
                     <p className="text-text-secondary leading-relaxed">
-                      7D sales changed <strong>{formatPctDelta(weekOverWeekPct)}</strong> (30D: {formatPctDelta(data.kpis.sales_vs_previous_period_pct)}) with{' '}
-                      <strong>{data.kpis.gross_margin_pct}%</strong> margin, <strong>{healthMetrics.stockoutCount}</strong> stockout SKUs,{' '}
-                      <strong>{inv.summary.expired_count}</strong> expired batches, and <strong>{healthMetrics.slowPct}%</strong> stock value locked in slow/dead items.
+                      7D {formatPctDelta(weekOverWeekPct)} (30D: {formatPctDelta(data.kpis.sales_vs_previous_period_pct)}) ·{' '}
+                      <strong>{data.kpis.gross_margin_pct}%</strong> · <strong>{healthMetrics.stockoutCount}</strong> SKU ·{' '}
+                      <strong>{inv.summary.expired_count}</strong> exp · <strong>{healthMetrics.slowPct}%</strong> idle.
                     </p>
                   </div>
                   <div className="rounded-lg bg-surface p-3 space-y-1">
-                    <p className="font-bold text-teal">How to Improve This Score</p>
+                    <p className="font-bold text-teal">{tr('How to Improve This Score')}</p>
                     <p className="text-text-secondary leading-relaxed">
-                      Quarantining expired batches (+stock safety), replenishing the {healthMetrics.stockoutCount} stockout-risk staples (+Inventory score), and clearing {formatINR(healthMetrics.slowDeadValuation)} idle stock raises overall health above 80.
+                      Quarantine {inv.summary.expired_count} expired, reorder {healthMetrics.stockoutCount} stockouts, clear {formatINR(healthMetrics.slowDeadValuation)} slow stock (&gt;80/100).
                     </p>
                   </div>
                 </div>
@@ -486,34 +582,34 @@ export function OverviewPage() {
           {/* 2. KPI Summary Cards */}
           <section aria-label="Key performance metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             <StatCard
-              label="Today's vs Yesterday's Sales"
+              label={tr("Today's vs Yesterday's Sales")}
               value={formatINR(todaysSalesLive)}
-              badgeText={`${vsYesterdayPct >= 0 ? '↑' : '↓'} ${formatPctDelta(vsYesterdayPct)} vs Yesterday`}
+              badgeText={`${vsYesterdayPct >= 0 ? '↑' : '↓'} ${formatPctDelta(vsYesterdayPct)}`}
               badgeTone={vsYesterdayPct >= 0 ? 'teal' : 'warning'}
-              helperText={`Yesterday: ${formatINR(yesterdaysSales)} · ${todaysBillsLive} bills today`}
+              helperText={tr(vsYesterdayHelper)}
             />
             <StatCard
               label={`${t('overview.grossProfit')} (${periodLabel})`}
               value={formatINR(data.kpis.gross_profit_inr)}
-              badgeText={`Margin ${data.kpis.gross_margin_pct}%`}
+              badgeText={`${data.kpis.gross_margin_pct}%`}
               badgeTone={data.kpis.profit_vs_previous_period_pct >= 0 ? 'teal' : 'warning'}
-              helperText={`${formatPctDelta(data.kpis.profit_vs_previous_period_pct)} vs prev period · Sales − COGS`}
+              helperText={tr(gpHelper)}
             />
             <StatCard
-              label="7-Day & 30-Day Sales"
+              label={tr('7-Day & 30-Day Sales')}
               value={formatINRCompact(cur7dSales)}
               badgeText={`7D: ${formatPctDelta(weekOverWeekPct)}`}
               badgeTone={weekOverWeekPct >= 0 ? 'teal' : 'error'}
-              helperText={`30D: ${formatINRCompact(last30dSales)} · ${data.kpis.bills_count.toLocaleString('en-IN')} bills · Avg ${formatINR(data.kpis.avg_bill_value_inr)}`}
+              helperText={tr(sales7dHelper)}
             />
             <StatCard
-              label="Stockout & Expiry Risk"
-              value={`${liveInvItems.filter((i) => i.status === 'stockout_risk').length} Stockout SKUs`}
-              badgeText={inv ? `${inv.summary.expired_count} Expired · ${inv.summary.approaching_expiry_count} ≤14d` : undefined}
+              label={tr('Stockout & Expiry Risk')}
+              value={tr(stockoutSkusVal)}
+              badgeText={inv ? `${inv.summary.expired_count} Exp · ${inv.summary.approaching_expiry_count} ≤14d` : undefined}
               badgeTone="warning"
               helperText={
                 inv
-                  ? `${inv.expiring_batches.filter((b) => b.days_to_expiry >= 1 && b.days_to_expiry <= 7).length} batches expire in ≤7 days`
+                  ? tr(expiryHelper7d)
                   : t('overview.checkingInventory')
               }
             />
@@ -521,16 +617,16 @@ export function OverviewPage() {
 
           {/* 3. Today's Action Plan (Prioritised, Live Analytics-Backed, Persistent Status) */}
           {actionPlanTasks.length > 0 && (
-            <section aria-label="Today's Action Plan" className="card-surface p-5 space-y-4">
+            <section aria-label={t('overview.actionPlanTitle')} className="card-surface p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white">
                     <ListChecks className="h-4 w-4" />
                   </span>
                   <div>
-                    <h2 className="text-[15px] font-bold text-on-surface">Today&apos;s Action Plan</h2>
+                    <h2 className="text-[15px] font-bold text-on-surface">{t('overview.actionPlanTitle')}</h2>
                     <p className="text-[12px] text-text-secondary">
-                      Prioritised tasks derived from live inventory, batch expiry, and margin calculations
+                      {t('overview.actionPlanSubtitle')}
                     </p>
                   </div>
                 </div>
@@ -538,11 +634,11 @@ export function OverviewPage() {
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
                   {(
                     [
-                      { id: 'all', label: `All (${actionPlanTasks.length})` },
-                      { id: 'pending', label: `Pending (${actionSummaryCounts.pending})` },
-                      { id: 'completed', label: `Completed (${actionSummaryCounts.completed})` },
-                      { id: 'postponed', label: `Postponed (${actionSummaryCounts.postponed})` },
-                      { id: 'dismissed', label: `Dismissed (${actionSummaryCounts.dismissed})` },
+                      { id: 'all', label: `${tr('All')} (${actionPlanTasks.length})` },
+                      { id: 'pending', label: `${tr('Pending')} (${actionSummaryCounts.pending})` },
+                      { id: 'completed', label: `${tr('Completed')} (${actionSummaryCounts.completed})` },
+                      { id: 'postponed', label: `${tr('Postponed')} (${actionSummaryCounts.postponed})` },
+                      { id: 'dismissed', label: `${tr('Dismissed')} (${actionSummaryCounts.dismissed})` },
                     ] as const
                   ).map((f) => (
                     <button
@@ -563,7 +659,7 @@ export function OverviewPage() {
 
               {visibleActionTasks.length === 0 ? (
                 <p className="rounded-lg border border-border bg-surface p-4 text-[12px] text-text-secondary">
-                  No tasks currently marked &ldquo;{actionFilter}&rdquo;. Switch filters above to inspect other items.
+                  {tr(actionFilter)} (0)
                 </p>
               ) : (
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -595,14 +691,14 @@ export function OverviewPage() {
                                     : 'bg-accent-soft text-accent'
                                 }`}
                               >
-                                {task.priority}
+                                {tr(task.priority)}
                               </span>
                               <Link to={task.route} className="text-[13px] font-semibold text-primary hover:underline truncate">
-                                {task.title}
+                                {tr(task.title)}
                               </Link>
                             </div>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                 currentStatus === 'completed'
                                   ? 'bg-success-soft text-on-success-soft'
                                   : currentStatus === 'postponed'
@@ -612,19 +708,19 @@ export function OverviewPage() {
                                   : 'bg-accent-soft text-accent'
                               }`}
                             >
-                              {currentStatus}
+                              {tr(currentStatus)}
                             </span>
                           </div>
 
                           <p className="text-[12px] text-on-surface-subtle">
-                            <strong>Evidence:</strong> {task.evidence}
+                            <strong>{tr('Evidence')}:</strong> {tr(task.evidence)}
                           </p>
                           <p className="text-[12px] text-text-secondary">
-                            <strong>Action:</strong> {task.recommendedAction}
+                            <strong>{tr('Action')}:</strong> {tr(task.recommendedAction)}
                           </p>
                           <p className="text-[11px] text-text-secondary">
-                            <strong>Focus:</strong> {task.relatedTarget}
-                            {task.impactNote ? ` · ${task.impactNote}` : ''}
+                            <strong>{tr('Focus')}:</strong> {tr(task.relatedTarget)}
+                            {task.impactNote ? ` · ${tr(task.impactNote)}` : ''}
                           </p>
                         </div>
 
@@ -636,7 +732,7 @@ export function OverviewPage() {
                               className="inline-flex items-center gap-1 rounded border border-teal/30 bg-teal-soft/60 px-2 py-1 text-[11px] font-semibold text-on-teal-soft hover:bg-teal-soft"
                             >
                               <Check className="h-3 w-3" />
-                              <span>{currentStatus === 'completed' ? 'Reopen' : 'Complete'}</span>
+                              <span>{currentStatus === 'completed' ? tr('Reopen') : tr('Complete')}</span>
                             </button>
                             <button
                               type="button"
@@ -644,7 +740,7 @@ export function OverviewPage() {
                               className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-text-secondary hover:text-on-surface"
                             >
                               <Clock className="h-3 w-3" />
-                              <span>Postpone</span>
+                              <span>{tr('Postpone')}</span>
                             </button>
                             <button
                               type="button"
@@ -652,11 +748,11 @@ export function OverviewPage() {
                               className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-text-secondary hover:text-error"
                             >
                               <X className="h-3 w-3" />
-                              <span>Dismiss</span>
+                              <span>{tr('Dismiss')}</span>
                             </button>
                           </div>
                           <Link to={task.route} className="text-[12px] font-semibold text-accent hover:underline">
-                            Inspect Module →
+                            {tr('Inspect Module →')}
                           </Link>
                         </div>
                       </article>
@@ -758,14 +854,14 @@ export function OverviewPage() {
                         className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-accent bg-accent-soft hover:opacity-90"
                       >
                         <Pencil className="h-2.5 w-2.5" />
-                        <span>Edit</span>
+                        <span>{tr('Edit')}</span>
                       </button>
                     </div>
                     <p className="mt-1 text-[22px] font-bold tracking-tight text-primary tabular-nums">
                       {formatINR(data.kpis.period_sales_inr)}
                     </p>
                     <p className="mt-0.5 text-[12px] text-text-secondary">
-                      of {formatINR(periodTarget)} {t('overview.ofGoal')} (Demo benchmark)
+                      {formatINR(periodTarget)} {t('overview.ofGoal')}
                     </p>
                   </div>
 
@@ -820,26 +916,26 @@ export function OverviewPage() {
                       placeholder="Monthly target ₹"
                     />
                     <button type="submit" className="rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-white">
-                      Save Goal
+                      {tr('Save Goal')}
                     </button>
                   </form>
                 )}
 
                 <div className="grid grid-cols-2 gap-2 border-t border-border pt-2.5 text-[11px]">
                   <div>
-                    <span className="text-text-secondary">Remaining Target:</span>
+                    <span className="text-text-secondary">{tr('Remaining Target')}:</span>
                     <p className="font-semibold text-on-surface tabular-nums">{formatINR(remainingTargetInr)}</p>
                   </div>
                   <div>
-                    <span className="text-text-secondary">Days Remaining:</span>
-                    <p className="font-semibold text-on-surface tabular-nums">{daysRemaining} days left</p>
+                    <span className="text-text-secondary">{tr('Days Remaining')}:</span>
+                    <p className="font-semibold text-on-surface tabular-nums">{daysRemaining} d</p>
                   </div>
                   <div>
-                    <span className="text-text-secondary">Required Daily Avg:</span>
-                    <p className="font-semibold text-accent tabular-nums">{formatINR(requiredDailyAvgInr)}/day</p>
+                    <span className="text-text-secondary">{tr('Required Daily Avg')}:</span>
+                    <p className="font-semibold text-accent tabular-nums">{formatINR(requiredDailyAvgInr)}/d</p>
                   </div>
                   <div>
-                    <span className="text-text-secondary">Projected Pace Total:</span>
+                    <span className="text-text-secondary">{tr('Projected Pace Total')}:</span>
                     <p className="font-semibold text-teal tabular-nums">{formatINRCompact(projectedPeriodInr)}</p>
                   </div>
                 </div>
@@ -889,7 +985,7 @@ export function OverviewPage() {
                             className="h-2.5 w-2.5 shrink-0 rounded-full"
                             style={{ backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length] }}
                           />
-                          <span className="truncate">{d.name}</span>
+                          <span className="truncate">{d.name === 'Other Departments' ? tr('Other Departments') : d.name}</span>
                         </span>
                         <span className="font-semibold text-on-surface tabular-nums">{d.value}%</span>
                       </div>
@@ -993,14 +1089,14 @@ export function OverviewPage() {
                           </span>
                           {rec.expected_impact_inr && (
                             <span className="text-[11px] font-semibold text-text-secondary tabular-nums shrink-0">
-                              Est. +{formatINRCompact(rec.expected_impact_inr)}
+                              {tr('Est.')} +{formatINRCompact(rec.expected_impact_inr)}
                             </span>
                           )}
                         </div>
                         <p className="text-[12px] leading-snug text-on-surface">{rec.observed}</p>
                         <p className="inline-flex items-center gap-1 text-[10px] text-text-secondary">
                           <ShieldCheck className="h-3 w-3 text-teal" />
-                          <span>Derived from analytics ({data.data_quality.score}% quality) · Estimate</span>
+                          <span>{tr('Derived from analytics')} ({data.data_quality.score}%) · {tr('Estimate')}</span>
                         </p>
                       </div>
                       <Link to={rec.route} className="text-[12px] font-semibold text-accent hover:underline">
@@ -1020,39 +1116,39 @@ export function OverviewPage() {
                 <div className="flex items-center gap-2">
                   <Wallet className="h-4 w-4 text-primary" />
                   <h3 className="text-[15px] font-semibold text-on-surface">
-                    Sales &amp; Inventory Financial Snapshot ({periodLabel})
+                    {t('overview.financialSnapshotTitle')} ({periodLabel})
                   </h3>
                 </div>
                 <span className="text-[11px] text-text-secondary">
-                  POS accrual accounting — Net Sales &amp; COGS are not bank cash flow or paid supplier vouchers.
+                  {tr('POS accrual accounting — Net Sales & COGS are not bank cash flow or paid supplier vouchers.')}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-border bg-surface p-3.5">
-                  <p className="text-[11px] font-medium text-text-secondary">Net Sales (POS Billed Revenue)</p>
+                  <p className="text-[11px] font-medium text-text-secondary">{tr('Net Sales (POS Billed Revenue)')}</p>
                   <p className="mt-0.5 text-[18px] font-bold text-primary tabular-nums">{formatINRCompact(netSalesInr)}</p>
-                  <p className="text-[11px] text-text-secondary">After discounts; settlement mode unlogged</p>
+                  <p className="text-[11px] text-text-secondary">{tr('After discounts; settlement mode unlogged')}</p>
                 </div>
                 <div className="rounded-xl border border-border bg-surface p-3.5">
-                  <p className="text-[11px] font-medium text-text-secondary">Cost of Goods Sold (COGS) &amp; Margin</p>
+                  <p className="text-[11px] font-medium text-text-secondary">{tr('Cost of Goods Sold (COGS) & Margin')}</p>
                   <p className="mt-0.5 text-[18px] font-bold text-on-surface tabular-nums">{formatINRCompact(cogsInr)}</p>
-                  <p className="text-[11px] text-text-secondary">Gross Profit: {formatINRCompact(grossProfitInr)} ({data.kpis.gross_margin_pct}%)</p>
+                  <p className="text-[11px] text-text-secondary">{t('overview.grossProfit')}: {formatINRCompact(grossProfitInr)} ({data.kpis.gross_margin_pct}%)</p>
                 </div>
                 <div className="rounded-xl border border-border bg-surface p-3.5">
-                  <p className="text-[11px] font-medium text-text-secondary">Inventory Valuation &amp; PO Draft</p>
+                  <p className="text-[11px] font-medium text-text-secondary">{tr('Inventory Valuation & PO Draft')}</p>
                   <p className="mt-0.5 text-[18px] font-bold text-accent tabular-nums">
                     {formatINRCompact(liveStockValuationInr)}
                   </p>
                   <p className="text-[11px] text-text-secondary">
-                    Recommended PO budget: {formatINR(livePoCommitmentInr)} (draft)
+                    PO: {formatINR(livePoCommitmentInr)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-surface p-3.5">
-                  <p className="text-[11px] font-medium text-text-secondary">Payables, Receivables &amp; Fixed Expenses</p>
-                  <p className="mt-0.5 text-[13px] font-semibold text-warning">Payment Ledgers Not Uploaded</p>
+                  <p className="text-[11px] font-medium text-text-secondary">{tr('Payables, Receivables & Fixed Expenses')}</p>
+                  <p className="mt-0.5 text-[13px] font-semibold text-warning">{tr('Payment Ledgers Not Uploaded')}</p>
                   <p className="text-[11px] text-text-secondary">
-                    Actual supplier dues, credit sales &amp; rent/power expenses require accounting upload (never fabricated).
+                    {tr('Actual supplier dues, credit sales & rent/power expenses require accounting upload (never fabricated).')}
                   </p>
                 </div>
               </div>
@@ -1062,7 +1158,7 @@ export function OverviewPage() {
           {/* 7. Best/Least Products & Categories + 365D Extremes + 7-Day Trend Link */}
           <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article className="card-surface p-4 space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-teal">Best-Selling Products (30D)</p>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-teal">{t('overview.bestSellingProducts30d')}</p>
               {data.best_performing_products.slice(0, 3).map((p, idx) => (
                 <div key={p.product_id} className="flex justify-between gap-2 text-[12px]">
                   <span className="truncate font-medium text-on-surface">{idx + 1}. {p.name}</span>
@@ -1072,44 +1168,44 @@ export function OverviewPage() {
             </article>
 
             <article className="card-surface p-4 space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-warning">Least-Selling Products</p>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-warning">{t('overview.leastSellingProducts')}</p>
               {leastSellingProducts.map((p, idx) => (
                 <div key={p.product_id} className="flex justify-between gap-2 text-[12px]">
                   <span className="truncate font-medium text-on-surface">{idx + 1}. {p.name}</span>
-                  <span className="shrink-0 text-text-secondary tabular-nums">{p.avg_daily_demand}/d · {p.current_stock} left</span>
+                  <span className="shrink-0 text-text-secondary tabular-nums">{p.avg_daily_demand}/d · {p.current_stock}</span>
                 </div>
               ))}
             </article>
 
             <article className="card-surface p-4 space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Categories &amp; 365D Extremes</p>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-primary">{t('overview.categories365dExtremes')}</p>
               {bestCategory && (
                 <p className="text-[12px] text-on-surface">
-                  <strong>Best Dept:</strong> {bestCategory.category} ({formatINRCompact(bestCategory.net_sales_inr)})
+                  <strong>{tr('Best Dept')}:</strong> {bestCategory.category} ({formatINRCompact(bestCategory.net_sales_inr)})
                 </p>
               )}
               {leastCategory && (
                 <p className="text-[12px] text-text-secondary">
-                  <strong>Lowest Dept:</strong> {leastCategory.category} ({formatINRCompact(leastCategory.net_sales_inr)})
+                  <strong>{tr('Lowest Dept')}:</strong> {leastCategory.category} ({formatINRCompact(leastCategory.net_sales_inr)})
                 </p>
               )}
               {strongestMonth && weakestMonth && (
                 <p className="text-[11px] text-text-secondary pt-1 border-t border-border">
-                  Peak month: <strong>{strongestMonth.month_label}</strong> ({formatINRCompact(strongestMonth.net_sales_inr)}) · Lean: <strong>{weakestMonth.month_label}</strong> ({formatINRCompact(weakestMonth.net_sales_inr)})
+                  Peak: <strong>{strongestMonth.month_label}</strong> ({formatINRCompact(strongestMonth.net_sales_inr)}) · Lean: <strong>{weakestMonth.month_label}</strong> ({formatINRCompact(weakestMonth.net_sales_inr)})
                 </p>
               )}
             </article>
 
             <article className="card-surface p-4 space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-accent">7-Day Sales Investigation</p>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-accent">{t('overview.sevenDayInvestigation')}</p>
               <p className="text-[12px] font-semibold text-on-surface">
-                {weekOverWeekPct < 0 ? `7D revenue down ${Math.abs(weekOverWeekPct)}%` : `7D revenue up ${weekOverWeekPct}%`} vs prior 7 days
+                {tr(wowHeadline)}
               </p>
               <p className="text-[11px] text-text-secondary leading-relaxed">
-                Separates measured bill/ticket/stockout facts from hypotheses and unknown factors.
+                {tr('Separates measured bill/ticket/stockout facts from hypotheses and unknown factors.')}
               </p>
               <Link to="/sales" className="inline-block text-[11px] font-semibold text-accent hover:underline">
-                Investigate &ldquo;Why did sales change?&rdquo; →
+                {tr('Investigate “Why did sales change?” →')}
               </Link>
             </article>
           </section>

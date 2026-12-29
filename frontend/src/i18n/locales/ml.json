@@ -74,7 +74,18 @@
     "revenueVsProfit": "വരുമാനവും മൊത്ത ലാഭവും",
     "weeklyNetVsProfit": "ആകെ വിൽപ്പനയും മൊത്ത ലാഭവും താരതമ്യം",
     "aiInsightsTitle": "Bizlytics AI ഉൾക്കാഴ്ചകളും മുന്നറിയിപ്പുകളും",
-    "askBizlyticsAi": "Bizlytics AI-യോട് ചോദിക്കുക →"
+    "askBizlyticsAi": "Bizlytics AI-യോട് ചോദിക്കുക →",
+    "businessHealthTitle": "ബിസിനസ് ആരോഗ്യ നിലവാരം",
+    "businessHealthSubtitle": "തത്സമയ വിൽപ്പന പ്രവണത, മൊത്ത ലാഭവിഹിതം, സ്റ്റോക്ക്/കാലാവധി, മൂലധനം എന്നിവയിൽ നിന്ന് കണക്കാക്കിയത്.",
+    "howCalculated": "എങ്ങനെ കണക്കാക്കുന്നു?",
+    "hideDetails": "വിവരങ്ങൾ മറയ്ക്കുക",
+    "actionPlanTitle": "ഇന്നത്തെ കർമ്മ പദ്ധതി",
+    "actionPlanSubtitle": "തത്സമയ സ്റ്റോക്ക്, ബാച്ച് കാലാവധി, ലാഭ കണക്കുകൾ എന്നിവയിൽ നിന്നുള്ള പ്രധാന നടപടികൾ",
+    "financialSnapshotTitle": "വിൽപ്പന & ഇൻവെന്ററി സാമ്പത്തിക സംഗ്രഹം",
+    "bestSellingProducts30d": "ഏറ്റവും കൂടുതൽ വിൽക്കുന്നവ (30D)",
+    "leastSellingProducts": "ഏറ്റവും കുറവ് വിൽക്കുന്നവ",
+    "categories365dExtremes": "വിഭാഗങ്ങളും 365 ദിവസത്തെ റെക്കോർഡും",
+    "sevenDayInvestigation": "7-ദിവസത്തെ വിൽപ്പന പരിശോധന"
   },
   "inventory": {
     "title": "സ്മാർട്ട് ഇൻവെന്ററി & കാലാവധി",

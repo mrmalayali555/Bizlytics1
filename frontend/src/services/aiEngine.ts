@@ -16,15 +16,17 @@ import {
 } from './biQueryEngine';
 import { validateChartSpec } from './chartEngine';
 import { getDatasetById } from './datasetStore';
+import { hasTargetLanguageScript } from '@/hooks/useTranslatedCopy';
+import { translateWithSarvam } from './sarvam';
 
 const LANG_NAMES: Record<LanguageCode, string> = {
   en: 'English',
-  ml: 'Malayalam',
-  hi: 'Hindi',
-  ta: 'Tamil',
-  te: 'Telugu',
-  mr: 'Marathi',
-  bn: 'Bengali',
+  ml: 'Malayalam (മലയാളം script)',
+  hi: 'Hindi (हिन्दी / Devanagari script)',
+  ta: 'Tamil (தமிழ் script)',
+  te: 'Telugu (తెలుగు script)',
+  mr: 'Marathi (मराठी script)',
+  bn: 'Bengali (বাংলা script)',
 };
 
 const REAL_GEMINI_MODELS = [
@@ -66,6 +68,7 @@ export function readActiveAiConfig(): ActiveAiConfig {
     const envGemini = (
       metaEnv?.VITE_GEMINI_API_KEYS ||
       metaEnv?.VITE_GEMINI_API_KEY ||
+      metaEnv?.VITE_GEMINI_API_KEY_2 ||
       ''
     ).trim();
     const model = (localStorage.getItem('bizlytics_ai_model') || '').trim();
@@ -487,7 +490,7 @@ export async function runGroundedBiChat(input: {
 
   const systemPrompt = `You are Bizlytics, a senior business intelligence analyst.
 CRITICAL GROUNDING RULES:
-1. Respond in ${LANG_NAMES[language] || 'English'}.
+1. MANDATORY OUTPUT LANGUAGE: Write your ENTIRE response strictly in ${LANG_NAMES[language] || 'English'}${language !== 'en' ? ` — native script required, EVEN IF the user question is written in English! Never respond in English` : ''}.
 2. Use ONLY the verified numbers provided inside VERIFIED_ANALYTICS_JSON below. NEVER invent, alter, estimate, or hallucinate any missing metric, date, or product.
 3. Clearly mention the data source and data period analysed.
 4. Distinguish clearly between Revenue, Profit, Margin %, Orders, and Quantity.
@@ -529,6 +532,27 @@ ${JSON.stringify({
   });
 
   if (llmRes.ok) {
+    let finalAiText = llmRes.text;
+    let finalSummary = verified.summaryText;
+    let finalLimitations = verified.limitations;
+
+    if (language !== 'en') {
+      const needAiTx = !hasTargetLanguageScript(finalAiText, language);
+      const needSumTx = Boolean(finalSummary && !hasTargetLanguageScript(finalSummary, language));
+      const limJoined = finalLimitations?.join(' ');
+      const needLimTx = Boolean(limJoined && !hasTargetLanguageScript(limJoined, language));
+      if (needAiTx || needSumTx || needLimTx) {
+        const [txAi, txSum, txLim] = await Promise.all([
+          needAiTx ? translateWithSarvam(finalAiText, language, 'en') : Promise.resolve(null),
+          needSumTx ? translateWithSarvam(finalSummary, language, 'en') : Promise.resolve(null),
+          needLimTx && limJoined ? translateWithSarvam(limJoined, language, 'en') : Promise.resolve(null),
+        ]);
+        if (txAi?.translatedText) finalAiText = txAi.translatedText;
+        if (txSum?.translatedText) finalSummary = txSum.translatedText;
+        if (txLim?.translatedText) finalLimitations = [txLim.translatedText];
+      }
+    }
+
     onProgress?.({ stage: 'done', message: `Answered by ${llmRes.provider} (${llmRes.model})` });
     return {
       message: {
@@ -539,19 +563,39 @@ ${JSON.stringify({
         aiStatus: 'live_ai',
         provider: llmRes.provider,
         model: llmRes.model,
-        aiAnswer: llmRes.text,
-        verifiedResult: verified,
+        aiAnswer: finalAiText,
+        verifiedResult: { ...verified, summaryText: finalSummary, limitations: finalLimitations },
         charts: charts.length ? charts : undefined,
         dataSource: verified.dataSource,
         dataPeriod: verified.dataPeriod,
-        limitations: verified.limitations,
+        limitations: finalLimitations,
       },
       nextContext,
     };
   }
 
   // Honest AI Error / Unavailability — NEVER fake an AI answer!
-  onProgress?.({ stage: 'error', message: llmRes.message });
+  let errText = llmRes.message;
+  let fbSummary = verified.summaryText;
+  let fbLimitations = verified.limitations;
+  if (language !== 'en') {
+    const needErr = Boolean(errText && !hasTargetLanguageScript(errText, language));
+    const needSum = Boolean(fbSummary && !hasTargetLanguageScript(fbSummary, language));
+    const limJoined = fbLimitations?.join(' ');
+    const needLim = Boolean(limJoined && !hasTargetLanguageScript(limJoined, language));
+    if (needErr || needSum || needLim) {
+      const [txErr, txSum, txLim] = await Promise.all([
+        needErr ? translateWithSarvam(errText, language, 'en') : Promise.resolve(null),
+        needSum ? translateWithSarvam(fbSummary, language, 'en') : Promise.resolve(null),
+        needLim && limJoined ? translateWithSarvam(limJoined, language, 'en') : Promise.resolve(null),
+      ]);
+      if (txErr?.translatedText) errText = txErr.translatedText;
+      if (txSum?.translatedText) fbSummary = txSum.translatedText;
+      if (txLim?.translatedText) fbLimitations = [txLim.translatedText];
+    }
+  }
+
+  onProgress?.({ stage: 'error', message: errText });
   return {
     message: {
       id: `msg_${Date.now()}`,
@@ -559,12 +603,12 @@ ${JSON.stringify({
       timestampIso: nowIso,
       question,
       aiStatus: llmRes.unavailable ? 'ai_unavailable' : 'ai_error',
-      errorMessage: llmRes.message,
-      verifiedResult: verified,
+      errorMessage: errText,
+      verifiedResult: { ...verified, summaryText: fbSummary, limitations: fbLimitations },
       charts: charts.length ? charts : undefined,
       dataSource: verified.dataSource,
       dataPeriod: verified.dataPeriod,
-      limitations: verified.limitations,
+      limitations: fbLimitations,
     },
     nextContext,
   };
@@ -584,7 +628,7 @@ export async function generateAdvisorNarrative(input: {
 > {
   const recs = runAdvisorAudit(input.dataset);
   const res = await callRealAiModel({
-    system: `You are Bizlytics Senior Business Consultant. Write a crisp executive briefing in ${LANG_NAMES[input.language] || 'English'} citing ONLY the verified findings in the JSON below. Highlight top priorities, reasoning, and any data limitations.`,
+    system: `You are Bizlytics Senior Business Consultant. Write a crisp executive briefing strictly in ${LANG_NAMES[input.language] || 'English'}${input.language !== 'en' ? ' (native script required EVEN IF input is English)' : ''} citing ONLY the verified findings in the JSON below. Highlight top priorities, reasoning, and any data limitations.`,
     messages: [
       {
         role: 'user',
@@ -598,8 +642,20 @@ export async function generateAdvisorNarrative(input: {
       },
     ],
   });
-  if (res.ok) return { ok: true, text: res.text, provider: res.provider, model: res.model };
-  return { ok: false, unavailable: res.unavailable, error: res.message };
+  if (res.ok) {
+    let finalText = res.text;
+    if (input.language !== 'en' && !hasTargetLanguageScript(finalText, input.language)) {
+      const tx = await translateWithSarvam(finalText, input.language, 'en');
+      if (tx.translatedText) finalText = tx.translatedText;
+    }
+    return { ok: true, text: finalText, provider: res.provider, model: res.model };
+  }
+  let errOut = res.message;
+  if (input.language !== 'en' && !hasTargetLanguageScript(errOut, input.language)) {
+    const tx = await translateWithSarvam(errOut, input.language, 'en');
+    if (tx.translatedText) errOut = tx.translatedText;
+  }
+  return { ok: false, unavailable: res.unavailable, error: errOut };
 }
 
 /**

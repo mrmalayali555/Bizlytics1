@@ -5,6 +5,7 @@ import {
   Download,
   Filter,
   KeyRound,
+  Loader2,
   Sparkles,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -21,6 +22,7 @@ import {
   useAdvisorProviderSettings,
 } from '@/components/ui';
 import { DynamicChartRenderer } from '@/components/charts/DynamicChartRenderer';
+import { useTranslatedTextMap } from '@/hooks/useTranslatedCopy';
 import { formatINR } from '@/utils/formatters';
 
 export function AdvisorPage() {
@@ -52,6 +54,7 @@ export function AdvisorPage() {
 
   // Ask-a-question state
   const [customQuestion, setCustomQuestion] = useState('');
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [qaHistory, setQaHistory] = useState<Array<{
     id: string;
@@ -92,6 +95,33 @@ export function AdvisorPage() {
       }),
     [activeDataset, periodPreset, categoryFilter, areaFilter]
   );
+
+  const advisorUiTexts = useMemo(
+    () => [
+      'AI Business Advisor & Consultant',
+      'Every recommendation is derived from actual dataset calculations — never generic predefined tips.',
+      'Generate AI Consultant Briefing',
+      'Generating AI Briefing...',
+      'Ask',
+      'Generating...',
+      'Generating reply...',
+      'Analysing live store data and preparing a grounded explanation...',
+      'Ask Advisor a specific question or request a chart...',
+      'Data-Backed Recommendations',
+      'What-If Profit Simulator',
+      'Observed Evidence',
+      'Reasoning',
+      'Recommended Action',
+      'Impact',
+      'Source',
+      'Limitations',
+      'AI Unavailable · Verified Calculation',
+      ...recommendations.flatMap((r) => [r.title, r.observedEvidence, r.reasoning, r.recommendedAction]),
+    ],
+    [recommendations]
+  );
+  const txAdv = useTranslatedTextMap(advisorUiTexts, lang);
+  const trA = (text: string) => txAdv[text] || text;
 
   // Real dynamic charts derived from active dataset
   const trendChart = useMemo(() => {
@@ -176,7 +206,12 @@ export function AdvisorPage() {
     const q = customQuestion.trim();
     if (!q || asking) return;
     setCustomQuestion('');
+    setPendingQuestion(q);
     setAsking(true);
+    await Promise.race([
+      new Promise<void>((r) => requestAnimationFrame(() => r())),
+      new Promise<void>((r) => setTimeout(r, 32)),
+    ]);
     try {
       const { message } = await runGroundedBiChat({
         question: q,
@@ -202,6 +237,7 @@ export function AdvisorPage() {
         ...prev,
       ]);
     } finally {
+      setPendingQuestion(null);
       setAsking(false);
     }
   };
@@ -241,10 +277,10 @@ export function AdvisorPage() {
           <div>
             <h2 className="text-[18px] font-semibold text-on-surface flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-accent" />
-              <span>AI Business Advisor &amp; Consultant</span>
+              <span>{trA('AI Business Advisor & Consultant')}</span>
             </h2>
             <p className="text-[13px] text-text-secondary">
-              Every recommendation is derived from actual dataset calculations — never generic predefined tips.
+              {trA('Every recommendation is derived from actual dataset calculations — never generic predefined tips.')}
             </p>
           </div>
           <button
@@ -335,7 +371,7 @@ export function AdvisorPage() {
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-white hover:bg-accent disabled:opacity-50"
           >
             <Sparkles className="h-4 w-4" />
-            <span>{briefLoading ? 'Generating AI Briefing...' : 'Generate AI Consultant Briefing'}</span>
+            <span>{briefLoading ? trA('Generating AI Briefing...') : trA('Generate AI Consultant Briefing')}</span>
           </button>
 
           <form onSubmit={(e) => void handleAsk(e)} className="flex flex-1 min-w-[260px] gap-2">
@@ -343,15 +379,22 @@ export function AdvisorPage() {
               type="text"
               value={customQuestion}
               onChange={(e) => setCustomQuestion(e.target.value)}
-              placeholder="Ask Advisor a specific question or request a chart..."
+              placeholder={trA('Ask Advisor a specific question or request a chart...')}
               className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-[13px] focus:border-accent focus:outline-none"
             />
             <button
               type="submit"
               disabled={!customQuestion.trim() || asking}
-              className="rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary disabled:opacity-50"
             >
-              {asking ? 'Analysing...' : 'Ask'}
+              {asking ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{trA('Generating...')}</span>
+                </>
+              ) : (
+                <span>{trA('Ask')}</span>
+              )}
             </button>
           </form>
         </div>
@@ -390,8 +433,20 @@ export function AdvisorPage() {
         )}
 
         {/* Advisor Q&A Results */}
-        {qaHistory.length > 0 && (
+        {(pendingQuestion || qaHistory.length > 0) && (
           <div className="space-y-3 border-t border-border pt-4">
+            {pendingQuestion && (
+              <div className="rounded-xl border border-accent/30 bg-surface p-4 space-y-2" role="status" aria-live="polite">
+                <p className="text-[13px] font-semibold text-on-surface">Q: {pendingQuestion}</p>
+                <div className="flex items-center gap-2 text-[12px] font-semibold text-accent">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{trA('Generating reply...')}</span>
+                </div>
+                <p className="text-[11px] text-text-secondary">
+                  {trA('Analysing live store data and preparing a grounded explanation...')}
+                </p>
+              </div>
+            )}
             {qaHistory.map((item) => (
               <div key={item.id} className="rounded-xl border border-border bg-surface p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -399,7 +454,7 @@ export function AdvisorPage() {
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                     item.aiStatus === 'live_ai' ? 'bg-success-soft text-on-success-soft' : 'bg-warning-soft text-on-warning-soft'
                   }`}>
-                    {item.aiStatus === 'live_ai' ? `Live AI · ${item.provider}` : 'AI Unavailable · Verified Calculation'}
+                    {item.aiStatus === 'live_ai' ? `Live AI · ${item.provider}` : trA('AI Unavailable · Verified Calculation')}
                   </span>
                 </div>
                 {item.error && (
@@ -430,7 +485,7 @@ export function AdvisorPage() {
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
         <div className="xl:col-span-7 flex flex-col gap-4">
           <h3 className="text-[15px] font-semibold text-on-surface">
-            Data-Backed Recommendations ({recommendations.length})
+            {trA('Data-Backed Recommendations')} ({recommendations.length})
           </h3>
 
           {recommendations.length === 0 ? (
@@ -460,12 +515,12 @@ export function AdvisorPage() {
                   <span className="text-[11px] text-text-secondary">{rec.dataPeriod}</span>
                 </div>
 
-                <h4 className="text-[15px] font-semibold text-on-surface">{rec.title}</h4>
+                <h4 className="text-[15px] font-semibold text-on-surface">{trA(rec.title)}</h4>
                 <p className="text-[13px] text-on-surface-subtle leading-relaxed">
-                  <strong>Observed Evidence:</strong> {rec.observedEvidence}
+                  <strong>{trA('Observed Evidence')}:</strong> {trA(rec.observedEvidence)}
                 </p>
                 <p className="text-[13px] text-on-surface-subtle leading-relaxed">
-                  <strong>Reasoning:</strong> {rec.reasoning}
+                  <strong>{trA('Reasoning')}:</strong> {trA(rec.reasoning)}
                 </p>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -478,15 +533,15 @@ export function AdvisorPage() {
                 </div>
 
                 <div className="rounded-lg border border-teal/30 bg-teal-soft/40 px-3 py-2 text-[12px] text-on-teal-soft">
-                  <strong>Recommended Action:</strong> {rec.recommendedAction}
+                  <strong>{trA('Recommended Action')}:</strong> {trA(rec.recommendedAction)}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary border-t border-border/60 pt-2">
-                  <span><strong>Impact:</strong> {rec.estimatedImpact}</span>
-                  <span><strong>Source:</strong> {rec.dataSource}</span>
+                  <span><strong>{trA('Impact')}:</strong> {rec.estimatedImpact}</span>
+                  <span><strong>{trA('Source')}:</strong> {rec.dataSource}</span>
                 </div>
                 <p className="text-[10px] text-text-secondary">
-                  <strong>Limitations:</strong> {rec.limitations}
+                  <strong>{trA('Limitations')}:</strong> {rec.limitations}
                 </p>
               </article>
             ))
@@ -497,7 +552,7 @@ export function AdvisorPage() {
         <div className="xl:col-span-5 flex flex-col gap-4">
           <article className="card-surface p-5 space-y-4">
             <header>
-              <h3 className="text-[15px] font-semibold text-on-surface">What-If Profit Simulator</h3>
+              <h3 className="text-[15px] font-semibold text-on-surface">{trA('What-If Profit Simulator')}</h3>
               <p className="text-[12px] text-text-secondary">
                 Grounded in {activeDataset.name} ({periodPreset === 'all' ? 'All Records' : periodPreset.toUpperCase()})
               </p>

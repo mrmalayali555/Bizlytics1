@@ -74,7 +74,18 @@
     "revenueVsProfit": "Revenue vs Gross Profit",
     "weeklyNetVsProfit": "Store net sales vs gross profit across period",
     "aiInsightsTitle": "Bizlytics AI Insights & Store Alerts",
-    "askBizlyticsAi": "Ask Bizlytics AI →"
+    "askBizlyticsAi": "Ask Bizlytics AI →",
+    "businessHealthTitle": "Store Business Health",
+    "businessHealthSubtitle": "Weighted index computed from live sales trend, gross margin, stock/expiry exposure, and slow-moving capital.",
+    "howCalculated": "How calculated?",
+    "hideDetails": "Hide Details",
+    "actionPlanTitle": "Today's Action Plan",
+    "actionPlanSubtitle": "Prioritised tasks derived from live inventory, batch expiry, and margin calculations",
+    "financialSnapshotTitle": "Sales & Inventory Financial Snapshot",
+    "bestSellingProducts30d": "Best-Selling Products (30D)",
+    "leastSellingProducts": "Least-Selling Products",
+    "categories365dExtremes": "Categories & 365D Extremes",
+    "sevenDayInvestigation": "7-Day Sales Investigation"
   },
   "inventory": {
     "title": "Smart Inventory & Expiry",

@@ -44,6 +44,7 @@ import {
   transcribeWithSarvam,
 } from '@/services/sarvam';
 import { DynamicChartRenderer } from '@/components/charts/DynamicChartRenderer';
+import { useTranslatedTextMap } from '@/hooks/useTranslatedCopy';
 
 interface RightAiAgentSidebarProps {
   open: boolean;
@@ -104,7 +105,13 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   }, [sessions]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const raf = requestAnimationFrame(() => {
+      chatEndRef.current?.scrollIntoView({
+        behavior: isBusy ? 'auto' : 'smooth',
+        block: 'end',
+      });
+    });
+    return () => cancelAnimationFrame(raf);
   }, [currentSession?.messages.length, isBusy, streamingText]);
 
   useEffect(() => {
@@ -190,6 +197,12 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           : s
       )
     );
+
+    // Yield one frame so the sent user bubble + status card paint immediately before querying
+    await Promise.race([
+      new Promise<void>((r) => requestAnimationFrame(() => r())),
+      new Promise<void>((r) => setTimeout(r, 32)),
+    ]);
 
     try {
       const { message, nextContext } = await runGroundedBiChat({
@@ -328,6 +341,28 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     }
   };
 
+  const sidebarTexts = useMemo(
+    () => [
+      'AI Business Analyst',
+      'Data-grounded queries · Dynamic charts',
+      'Try asking',
+      'Verified Calculation Engine',
+      'Generating reply...',
+      'Analysing dataset...',
+      'AI Unavailable · Verified Data Only',
+      'AI Error · Verified Data Only',
+      'AI service unavailable:',
+      'Configure AI provider in Settings / Advisor →',
+      'Not in dataset:',
+      'Notes:',
+      'Ask a question or request a chart...',
+      ...SUGGESTED_QUESTIONS.slice(0, 7),
+    ],
+    []
+  );
+  const txSide = useTranslatedTextMap(sidebarTexts, lang);
+  const trS = (text: string) => txSide[text] || text;
+
   if (!open) return null;
 
   return (
@@ -346,9 +381,9 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
             <Sparkles className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="truncate text-[14px] font-semibold text-on-surface">AI Business Analyst</h2>
+            <h2 className="truncate text-[14px] font-semibold text-on-surface">{trS('AI Business Analyst')}</h2>
             <p className="truncate text-[11px] font-medium text-text-secondary">
-              Data-grounded queries · Dynamic charts
+              {trS('Data-grounded queries · Dynamic charts')}
             </p>
           </div>
         </div>
@@ -518,7 +553,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
 
               <div className="space-y-1.5">
                 <p className="px-1 text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
-                  Try asking
+                  {trS('Try asking')}
                 </p>
                 {SUGGESTED_QUESTIONS.slice(0, 7).map((q) => (
                   <button
@@ -527,7 +562,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                     onClick={() => void handleSend(q)}
                     className="w-full rounded-lg border border-border bg-white px-3 py-2 text-left text-[12px] font-medium text-on-surface hover:border-accent hover:bg-accent-soft/20 transition"
                   >
-                    {q}
+                    {trS(q)}
                   </button>
                 ))}
               </div>
@@ -555,8 +590,8 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                       {msg.aiStatus === 'live_ai'
                         ? `Live AI · ${msg.provider} (${msg.model})`
                         : msg.aiStatus === 'ai_unavailable'
-                        ? 'AI Unavailable · Verified Data Only'
-                        : 'AI Error · Verified Data Only'}
+                        ? trS('AI Unavailable · Verified Data Only')
+                        : trS('AI Error · Verified Data Only')}
                     </span>
                     <span className="text-[10px] text-text-secondary truncate max-w-[180px]" title={msg.dataPeriod}>
                       {msg.dataPeriod}
@@ -569,13 +604,13 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                       <div className="flex items-start gap-1.5">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                          <strong>AI service unavailable:</strong> {msg.errorMessage}
+                          <strong>{trS('AI service unavailable:')}</strong> {msg.errorMessage}
                         </span>
                       </div>
                       {msg.aiStatus === 'ai_unavailable' && (
                         <Link to="/settings" className="inline-flex items-center gap-1 font-semibold underline">
                           <KeyRound className="h-3 w-3" />
-                          <span>Configure AI provider in Settings / Advisor →</span>
+                          <span>{trS('Configure AI provider in Settings / Advisor →')}</span>
                         </Link>
                       )}
                     </div>
@@ -592,7 +627,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                   {msg.verifiedResult && (
                     <div className="rounded-xl border border-border bg-surface/70 p-3 space-y-2.5">
                       <p className="text-[10px] font-bold uppercase tracking-wide text-text-secondary">
-                        Verified Calculation Engine · {msg.dataSource}
+                        {trS('Verified Calculation Engine')} · {msg.dataSource}
                       </p>
                       <p className="text-[12px] leading-relaxed text-on-surface">
                         {msg.verifiedResult.summaryText}
@@ -641,7 +676,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
 
                       {msg.verifiedResult.unavailableMetrics.length > 0 && (
                         <p className="text-[10px] text-text-secondary">
-                          <strong>Not in dataset:</strong> {msg.verifiedResult.unavailableMetrics.join(', ')}
+                          <strong>{trS('Not in dataset:')}</strong> {msg.verifiedResult.unavailableMetrics.join(', ')}
                         </p>
                       )}
                     </div>
@@ -655,7 +690,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
                   {/* Limitations */}
                   {msg.limitations && msg.limitations.length > 0 && (
                     <p className="text-[10px] text-text-secondary leading-snug">
-                      <strong>Notes:</strong> {msg.limitations.join(' ')}
+                      <strong>{trS('Notes:')}</strong> {msg.limitations.join(' ')}
                     </p>
                   )}
 
@@ -696,10 +731,13 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           )}
 
           {isBusy && (
-            <div className="rounded-2xl border border-border bg-white p-3.5 space-y-2">
-              <div className="flex items-center gap-2 text-[11px] font-semibold text-accent">
-                <Sparkles className="h-3.5 w-3.5 animate-pulse" />
-                <span>{progress?.message || 'Analysing dataset...'}</span>
+            <div className="rounded-2xl border border-accent/30 bg-white p-3.5 space-y-2 shadow-sm" role="status" aria-live="polite">
+              <div className="flex items-center gap-2 text-[12px] font-semibold text-accent">
+                <Sparkles className="h-3.5 w-3.5 animate-spin" />
+                <span>{trS('Generating reply...')}</span>
+                <span className="text-[10px] font-medium text-text-secondary truncate">
+                  {progress?.message ? `· ${progress.message}` : `· ${trS('Analysing dataset...')}`}
+                </span>
               </div>
               {streamingText ? (
                 <p className="text-[12px] leading-relaxed text-on-surface whitespace-pre-wrap">{streamingText}</p>
@@ -729,7 +767,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask a question or request a chart..."
+            placeholder={trS('Ask a question or request a chart...')}
             className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[13px] text-on-surface placeholder:text-text-secondary focus:outline-none"
           />
           <button
