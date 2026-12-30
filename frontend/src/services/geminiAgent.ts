@@ -61,7 +61,7 @@ export interface AgentAnalysisReply {
 }
 
 export interface CustomerAiAnalysisResult {
-  engine: 'gemini' | 'analytics_fallback';
+  engine: 'gemini' | 'openrouter' | 'analytics_fallback';
   modelUsed?: string;
   keyUsed?: number;
   headline: string;
@@ -76,7 +76,7 @@ export interface CustomerAiAnalysisResult {
 }
 
 export interface PageAiBriefResult {
-  engine: 'gemini' | 'analytics_fallback';
+  engine: 'gemini' | 'openrouter' | 'analytics_fallback';
   modelUsed?: string;
   keyUsed?: number;
   usedLiveInternet?: boolean;
@@ -97,6 +97,44 @@ const LANG_NAMES: Record<LanguageCode, string> = {
   mr: 'Marathi',
   bn: 'Bengali',
 };
+
+export function getOpenRouterApiKeys(): string[] {
+  let rtMulti = '';
+  let rtSingle = '';
+  let genericOr = '';
+  try {
+    rtMulti = localStorage.getItem('bizlytics_openrouter_keys') || '';
+    rtSingle = localStorage.getItem('bizlytics_openrouter_key') || '';
+    if ((localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase() === 'openrouter') {
+      genericOr = localStorage.getItem('bizlytics_ai_api_key') || '';
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const envMulti = (import.meta.env.VITE_OPENROUTER_API_KEYS as string | undefined) || '';
+  const envSingle = (import.meta.env.VITE_OPENROUTER_API_KEY as string | undefined) || '';
+  return Array.from(
+    new Set(
+      [...genericOr.split(','), ...rtMulti.split(','), rtSingle, ...envMulti.split(','), envSingle]
+        .map((k) => k.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+export function getOpenRouterModelName(): string {
+  try {
+    const rtModel = localStorage.getItem('bizlytics_openrouter_model') || '';
+    if (rtModel.trim()) return rtModel.trim();
+    if ((localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase() === 'openrouter') {
+      const m = localStorage.getItem('bizlytics_ai_model') || '';
+      if (m.trim()) return m.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return ((import.meta.env.VITE_OPENROUTER_MODEL as string | undefined) || 'openai/gpt-4o-mini').trim();
+}
 
 export function getGeminiApiKeys(): string[] {
   let rtMulti = '';
@@ -126,11 +164,11 @@ let serverGeminiProxyCount = 0;
 let geminiProbePromise: Promise<boolean> | null = null;
 
 /**
- * Checks once in production whether Vercel `/api/ai` has server-side `GEMINI_API_KEYS`
+ * Checks once in production whether Vercel `/api/ai` has server-side AI keys
  * configured, without exposing secret keys to the client bundle.
  */
 export async function probeGeminiServerProxy(): Promise<boolean> {
-  if (getGeminiApiKeys().length > 0) return true;
+  if (getGeminiApiKeys().length > 0 || getOpenRouterApiKeys().length > 0) return true;
   if (!import.meta.env.PROD) return false;
   if (serverGeminiProxyCount > 0) return true;
   if (!geminiProbePromise) {
@@ -151,11 +189,11 @@ if (typeof window !== 'undefined' && import.meta.env.PROD) {
 }
 
 export function getGeminiKeyCount(): number {
-  return getGeminiApiKeys().length || serverGeminiProxyCount;
+  return getGeminiApiKeys().length || getOpenRouterApiKeys().length || serverGeminiProxyCount;
 }
 
 export function isGeminiConfigured(): boolean {
-  return getGeminiApiKeys().length > 0 || serverGeminiProxyCount > 0;
+  return getGeminiApiKeys().length > 0 || getOpenRouterApiKeys().length > 0 || serverGeminiProxyCount > 0;
 }
 
 const GEMINI_GENERATE_MODELS = [
@@ -187,96 +225,205 @@ function parseJsonSafe<T>(rawText: string): T | null {
   }
 }
 
+async function callOpenRouterStructured<T>(
+  promptText: string,
+  responseSchema: Record<string, unknown>
+): Promise<{
+  data: T;
+  modelUsed: string;
+  keyUsed: number;
+  usedSearchTool: boolean;
+  providerUsed: 'openrouter';
+} | null> {
+  const keys = getOpenRouterApiKeys();
+  if (keys.length === 0) return null;
+  const model = getOpenRouterModelName();
+  const propKeys = Object.keys(
+    (responseSchema as { properties?: Record<string, unknown> }).properties || {}
+  ).join(', ');
+  const schemaPrompt = `${promptText}\n\nRespond with STRICT valid JSON containing these keys: ${propKeys}. Do not wrap in markdown code fences.`;
+
+  for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25_000);
+      let res: Response;
+      try {
+        res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${keys[keyIdx]}`,
+            'Content-Type': 'application/json',
+            'X-Title': 'Bizlytics',
+            ...(typeof window !== 'undefined' && window.location.origin
+              ? { 'HTTP-Referer': window.location.origin }
+              : {}),
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.2,
+            max_tokens: 900,
+            messages: [
+              {
+                role: 'system',
+                content: 'You are Bizlytics AI. Return valid JSON only matching the requested schema.',
+              },
+              { role: 'user', content: schemaPrompt },
+            ],
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const raw = json.choices?.[0]?.message?.content;
+      if (!raw) continue;
+      const parsed = parseJsonSafe<T>(raw);
+      if (parsed) {
+        return {
+          data: parsed,
+          modelUsed: model,
+          keyUsed: keyIdx + 1,
+          usedSearchTool: false,
+          providerUsed: 'openrouter',
+        };
+      }
+    } catch {
+      // try next OpenRouter key
+    }
+  }
+  return null;
+}
+
 async function callGeminiStructured<T>(
   promptText: string,
   responseSchema: Record<string, unknown>,
   _options?: { preferGoogleSearch?: boolean }
-): Promise<{ data: T; modelUsed: string; keyUsed: number; usedSearchTool: boolean } | null> {
+): Promise<{
+  data: T;
+  modelUsed: string;
+  keyUsed: number;
+  usedSearchTool: boolean;
+  providerUsed?: 'gemini' | 'openrouter';
+} | null> {
+  const preferOpenRouter = (() => {
+    try {
+      return (localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase() === 'openrouter';
+    } catch {
+      return false;
+    }
+  })();
+
+  if (preferOpenRouter) {
+    const orFirst = await callOpenRouterStructured<T>(promptText, responseSchema);
+    if (orFirst) return orFirst;
+  }
+
   const keys = getGeminiApiKeys();
-  if (keys.length === 0) {
-    // Try secure server-side Vercel Edge Function / FastAPI proxy when no client key is set (production only)
-    if (import.meta.env.PROD) {
+  if (keys.length > 0) {
+    const generateBody = JSON.stringify({
+      contents: [{ parts: [{ text: promptText }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema,
+      },
+    });
+
+    // Fast strict-schema models across Key 1 -> Key 2 -> ...
+    for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+      const apiKey = keys[keyIdx];
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 25_000);
-        let proxyRes: Response;
-        try {
-          proxyRes = await fetch('/api/ai', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
-            signal: controller.signal,
-          });
-        } finally {
-          clearTimeout(timer);
-        }
-        if (proxyRes.ok) {
-          const pJson = (await proxyRes.json()) as { text?: string; modelUsed?: string; keyUsed?: number };
-          if (pJson.text) {
-            const parsed = parseJsonSafe<T>(pJson.text);
-            if (parsed) {
-              return {
-                data: parsed,
-                modelUsed: pJson.modelUsed || 'server-proxy',
-                keyUsed: pJson.keyUsed || 1,
-                usedSearchTool: false,
-              };
-            }
+        for (const model of GEMINI_GENERATE_MODELS) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 25_000);
+          let res: Response;
+          try {
+            res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+                apiKey
+              )}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: generateBody,
+                signal: controller.signal,
+              }
+            );
+          } finally {
+            clearTimeout(timer);
+          }
+          if (!res.ok) continue;
+
+          const payload = (await res.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawJson) continue;
+
+          const parsed = parseJsonSafe<T>(rawJson);
+          if (parsed) {
+            return {
+              data: parsed,
+              modelUsed: model,
+              keyUsed: keyIdx + 1,
+              usedSearchTool: false,
+              providerUsed: 'gemini',
+            };
           }
         }
       } catch {
-        // Fall back honestly
+        // try next key
       }
     }
-    return null;
   }
 
-  const generateBody = JSON.stringify({
-    contents: [{ parts: [{ text: promptText }] }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      responseSchema,
-    },
-  });
+  if (!preferOpenRouter) {
+    const orBackup = await callOpenRouterStructured<T>(promptText, responseSchema);
+    if (orBackup) return orBackup;
+  }
 
-  // Pass B: Fast strict-schema models across Key 1 -> Key 2 -> ...
-  for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
-    const apiKey = keys[keyIdx];
+  // Server-side Vercel Edge Function proxy fallback when client keys fail or aren't set (production only)
+  if (import.meta.env.PROD) {
     try {
-      for (const model of GEMINI_GENERATE_MODELS) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 25_000);
-        let res: Response;
-        try {
-          res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-              apiKey
-            )}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: generateBody,
-              signal: controller.signal,
-            }
-          );
-        } finally {
-          clearTimeout(timer);
-        }
-        if (!res.ok) continue;
-
-        const payload = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25_000);
+      let proxyRes: Response;
+      try {
+        proxyRes = await fetch('/api/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: promptText, schema: responseSchema }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (proxyRes.ok) {
+        const pJson = (await proxyRes.json()) as {
+          text?: string;
+          provider?: string;
+          modelUsed?: string;
+          keyUsed?: number;
         };
-        const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!rawJson) continue;
-
-        const parsed = parseJsonSafe<T>(rawJson);
-        if (parsed) {
-          return { data: parsed, modelUsed: model, keyUsed: keyIdx + 1, usedSearchTool: false };
+        if (pJson.text) {
+          const parsed = parseJsonSafe<T>(pJson.text);
+          if (parsed) {
+            return {
+              data: parsed,
+              modelUsed: pJson.modelUsed || 'server-proxy',
+              keyUsed: pJson.keyUsed || 1,
+              usedSearchTool: false,
+              providerUsed: pJson.provider === 'openrouter' ? 'openrouter' : 'gemini',
+            };
+          }
         }
       }
     } catch {
-      // try next key
+      // Fall back honestly
     }
   }
 
@@ -290,7 +437,7 @@ export function buildStoreAnalyticsContext() {
   const ledgerState = readStoreLedger();
   const invItems = applyInventoryLedgerOverlays(inventoryData.items as InventoryProductItem[], ledgerState);
 
-  const ledger365 = annualData.daily_ledger_365d;
+  const ledger365 = annualData.daily_ledger_1095d || annualData.daily_ledger_730d || annualData.daily_ledger_365d;
   const cur7 = ledger365.slice(-7);
   const prev7 = ledger365.slice(-14, -7);
   const cur7Sales = cur7.reduce((s, d) => s + d.net_sales_inr, 0);
@@ -387,7 +534,11 @@ export function buildStoreAnalyticsContext() {
     store: overviewData.store_name,
     kpis_30d: overviewData.kpis,
     annual_365d_summary: annualData.annual_summary,
+    two_year_yoy_comparison: annualData.two_year_summary,
+    three_year_summary: annualData.three_year_summary,
     monthly_yoy_series: annualData.monthly_series,
+    monthly_24m_trajectory: annualData.monthly_series_24m,
+    monthly_36m_trajectory: annualData.monthly_series_36m,
     festival_traffic_comparisons: annualData.traffic_comparisons,
     diwali_sweets_and_festive_top_skus: diwaliPack.topHeroProducts.slice(0, 8).map((p) => ({
       name: p.product.name,
@@ -1264,7 +1415,12 @@ ${JSON.stringify({
 
   const result = await callGeminiStructured<Omit<CustomerAiAnalysisResult, 'engine'>>(prompt, schema);
   if (result?.data?.why_stopped_or_cadence_reason) {
-    return { engine: 'gemini', modelUsed: result.modelUsed, keyUsed: result.keyUsed, ...result.data };
+    return {
+      engine: result.providerUsed || 'gemini',
+      modelUsed: result.modelUsed,
+      keyUsed: result.keyUsed,
+      ...result.data,
+    };
   }
   return deterministicFallback;
 }
@@ -1325,7 +1481,7 @@ ${JSON.stringify(liveMetrics).slice(0, 7500)}`;
   });
   if (result?.data?.summary) {
     return {
-      engine: 'gemini',
+      engine: result.providerUsed || 'gemini',
       modelUsed: result.modelUsed,
       keyUsed: result.keyUsed,
       usedLiveInternet: Boolean(internetSignals || result.usedSearchTool),

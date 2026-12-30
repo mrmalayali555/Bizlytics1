@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUp,
+  AudioWaveform,
   Check,
   Copy,
   Database,
@@ -19,6 +20,7 @@ import {
   Square,
   Trash2,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -80,6 +82,14 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   const [streamingText, setStreamingText] = useState<string>('');
   const [isRecording, setIsRecording] = useState(false);
   const [voiceNote, setVoiceStatus] = useState<string | null>(null);
+  const [offerBrowserMicFallback, setOfferBrowserMicFallback] = useState(false);
+  const [autoSpeakReplies, setAutoSpeakReplies] = useState(false);
+  const [voiceModeOpen, setVoiceModeOpen] = useState(false);
+  const [voicePhase, setVoicePhase] = useState<
+    'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
+  >('idle');
+  const [voiceAutoContinue, setVoiceAutoContinue] = useState(true);
+  const [voiceLevel, setVoiceLevel] = useState(0);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -94,7 +104,66 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
   });
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const activeStreamRef = useRef<MediaStream | null>(null);
+  const vadTimerRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const speechRecRef = useRef<{ stop?: () => void; abort?: () => void } | null>(null);
+  const voiceModeOpenRef = useRef(false);
+  const voiceAutoContinueRef = useRef(true);
+  const autoSpeakRepliesRef = useRef(false);
+  const langRef = useRef(lang);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    voiceModeOpenRef.current = voiceModeOpen;
+  }, [voiceModeOpen]);
+  useEffect(() => {
+    voiceAutoContinueRef.current = voiceAutoContinue;
+  }, [voiceAutoContinue]);
+  useEffect(() => {
+    autoSpeakRepliesRef.current = autoSpeakReplies;
+  }, [autoSpeakReplies]);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+
+  const cleanupVoiceCapture = () => {
+    if (vadTimerRef.current !== null) {
+      window.clearInterval(vadTimerRef.current);
+      vadTimerRef.current = null;
+    }
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore stop failures
+    }
+    mediaRecorderRef.current = null;
+    if (activeStreamRef.current) {
+      activeStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      activeStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        void audioCtxRef.current.close();
+      } catch {
+        // ignore close failures
+      }
+      audioCtxRef.current = null;
+    }
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.abort?.();
+        speechRecRef.current.stop?.();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+    }
+    setVoiceLevel(0);
+    setIsRecording(false);
+  };
 
   const currentSession = useMemo(
     () => sessions.find((s) => s.id === currentSessionId) || sessions[0],
@@ -126,6 +195,8 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
 
   useEffect(() => {
     return () => {
+      voiceModeOpenRef.current = false;
+      cleanupVoiceCapture();
       stopActiveTts();
     };
   }, []);
@@ -157,15 +228,18 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     downloadTextFile(`bizlytics-${slug || 'analysis'}.md`, md, 'text/markdown;charset=utf-8');
   };
 
-  const handleSend = async (textOverride?: string) => {
+  const handleSend = async (textOverride?: string, speakOverride?: boolean) => {
     const q = (textOverride ?? input).trim();
     if (!q || isBusy || !currentSession) return;
 
+    const shouldSpeak = speakOverride ?? (autoSpeakRepliesRef.current || voiceModeOpenRef.current);
     setInput('');
     setVoiceStatus(null);
+    setOfferBrowserMicFallback(false);
     setIsBusy(true);
     setStreamingText('');
     setProgress({ stage: 'planning', message: 'Understanding question...' });
+    if (voiceModeOpenRef.current) setVoicePhase('thinking');
 
     const userMsg: ChatAnalysisMessage = {
       id: `usr_${Date.now()}`,
@@ -229,6 +303,30 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
             : s
         )
       );
+
+      if (shouldSpeak) {
+        const spokenText = (message.aiAnswer || message.verifiedResult?.summaryText || '').trim();
+        if (spokenText) {
+          setSpeakingId(message.id);
+          if (voiceModeOpenRef.current) setVoicePhase('speaking');
+          void playTtsAudio(spokenText, langRef.current, () => {
+            setSpeakingId((c) => (c === message.id ? null : c));
+            if (voiceModeOpenRef.current) {
+              if (voiceAutoContinueRef.current) {
+                setTimeout(() => {
+                  if (voiceModeOpenRef.current) {
+                    void startVoiceCapture({ continuous: true });
+                  }
+                }, 320);
+              } else {
+                setVoicePhase('idle');
+              }
+            }
+          });
+        } else if (voiceModeOpenRef.current) {
+          setVoicePhase('idle');
+        }
+      }
     } catch (err) {
       const errMsg: ChatAnalysisMessage = {
         id: `err_${Date.now()}`,
@@ -245,6 +343,7 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           s.id === sessionId ? { ...s, messages: [...s.messages, errMsg] } : s
         )
       );
+      if (voiceModeOpenRef.current) setVoicePhase('idle');
     } finally {
       setIsBusy(false);
       setStreamingText('');
@@ -252,10 +351,87 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     }
   };
 
-  const handleVoiceInput = async () => {
-    if (isRecording) {
-      mediaRecorderRef.current?.stop();
+  type BrowserSpeechRecCtor = new () => {
+    lang: string;
+    interimResults: boolean;
+    continuous: boolean;
+    start: () => void;
+    stop: () => void;
+    abort: () => void;
+    onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+    onerror: (ev: { error?: string }) => void;
+    onend: () => void;
+  };
+
+  const getBrowserSpeechCtor = (): BrowserSpeechRecCtor | undefined => {
+    const w = window as unknown as {
+      SpeechRecognition?: BrowserSpeechRecCtor;
+      webkitSpeechRecognition?: BrowserSpeechRecCtor;
+    };
+    return w.SpeechRecognition || w.webkitSpeechRecognition;
+  };
+
+  const startBrowserSpeechRecognition = (fromVoiceMode = false) => {
+    const Rec = getBrowserSpeechCtor();
+    if (!Rec) {
+      setVoiceStatus('Voice input unavailable in this browser. Type your question below.');
+      if (fromVoiceMode) setVoicePhase('idle');
+      return;
+    }
+    cleanupVoiceCapture();
+    const r = new Rec();
+    speechRecRef.current = r;
+    r.lang = SARVAM_LANG_MAP[langRef.current] || 'en-IN';
+    r.interimResults = false;
+    r.continuous = false;
+    setIsRecording(true);
+    setOfferBrowserMicFallback(false);
+    if (fromVoiceMode) setVoicePhase('listening');
+    setVoiceStatus(`Browser mic listening (${langRef.current.toUpperCase()})... Speak clearly`);
+
+    r.onresult = (e) => {
+      const txt = (e.results[0]?.[0]?.transcript || '').trim();
       setIsRecording(false);
+      setVoiceStatus(null);
+      speechRecRef.current = null;
+      if (txt) {
+        void handleSend(txt, fromVoiceMode || autoSpeakRepliesRef.current);
+      } else {
+        setVoiceStatus('No speech captured. Tap mic and try again.');
+        if (fromVoiceMode) setVoicePhase('idle');
+      }
+    };
+    r.onerror = (ev) => {
+      setIsRecording(false);
+      speechRecRef.current = null;
+      const errCode = ev?.error || 'unknown';
+      setVoiceStatus(
+        errCode === 'not-allowed'
+          ? 'Microphone permission denied in browser.'
+          : `Browser voice input paused (${errCode}). Tap mic or type below.`
+      );
+      if (fromVoiceMode) setVoicePhase('idle');
+    };
+    r.onend = () => {
+      setIsRecording(false);
+      speechRecRef.current = null;
+    };
+    r.start();
+  };
+
+  const startVoiceCapture = async (opts?: { continuous?: boolean }) => {
+    const fromVoiceMode = Boolean(opts?.continuous || voiceModeOpenRef.current);
+    stopActiveTts();
+    setSpeakingId(null);
+    setOfferBrowserMicFallback(false);
+
+    if (isRecording) {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      } else {
+        cleanupVoiceCapture();
+        if (fromVoiceMode) setVoicePhase('idle');
+      }
       return;
     }
 
@@ -263,66 +439,139 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
     if (canSarvam && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const rec = new MediaRecorder(stream);
+        activeStreamRef.current = stream;
+
+        const preferredMimes = [
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/mp4',
+          'audio/ogg;codecs=opus',
+        ];
+        const mime =
+          typeof MediaRecorder.isTypeSupported === 'function'
+            ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m))
+            : undefined;
+        const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
         const chunks: BlobPart[] = [];
         mediaRecorderRef.current = rec;
+
+        // Real-time volume meter + auto silence stop in Voice Mode
+        let speechDetected = false;
+        let lastSpeechAt = Date.now();
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            audioCtxRef.current = ctx;
+            const src = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 512;
+            src.connect(analyser);
+            const buf = new Float32Array(analyser.fftSize);
+            vadTimerRef.current = window.setInterval(() => {
+              analyser.getFloatTimeDomainData(buf);
+              let sq = 0;
+              for (let i = 0; i < buf.length; i++) sq += buf[i] * buf[i];
+              const rms = Math.sqrt(sq / buf.length);
+              setVoiceLevel(Math.min(1, rms * 8));
+              const now = Date.now();
+              if (rms > 0.018) {
+                speechDetected = true;
+                lastSpeechAt = now;
+              }
+              if (
+                fromVoiceMode &&
+                voiceModeOpenRef.current &&
+                speechDetected &&
+                now - lastSpeechAt > 1650 &&
+                rec.state === 'recording'
+              ) {
+                rec.stop();
+              }
+            }, 90);
+          }
+        } catch {
+          // VAD meter optional; recording still proceeds manually
+        }
+
         setIsRecording(true);
-        setVoiceStatus(`Recording in ${lang.toUpperCase()}... tap mic to stop`);
+        if (fromVoiceMode) setVoicePhase('listening');
+        setVoiceStatus(
+          fromVoiceMode
+            ? `Listening in ${langRef.current.toUpperCase()}... Speak now (auto-sends on pause)`
+            : `Recording in ${langRef.current.toUpperCase()}... Tap mic to send`
+        );
+
         rec.ondataavailable = (ev) => {
-          if (ev.data.size > 0) chunks.push(ev.data);
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
         };
         rec.onstop = async () => {
-          stream.getTracks().forEach((tr) => tr.stop());
-          setVoiceStatus('Transcribing...');
-          const stt = await transcribeWithSarvam(new Blob(chunks, { type: 'audio/webm' }), lang);
-          setVoiceStatus(null);
-          if (stt?.transcript) void handleSend(stt.transcript);
-          else setVoiceStatus('Could not transcribe audio. Please try again or type.');
+          const activeMime = rec.mimeType || mime || 'audio/webm';
+          cleanupVoiceCapture();
+          if (fromVoiceMode && !voiceModeOpenRef.current) {
+            setVoicePhase('idle');
+            return;
+          }
+          setIsRecording(false);
+          if (fromVoiceMode) setVoicePhase('transcribing');
+          setVoiceStatus('Transcribing speech...');
+
+          const stt = await transcribeWithSarvam(new Blob(chunks, { type: activeMime }), langRef.current);
+          if (stt?.transcript) {
+            setVoiceStatus(null);
+            void handleSend(stt.transcript, fromVoiceMode || autoSpeakRepliesRef.current);
+            return;
+          }
+
+          if (fromVoiceMode) setVoicePhase('idle');
+          const hasBrowserFallback = Boolean(getBrowserSpeechCtor());
+          setOfferBrowserMicFallback(hasBrowserFallback);
+          setVoiceStatus(
+            stt?.error
+              ? `${stt.error}${hasBrowserFallback ? ' — Tap "Browser Mic" to dictate directly.' : ''}`
+              : 'Could not transcribe audio. Try Browser Mic or type below.'
+          );
         };
-        rec.start();
+
+        rec.start(250);
         return;
       } catch {
-        setIsRecording(false);
+        cleanupVoiceCapture();
+        if (getBrowserSpeechCtor()) {
+          startBrowserSpeechRecognition(fromVoiceMode);
+          return;
+        }
+        if (fromVoiceMode) setVoicePhase('idle');
         setVoiceStatus('Microphone permission denied.');
         return;
       }
     }
 
-    const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        start: () => void;
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        start: () => void;
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-      };
-    };
-    const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Rec) {
-      setVoiceStatus('Voice input unavailable in this browser. Type your question below.');
+    startBrowserSpeechRecognition(fromVoiceMode);
+  };
+
+  const handleVoiceInput = async () => {
+    await startVoiceCapture({ continuous: false });
+  };
+
+  const toggleVoiceMode = () => {
+    if (voiceModeOpen) {
+      voiceModeOpenRef.current = false;
+      setVoiceModeOpen(false);
+      setVoicePhase('idle');
+      setVoiceStatus(null);
+      cleanupVoiceCapture();
+      stopActiveTts();
+      setSpeakingId(null);
       return;
     }
-    const r = new Rec();
-    r.lang = SARVAM_LANG_MAP[lang] || 'en-IN';
-    setIsRecording(true);
-    r.onresult = (e) => {
-      const txt = e.results[0]?.[0]?.transcript || '';
-      setIsRecording(false);
-      if (txt) void handleSend(txt);
-    };
-    r.onerror = () => {
-      setIsRecording(false);
-      setVoiceStatus('Voice recognition failed.');
-    };
-    r.onend = () => setIsRecording(false);
-    r.start();
+    voiceModeOpenRef.current = true;
+    setVoiceModeOpen(true);
+    setAutoSpeakReplies(true);
+    autoSpeakRepliesRef.current = true;
+    void startVoiceCapture({ continuous: true });
   };
 
   const handleCopy = async (msg: ChatAnalysisMessage) => {
@@ -390,6 +639,26 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !autoSpeakReplies;
+              setAutoSpeakReplies(next);
+              if (!next) {
+                stopActiveTts();
+                setSpeakingId(null);
+              }
+            }}
+            aria-pressed={autoSpeakReplies}
+            title={autoSpeakReplies ? 'Auto-speak replies ON (tap to mute)' : 'Auto-speak AI replies in voice'}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border ${
+              autoSpeakReplies
+                ? 'border-teal bg-teal-soft text-on-teal-soft'
+                : 'border-border bg-surface text-on-surface-subtle hover:border-accent'
+            }`}
+          >
+            {autoSpeakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
           <button
             type="button"
             onClick={handleNewChat}
@@ -752,9 +1021,134 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
         </div>
       )}
 
-      {/* Composer */}
-      <footer className="shrink-0 border-t border-border bg-surface-card p-3 space-y-1.5">
-        {voiceNote && <p className="text-[11px] font-medium text-accent px-1">{voiceNote}</p>}
+      {/* Composer + Live Two-Way Voice Mode */}
+      <footer className="shrink-0 border-t border-border bg-surface-card p-3 space-y-2">
+        {voiceModeOpen && (
+          <div
+            role="region"
+            aria-label="Live Voice Conversation Mode"
+            className="rounded-xl border border-accent/30 bg-accent-soft/45 p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+                  <AudioWaveform className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[12px] font-bold text-primary truncate">
+                    Voice Mode · {SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || lang.toUpperCase()}
+                  </p>
+                  <p className="text-[10px] font-medium text-text-secondary truncate">
+                    {voicePhase === 'listening'
+                      ? 'Listening... speak naturally (auto-sends on pause)'
+                      : voicePhase === 'transcribing'
+                      ? 'Converting speech to text...'
+                      : voicePhase === 'thinking'
+                      ? 'Analyzing 2Y store data & preparing spoken reply...'
+                      : voicePhase === 'speaking'
+                      ? 'Speaking AI answer aloud...'
+                      : 'Ready — tap Start Speaking to ask next question'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={toggleVoiceMode}
+                aria-label="Exit Voice Mode"
+                className="rounded-lg border border-border bg-white px-2 py-1 text-[10px] font-semibold text-text-secondary hover:text-error"
+              >
+                End
+              </button>
+            </div>
+
+            {/* Live Equalizer Bar */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 h-5">
+                {[0.4, 0.75, 1, 0.65, 0.45].map((mult, idx) => {
+                  const pct =
+                    voicePhase === 'listening'
+                      ? Math.max(20, Math.round(20 + voiceLevel * 80 * mult))
+                      : voicePhase === 'speaking'
+                      ? 65
+                      : 20;
+                  return (
+                    <span
+                      key={idx}
+                      className={`w-1 rounded-full transition-all duration-100 ${
+                        voicePhase === 'listening'
+                          ? 'bg-accent'
+                          : voicePhase === 'speaking'
+                          ? 'bg-teal animate-pulse'
+                          : 'bg-border-strong'
+                      }`}
+                      style={{ height: `${pct}%` }}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="inline-flex items-center gap-1 text-[10px] font-semibold text-text-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={voiceAutoContinue}
+                    onChange={(e) => setVoiceAutoContinue(e.target.checked)}
+                    className="h-3 w-3 rounded accent-accent"
+                  />
+                  <span>Hands-free loop</span>
+                </label>
+
+                {voicePhase === 'listening' ? (
+                  <button
+                    type="button"
+                    onClick={() => void startVoiceCapture({ continuous: true })}
+                    className="rounded-lg bg-primary px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-accent"
+                  >
+                    Send Voice Now
+                  </button>
+                ) : voicePhase === 'speaking' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopActiveTts();
+                      setSpeakingId(null);
+                      void startVoiceCapture({ continuous: true });
+                    }}
+                    className="rounded-lg bg-error px-2.5 py-1 text-[10px] font-semibold text-white"
+                  >
+                    Interrupt &amp; Speak
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void startVoiceCapture({ continuous: true })}
+                    className="rounded-lg bg-accent px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-primary disabled:opacity-50"
+                  >
+                    Tap to Speak
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {voiceNote && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="text-[11px] font-medium text-accent">{voiceNote}</p>
+            {offerBrowserMicFallback && (
+              <button
+                type="button"
+                onClick={() => startBrowserSpeechRecognition(voiceModeOpen)}
+                className="shrink-0 rounded-md border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent hover:text-white"
+              >
+                Use Browser Mic
+              </button>
+            )}
+          </div>
+        )}
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -772,12 +1166,27 @@ export function RightAiAgentSidebar({ open, onClose }: RightAiAgentSidebarProps)
           <button
             type="button"
             onClick={() => void handleVoiceInput()}
-            aria-label={isRecording ? 'Stop recording' : 'Voice input'}
+            aria-label={isRecording ? 'Stop recording' : 'Voice dictation'}
+            title={isRecording ? 'Stop & transcribe' : 'Dictate question'}
             className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-              isRecording ? 'bg-error text-white animate-pulse' : 'text-text-secondary hover:bg-white'
+              isRecording && !voiceModeOpen ? 'bg-error text-white animate-pulse' : 'text-text-secondary hover:bg-white'
             }`}
           >
-            {isRecording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            {isRecording && !voiceModeOpen ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={toggleVoiceMode}
+            aria-pressed={voiceModeOpen}
+            aria-label={voiceModeOpen ? 'Exit Voice Mode' : 'Start Voice Mode'}
+            title={voiceModeOpen ? 'Exit two-way Voice Mode' : 'Voice Mode (talk & hear AI voice replies)'}
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+              voiceModeOpen
+                ? 'bg-teal text-white ring-2 ring-teal/30'
+                : 'bg-accent/15 text-accent hover:bg-accent hover:text-white'
+            }`}
+          >
+            <AudioWaveform className="h-4 w-4" />
           </button>
           <button
             type="submit"

@@ -58,26 +58,92 @@ export interface ActiveAiConfig {
   hasClientKey: boolean;
 }
 
+interface ProviderCandidate {
+  provider: string;
+  keys: string[];
+  model: string;
+  baseUrl: string;
+  isLocalCustom?: boolean;
+}
+
+function splitCleanKeys(raw?: string): string[] {
+  return (raw || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+export function getOpenRouterKeys(): string[] {
+  try {
+    const provider = (localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase();
+    const genericKey = provider === 'openrouter' ? localStorage.getItem('bizlytics_ai_api_key') || '' : '';
+    const rtKeys = localStorage.getItem('bizlytics_openrouter_keys') || '';
+    const rtSingle = localStorage.getItem('bizlytics_openrouter_key') || '';
+    const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as { env?: Record<string, string | undefined> }).env : undefined;
+    const envMulti = metaEnv?.VITE_OPENROUTER_API_KEYS || '';
+    const envSingle = metaEnv?.VITE_OPENROUTER_API_KEY || '';
+    return Array.from(
+      new Set([
+        ...splitCleanKeys(genericKey),
+        ...splitCleanKeys(rtKeys),
+        ...splitCleanKeys(rtSingle),
+        ...splitCleanKeys(envMulti),
+        ...splitCleanKeys(envSingle),
+      ])
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function getGeminiBackupKeys(): string[] {
+  try {
+    const provider = (localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase();
+    const genericKey = provider === 'gemini' ? localStorage.getItem('bizlytics_ai_api_key') || '' : '';
+    const rtMulti = localStorage.getItem('bizlytics_gemini_keys') || '';
+    const rtSingle = localStorage.getItem('bizlytics_gemini_key') || '';
+    const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as { env?: Record<string, string | undefined> }).env : undefined;
+    return Array.from(
+      new Set([
+        ...splitCleanKeys(genericKey),
+        ...splitCleanKeys(rtMulti),
+        ...splitCleanKeys(rtSingle),
+        ...splitCleanKeys(metaEnv?.VITE_GEMINI_API_KEYS),
+        ...splitCleanKeys(metaEnv?.VITE_GEMINI_API_KEY),
+        ...splitCleanKeys(metaEnv?.VITE_GEMINI_API_KEY_2),
+      ])
+    );
+  } catch {
+    return [];
+  }
+}
+
 export function readActiveAiConfig(): ActiveAiConfig {
   try {
-    const provider = (localStorage.getItem('bizlytics_ai_provider') || 'gemini').trim().toLowerCase();
-    const genericKey = (localStorage.getItem('bizlytics_ai_api_key') || '').trim();
-    const geminiMulti = (localStorage.getItem('bizlytics_gemini_keys') || '').trim();
-    const geminiSingle = (localStorage.getItem('bizlytics_gemini_key') || '').trim();
     const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as { env?: Record<string, string | undefined> }).env : undefined;
-    const envGemini = (
-      metaEnv?.VITE_GEMINI_API_KEYS ||
-      metaEnv?.VITE_GEMINI_API_KEY ||
-      metaEnv?.VITE_GEMINI_API_KEY_2 ||
-      ''
-    ).trim();
+    let provider = (localStorage.getItem('bizlytics_ai_provider') || '').trim().toLowerCase();
+    const genericKey = (localStorage.getItem('bizlytics_ai_api_key') || '').trim();
     const model = (localStorage.getItem('bizlytics_ai_model') || '').trim();
     const baseUrl = (localStorage.getItem('bizlytics_ai_base_url') || '').trim();
+    const geminiKeys = getGeminiBackupKeys();
+    const openRouterKeys = getOpenRouterKeys();
+
+    if (!provider) {
+      provider = openRouterKeys.length > 0 && geminiKeys.length === 0 ? 'openrouter' : 'gemini';
+    }
 
     let apiKey = genericKey;
     if (provider === 'gemini' && !apiKey) {
-      apiKey = geminiMulti || geminiSingle || envGemini;
+      apiKey = geminiKeys.join(',');
+    } else if (provider === 'openrouter' && !apiKey) {
+      apiKey = openRouterKeys.join(',');
     }
+
+    const activeModel =
+      model ||
+      (provider === 'openrouter'
+        ? (localStorage.getItem('bizlytics_openrouter_model') || metaEnv?.VITE_OPENROUTER_MODEL || 'openai/gpt-4o-mini').trim()
+        : '');
 
     const isLocalCustom =
       provider === 'custom' &&
@@ -86,13 +152,81 @@ export function readActiveAiConfig(): ActiveAiConfig {
     return {
       provider,
       apiKey,
-      model,
+      model: activeModel,
       baseUrl,
-      hasClientKey: Boolean(apiKey || isLocalCustom),
+      hasClientKey: Boolean(apiKey || isLocalCustom || geminiKeys.length > 0 || openRouterKeys.length > 0),
     };
   } catch {
     return { provider: 'gemini', apiKey: '', model: '', baseUrl: '', hasClientKey: false };
   }
+}
+
+function buildFailoverCandidates(): ProviderCandidate[] {
+  const cfg = readActiveAiConfig();
+  const candidates: ProviderCandidate[] = [];
+  const seen = new Set<string>();
+
+  const pushCandidate = (cand: ProviderCandidate) => {
+    if (!cand.isLocalCustom && cand.keys.length === 0) return;
+    if (seen.has(cand.provider)) return;
+    seen.add(cand.provider);
+    candidates.push(cand);
+  };
+
+  // 1. Primary user-selected provider first (supports comma-separated keys!)
+  const primaryKeys = splitCleanKeys(cfg.apiKey);
+  const isLocalCustom =
+    cfg.provider === 'custom' &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)/i.test(cfg.baseUrl);
+  pushCandidate({
+    provider: cfg.provider,
+    keys: primaryKeys,
+    model: cfg.model,
+    baseUrl: cfg.baseUrl,
+    isLocalCustom,
+  });
+
+  // 2. Automatic OpenRouter failover (with openai/gpt-4o-mini default)
+  const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as { env?: Record<string, string | undefined> }).env : undefined;
+  let orModel = metaEnv?.VITE_OPENROUTER_MODEL || 'openai/gpt-4o-mini';
+  try {
+    orModel = localStorage.getItem('bizlytics_openrouter_model') || orModel;
+  } catch {
+    // ignore storage errors
+  }
+  pushCandidate({
+    provider: 'openrouter',
+    keys: getOpenRouterKeys(),
+    model: orModel.trim() || 'openai/gpt-4o-mini',
+    baseUrl: PROVIDER_ENDPOINTS.openrouter.baseUrl,
+  });
+
+  // 3. Automatic Gemini failover across all configured Gemini keys
+  pushCandidate({
+    provider: 'gemini',
+    keys: getGeminiBackupKeys(),
+    model: '',
+    baseUrl: '',
+  });
+
+  // 4. Optional additional saved backup keys (openai, groq, anthropic, etc.)
+  for (const pid of ['openai', 'groq', 'anthropic', 'deepseek', 'mistral', 'xai', 'together', 'nvidia', 'zai']) {
+    try {
+      const k = splitCleanKeys(localStorage.getItem(`bizlytics_${pid}_keys`) || '');
+      if (k.length > 0) {
+        pushCandidate({
+          provider: pid,
+          keys: k,
+          model: PROVIDER_ENDPOINTS[pid]?.defaultModel || '',
+          baseUrl: PROVIDER_ENDPOINTS[pid]?.baseUrl || '',
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return candidates;
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, ms = REQUEST_TIMEOUT_MS): Promise<Response> {
@@ -118,8 +252,9 @@ interface LlmCallError {
 }
 
 /**
- * Calls a genuinely configured AI model (either via server-side `/api/ai` proxy or direct client key).
- * NEVER silently fabricates a fake AI answer!
+ * Calls configured AI models with automatic multi-key and multi-provider failover:
+ * tries selected provider keys first, then automatically fails over to OpenRouter / Gemini / backup keys
+ * and server `/api/ai` proxy before reporting unavailability.
  */
 export async function callRealAiModel(input: {
   system: string;
@@ -128,18 +263,18 @@ export async function callRealAiModel(input: {
   onToken?: (delta: string) => void;
 }): Promise<LlmCallResult | LlmCallError> {
   const cfg = readActiveAiConfig();
+  const candidates = buildFailoverCandidates();
+  const errors: string[] = [];
 
-  // Path 1: Client-configured direct API key (or local Ollama/LM Studio)
-  if (cfg.hasClientKey) {
-    if (cfg.provider === 'gemini') {
-      const keys = cfg.apiKey.split(',').map((k) => k.trim()).filter(Boolean);
-      const models = cfg.model
-        ? [cfg.model, ...REAL_GEMINI_MODELS.filter((m) => m !== cfg.model)]
+  for (const cand of candidates) {
+    if (cand.provider === 'gemini') {
+      const models = cand.model
+        ? [cand.model, ...REAL_GEMINI_MODELS.filter((m) => m !== cand.model)]
         : REAL_GEMINI_MODELS;
 
-      let lastErr = 'Gemini API request failed.';
-      for (const key of keys) {
+      for (const key of cand.keys) {
         for (const model of models) {
+          let emittedTokens = false;
           try {
             const payload = {
               contents: input.messages.map((m) => ({
@@ -159,12 +294,15 @@ export async function callRealAiModel(input: {
                 { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
               );
               if (!res.ok || !res.body) {
-                lastErr = `Gemini ${model} returned HTTP ${res.status}.`;
+                errors.push(`Gemini ${model} HTTP ${res.status}`);
                 continue;
               }
-              const full = await consumeGeminiSse(res.body, input.onToken);
+              const full = await consumeGeminiSse(res.body, (chunk) => {
+                emittedTokens = true;
+                input.onToken?.(chunk);
+              });
               if (full) return { ok: true, text: full, provider: 'gemini', model };
-              lastErr = `Gemini ${model} returned empty stream.`;
+              errors.push(`Gemini ${model} empty stream`);
               continue;
             }
 
@@ -174,7 +312,7 @@ export async function callRealAiModel(input: {
             );
             if (!res.ok) {
               const txt = await res.text().catch(() => '');
-              lastErr = `Gemini ${model} HTTP ${res.status}${txt ? `: ${txt.slice(0, 140)}` : ''}`;
+              errors.push(`Gemini ${model} HTTP ${res.status}${txt ? `: ${txt.slice(0, 90)}` : ''}`);
               continue;
             }
             const json = (await res.json()) as {
@@ -182,91 +320,120 @@ export async function callRealAiModel(input: {
             };
             const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
             if (text) return { ok: true, text, provider: 'gemini', model };
-            lastErr = `Gemini ${model} returned an empty response.`;
+            errors.push(`Gemini ${model} empty response`);
           } catch (err) {
-            lastErr = err instanceof Error ? err.message : 'Gemini request failed or timed out.';
+            if (emittedTokens) break;
+            errors.push(err instanceof Error ? err.message : 'Gemini timeout');
           }
         }
       }
-      return { ok: false, unavailable: false, message: lastErr };
+      continue;
     }
 
-    if (cfg.provider === 'anthropic') {
-      const model = cfg.model || 'claude-3-5-haiku-latest';
-      try {
-        const res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'x-api-key': cfg.apiKey,
-            'anthropic-version': '2023-06-01',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model,
-            max_tokens: 1024,
-            temperature: 0.2,
-            system: input.system,
-            messages: input.messages,
-          }),
-        });
-        if (!res.ok) {
-          return { ok: false, unavailable: false, message: `Anthropic API HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}` };
+    if (cand.provider === 'anthropic') {
+      const model = cand.model || 'claude-3-5-haiku-latest';
+      for (const key of cand.keys) {
+        try {
+          const res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+              'x-api-key': key,
+              'anthropic-version': '2023-06-01',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 1024,
+              temperature: 0.2,
+              system: input.system,
+              messages: input.messages,
+            }),
+          });
+          if (!res.ok) {
+            errors.push(`Anthropic HTTP ${res.status}`);
+            continue;
+          }
+          const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
+          const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text || '').join('').trim();
+          if (text) {
+            input.onToken?.(text);
+            return { ok: true, text, provider: 'anthropic', model };
+          }
+          errors.push('Anthropic empty response');
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : 'Anthropic failed');
         }
-        const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
-        const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text || '').join('').trim();
-        if (!text) return { ok: false, unavailable: false, message: 'Anthropic returned an empty response.' };
-        input.onToken?.(text);
-        return { ok: true, text, provider: 'anthropic', model };
-      } catch (err) {
-        return { ok: false, unavailable: false, message: err instanceof Error ? err.message : 'Anthropic request failed.' };
       }
+      continue;
     }
 
-    // OpenAI-compatible (including custom/local Ollama/LM Studio)
-    const spec = PROVIDER_ENDPOINTS[cfg.provider];
-    const baseUrl = (cfg.baseUrl || spec?.baseUrl || '').replace(/\/+$/, '');
-    const model = cfg.model || spec?.defaultModel || '';
-    if (!baseUrl || !model) {
-      return { ok: false, unavailable: true, message: 'Configure both Base URL and Model name for the custom AI provider.' };
+    // OpenAI-compatible (OpenRouter, OpenAI, Groq, DeepSeek, Custom/Ollama) with multi-key failover
+    const spec = PROVIDER_ENDPOINTS[cand.provider];
+    const baseUrl = (cand.baseUrl || spec?.baseUrl || '').replace(/\/+$/, '');
+    const primaryModel = cand.model || spec?.defaultModel || '';
+    if (!baseUrl || !primaryModel) {
+      errors.push(`${cand.provider} missing Base URL or Model`);
+      continue;
     }
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-      if (cfg.provider === 'openrouter') headers['X-Title'] = 'Bizlytics';
+    const modelsToTry =
+      spec?.defaultModel && primaryModel !== spec.defaultModel
+        ? [primaryModel, spec.defaultModel]
+        : [primaryModel];
+    const keySlots = cand.isLocalCustom && cand.keys.length === 0 ? [''] : cand.keys;
 
-      const useStream = Boolean(input.onToken && !input.jsonMode);
-      const res = await fetchWithTimeout(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          stream: useStream,
-          messages: [{ role: 'system', content: input.system }, ...input.messages],
-        }),
-      });
-      if (!res.ok) {
-        return { ok: false, unavailable: false, message: `${cfg.provider} HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}` };
+    for (const key of keySlots) {
+      for (const model of modelsToTry) {
+        let emittedTokens = false;
+        try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (key) headers.Authorization = `Bearer ${key}`;
+          if (cand.provider === 'openrouter') {
+            headers['X-Title'] = 'Bizlytics';
+            if (typeof window !== 'undefined' && window.location.origin) {
+              headers['HTTP-Referer'] = window.location.origin;
+            }
+          }
+
+          const useStream = Boolean(input.onToken && !input.jsonMode);
+          const res = await fetchWithTimeout(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              model,
+              temperature: 0.2,
+              stream: useStream,
+              messages: [{ role: 'system', content: input.system }, ...input.messages],
+            }),
+          });
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            errors.push(`${cand.provider} (${model}) HTTP ${res.status}${txt ? `: ${txt.slice(0, 90)}` : ''}`);
+            // Key/quota/auth error -> advance to next key cleanly
+            if ([401, 402, 403, 429].includes(res.status)) break;
+            continue;
+          }
+          if (useStream && res.body) {
+            const full = await consumeOpenAiSse(res.body, (chunk) => {
+              emittedTokens = true;
+              input.onToken?.(chunk);
+            });
+            if (full) return { ok: true, text: full, provider: cand.provider, model };
+            errors.push(`${cand.provider} (${model}) empty stream`);
+            continue;
+          }
+          const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const text = (data.choices?.[0]?.message?.content || '').trim();
+          if (text) return { ok: true, text, provider: cand.provider, model };
+          errors.push(`${cand.provider} (${model}) empty response`);
+        } catch (err) {
+          if (emittedTokens) break;
+          errors.push(err instanceof Error ? err.message : `${cand.provider} request failed`);
+        }
       }
-      if (useStream && res.body) {
-        const full = await consumeOpenAiSse(res.body, input.onToken!);
-        if (full) return { ok: true, text: full, provider: cfg.provider, model };
-        return { ok: false, unavailable: false, message: `${cfg.provider} returned an empty stream.` };
-      }
-      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      const text = (data.choices?.[0]?.message?.content || '').trim();
-      if (!text) return { ok: false, unavailable: false, message: `${cfg.provider} returned an empty response.` };
-      return { ok: true, text, provider: cfg.provider, model };
-    } catch (err) {
-      return {
-        ok: false,
-        unavailable: false,
-        message: err instanceof Error ? err.message : `${cfg.provider} request timed out or was blocked by CORS.`,
-      };
     }
   }
 
-  // Path 2: Secure server-side `/api/ai` Edge proxy (production hosting)
+  // Fallback Path: Secure server-side `/api/ai` Edge proxy (automatically fails over across server keys too!)
   const isProd = Boolean(typeof import.meta !== 'undefined' && (import.meta as { env?: { PROD?: boolean } }).env?.PROD);
   if (isProd) {
     try {
@@ -282,40 +449,47 @@ export async function callRealAiModel(input: {
           stream: useStream,
         }),
       });
-      if (res.status === 503) {
+      if (res.status === 503 && errors.length === 0) {
         return {
           ok: false,
           unavailable: true,
-          message: 'AI service is not configured yet. Add an API key in Settings or configure server-side environment variables (GEMINI_API_KEYS / OPENAI_API_KEY / etc.).',
+          message: 'AI service is not configured yet. Add Gemini or OpenRouter API keys in Settings / AI Advisor.',
         };
       }
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        return { ok: false, unavailable: false, message: errBody.error || `AI server proxy returned HTTP ${res.status}.` };
-      }
-      if (useStream && res.body && res.headers.get('content-type')?.includes('text/event-stream')) {
+        errors.push(errBody.error || `AI server proxy returned HTTP ${res.status}.`);
+      } else if (useStream && res.body && res.headers.get('content-type')?.includes('text/event-stream')) {
         const provider = res.headers.get('X-AI-Provider') || 'server-ai';
         const model = res.headers.get('X-AI-Model') || 'default';
         const full = provider === 'gemini'
           ? await consumeGeminiSse(res.body, input.onToken!)
           : await consumeOpenAiSse(res.body, input.onToken!);
         if (full) return { ok: true, text: full, provider, model };
+      } else {
+        const data = (await res.json()) as { text?: string; provider?: string; modelUsed?: string };
+        if (data.text) {
+          input.onToken?.(data.text);
+          return { ok: true, text: data.text, provider: data.provider || 'server-ai', model: data.modelUsed || 'default' };
+        }
       }
-      const data = (await res.json()) as { text?: string; provider?: string; modelUsed?: string };
-      if (data.text) {
-        input.onToken?.(data.text);
-        return { ok: true, text: data.text, provider: data.provider || 'server-ai', model: data.modelUsed || 'default' };
-      }
-      return { ok: false, unavailable: false, message: 'Server AI proxy returned an empty response.' };
     } catch (err) {
-      return { ok: false, unavailable: false, message: err instanceof Error ? err.message : 'Unable to reach AI server proxy.' };
+      errors.push(err instanceof Error ? err.message : 'Unable to reach AI server proxy.');
     }
+  }
+
+  if (errors.length === 0) {
+    return {
+      ok: false,
+      unavailable: true,
+      message: 'No AI model is connected. Add an API key in Settings or AI Advisor (OpenRouter, Gemini, OpenAI, Groq, or custom local endpoint).',
+    };
   }
 
   return {
     ok: false,
-    unavailable: true,
-    message: 'No AI model is connected. Add an API key in Settings (Gemini, OpenAI, Anthropic, Groq, OpenRouter, or a local Ollama endpoint).',
+    unavailable: false,
+    message: `All configured AI providers failed (${errors.slice(-2).join(' · ')})`,
   };
 }
 
@@ -399,7 +573,7 @@ function parseJsonObject<T>(raw: string): T | null {
 
 const VALID_OPERATIONS = new Set<AnalyticalQueryPlan['operation']>([
   'sales_comparison', 'product_ranking', 'product_detail', 'product_compare',
-  'time_series', 'weekday_vs_weekend', 'category_breakdown', 'customer_patterns',
+  'time_series', 'weekday_series', 'weekday_vs_weekend', 'category_breakdown', 'customer_patterns',
   'inventory_health', 'anomaly_detection', 'distribution', 'scatter_analysis',
   'heatmap_analysis', 'dataset_overview', 'dataset_compare', 'advisor_audit',
   'high_margin_low_sales', 'declining_products', 'busiest_periods',

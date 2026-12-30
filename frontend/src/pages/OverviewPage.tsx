@@ -100,14 +100,19 @@ export function OverviewPage() {
   const lang = (i18n.language || 'en') as LanguageCode;
   const { triggerAiAgent } = useAppState();
   const annual = getAnnualAnalytics();
-  const ledger365 = annual.daily_ledger_365d;
+  const ledger365 = annual.daily_ledger_1095d || annual.daily_ledger_730d || annual.daily_ledger_365d;
   const ledgerMinDate = ledger365[0]?.date || '';
   const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '';
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
   );
   const period: OverviewPeriod =
-    periodFilter.mode === 'custom' || periodFilter.mode === 'all' ? '30d' : periodFilter.mode;
+    periodFilter.mode === 'custom' ||
+    periodFilter.mode === 'all' ||
+    periodFilter.mode === '730d' ||
+    periodFilter.mode === '1095d'
+      ? '30d'
+      : periodFilter.mode;
   const computedDefaultGoal =
     annual.annual_summary?.net_sales_inr > 0
       ? Math.round(annual.annual_summary.net_sales_inr / 12 / 100000) * 100000
@@ -168,7 +173,11 @@ export function OverviewPage() {
       ),
     [ledger365, periodFilter, ocrTodaySalesInr, ocrSaleRows.length]
   );
-  const isCustomPeriod = periodFilter.mode === 'custom' || periodFilter.mode === 'all';
+  const isCustomPeriod =
+    periodFilter.mode === 'custom' ||
+    periodFilter.mode === 'all' ||
+    periodFilter.mode === '730d' ||
+    periodFilter.mode === '1095d';
   const displayDailySeries = isCustomPeriod
     ? slicedPeriod.dailySeries
     : data?.daily_revenue_series || [];

@@ -194,56 +194,251 @@ export async function translateWithSarvam(
   return { translatedText: text, usedSarvam: false };
 }
 
+export interface SarvamSttResult {
+  transcript: string;
+  usedSarvam: boolean;
+  keyUsed: number;
+  error?: string;
+}
+
 /**
- * Voice-to-Text via Sarvam AI (saaras:v4) with automatic multi-key failover.
+ * Strips Markdown formatting, tables, URLs, and code fences so TTS speaks cleanly.
+ */
+export function cleanTextForSpeech(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\|[^\n]*\|/g, ' ')
+    .replace(/^\s*[-*#>+]+\s*/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`~#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 480);
+}
+
+function writeAsciiString(view: DataView, offset: number, str: string) {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+/**
+ * Converts recorded browser audio (WebM/Opus/MP4/Ogg) into 16 kHz mono 16-bit PCM WAV
+ * so Sarvam REST Speech-to-Text works consistently across browsers and operating systems.
+ */
+export async function convertAudioBlobToWav16k(
+  blob: Blob
+): Promise<{ wavBlob: Blob; durationSec: number; peakRms: number } | null> {
+  if (typeof window === 'undefined' || blob.size === 0) return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  const ctx = new AudioCtx();
+  try {
+    const arrayBuf = await blob.arrayBuffer();
+    const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
+    const numChannels = audioBuf.numberOfChannels || 1;
+    const srcRate = audioBuf.sampleRate || 48000;
+    const srcLen = audioBuf.length;
+    const durationSec = audioBuf.duration || srcLen / srcRate;
+
+    // Mix all channels to mono float32
+    const mono = new Float32Array(srcLen);
+    for (let ch = 0; ch < numChannels; ch++) {
+      const data = audioBuf.getChannelData(ch);
+      for (let i = 0; i < srcLen; i++) {
+        mono[i] += data[i] / numChannels;
+      }
+    }
+
+    // Measure peak RMS energy across frames (~50ms frames)
+    const frameSize = Math.max(1, Math.floor(srcRate * 0.05));
+    let peakRms = 0;
+    for (let start = 0; start < mono.length; start += frameSize) {
+      let sq = 0;
+      const end = Math.min(mono.length, start + frameSize);
+      for (let i = start; i < end; i++) {
+        sq += mono[i] * mono[i];
+      }
+      const rms = Math.sqrt(sq / Math.max(1, end - start));
+      if (rms > peakRms) peakRms = rms;
+    }
+
+    // Linearly resample to 16 kHz for crisp compact WAV upload
+    const targetRate = 16000;
+    const outLen = Math.max(1, Math.floor((srcLen * targetRate) / srcRate));
+    const resampled = new Float32Array(outLen);
+    const ratio = srcRate / targetRate;
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const i0 = Math.floor(pos);
+      const i1 = Math.min(srcLen - 1, i0 + 1);
+      const frac = pos - i0;
+      resampled[i] = mono[i0] * (1 - frac) + mono[i1] * frac;
+    }
+
+    // Encode 16-bit PCM RIFF/WAVE header (44 bytes) + samples
+    const dataBytes = outLen * 2;
+    const wavBuf = new ArrayBuffer(44 + dataBytes);
+    const view = new DataView(wavBuf);
+    writeAsciiString(view, 0, 'RIFF');
+    view.setUint32(4, 36 + dataBytes, true);
+    writeAsciiString(view, 8, 'WAVE');
+    writeAsciiString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true); // byte rate
+    view.setUint16(32, 2, true); // block align
+    view.setUint16(34, 16, true); // bits per sample
+    writeAsciiString(view, 36, 'data');
+    view.setUint32(40, dataBytes, true);
+
+    let offset = 44;
+    for (let i = 0; i < outLen; i++) {
+      const clamped = Math.max(-1, Math.min(1, resampled[i]));
+      view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+      offset += 2;
+    }
+
+    return {
+      wavBlob: new Blob([wavBuf], { type: 'audio/wav' }),
+      durationSec,
+      peakRms,
+    };
+  } catch {
+    return null;
+  } finally {
+    try {
+      await ctx.close();
+    } catch {
+      // ignore close failures
+    }
+  }
+}
+
+/**
+ * Voice-to-Text via Sarvam AI (16kHz PCM WAV -> saaras:v4 with saarika:v2.5 + proxy failover).
  */
 export async function transcribeWithSarvam(
   audioBlob: Blob,
   language: LanguageCode
-): Promise<{ transcript: string; usedSarvam: boolean; keyUsed: number } | null> {
-  const attempt = await fetchSarvamWithFailover('https://api.sarvam.ai/speech-to-text', (key) => {
-    const formData = new FormData();
-    formData.append('file', audioBlob, 'voice-query.webm');
-    formData.append('model', 'saaras:v4');
-    formData.append('mode', 'transcribe');
-    formData.append('language_code', SARVAM_LANG_MAP[language] ?? 'en-IN');
+): Promise<SarvamSttResult | null> {
+  if (!audioBlob || audioBlob.size < 64) {
     return {
+      transcript: '',
+      usedSarvam: false,
+      keyUsed: 0,
+      error: 'No audio captured from microphone.',
+    };
+  }
+
+  let uploadBlob = audioBlob;
+  let filename = audioBlob.type.includes('mp4')
+    ? 'voice-query.mp4'
+    : audioBlob.type.includes('ogg')
+    ? 'voice-query.ogg'
+    : 'voice-query.webm';
+
+  const wavRes = await convertAudioBlobToWav16k(audioBlob);
+  if (wavRes) {
+    if (wavRes.durationSec < 0.25) {
+      return {
+        transcript: '',
+        usedSarvam: false,
+        keyUsed: 0,
+        error: 'Recording was too short. Hold/speak for at least 1 second.',
+      };
+    }
+    if (wavRes.peakRms < 0.002) {
+      return {
+        transcript: '',
+        usedSarvam: false,
+        keyUsed: 0,
+        error: 'No speech sound detected — check your microphone input or unmute.',
+      };
+    }
+    uploadBlob = wavRes.wavBlob;
+    filename = 'voice-query.wav';
+  }
+
+  const buildFd = (model: 'saaras:v4' | 'saarika:v2.5') => {
+    const formData = new FormData();
+    formData.append('file', uploadBlob, filename);
+    formData.append('model', model);
+    if (model === 'saaras:v4') {
+      formData.append('mode', 'transcribe');
+    }
+    formData.append('language_code', SARVAM_LANG_MAP[language] ?? 'en-IN');
+    return formData;
+  };
+
+  let lastError = '';
+  const models: Array<'saaras:v4' | 'saarika:v2.5'> = ['saaras:v4', 'saarika:v2.5'];
+
+  for (const model of models) {
+    const attempt = await fetchSarvamWithFailover('https://api.sarvam.ai/speech-to-text', (key) => ({
       method: 'POST',
       headers: { 'api-subscription-key': key },
-      body: formData,
-    };
-  });
+      body: buildFd(model),
+    }));
 
-  if (!attempt || !attempt.response.ok) {
-    if (import.meta.env.PROD) {
+    if (attempt?.response.ok) {
       try {
-        const formData = new FormData();
-        formData.append('file', audioBlob, 'voice-query.webm');
-        formData.append('model', 'saaras:v4');
-        formData.append('mode', 'transcribe');
-        formData.append('language_code', SARVAM_LANG_MAP[language] ?? 'en-IN');
-        const pr = await fetch('/api/voice', { method: 'POST', body: formData });
+        const data = (await attempt.response.json()) as { transcript?: string };
+        const txt = (data.transcript || '').trim();
+        if (txt) {
+          return { transcript: txt, usedSarvam: true, keyUsed: attempt.keyIndex + 1 };
+        }
+        lastError = 'Sarvam returned an empty transcript (audio unclear).';
+      } catch {
+        lastError = 'Failed to parse Sarvam STT response.';
+      }
+      continue;
+    }
+
+    if (attempt && !attempt.response.ok) {
+      try {
+        lastError = `Sarvam STT HTTP ${attempt.response.status}: ${(await attempt.response.text()).slice(0, 120)}`;
+      } catch {
+        lastError = `Sarvam STT HTTP ${attempt.response.status}`;
+      }
+      // Retry next model only if parameter/model rejection; otherwise break to proxy
+      if (![400, 404, 422].includes(attempt.response.status)) break;
+    }
+  }
+
+  // Server-side Vercel Edge proxy fallback (/api/voice) in production or proxy-enabled environments
+  if (import.meta.env.PROD) {
+    for (const model of models) {
+      try {
+        const pr = await fetch('/api/voice', { method: 'POST', body: buildFd(model) });
         if (pr.ok) {
           const d = (await pr.json()) as { transcript?: string; keyUsed?: number };
-          if (d.transcript) {
-            return { transcript: d.transcript, usedSarvam: true, keyUsed: d.keyUsed || 1 };
+          const txt = (d.transcript || '').trim();
+          if (txt) {
+            return { transcript: txt, usedSarvam: true, keyUsed: d.keyUsed || 1 };
           }
+          lastError = 'Sarvam returned an empty transcript (audio unclear).';
+        } else {
+          lastError = `Voice proxy HTTP ${pr.status}`;
+          if (![400, 404, 422].includes(pr.status)) break;
         }
       } catch {
-        // fall through
+        lastError = 'Network error reaching Sarvam voice proxy.';
       }
     }
-    return null;
   }
-  try {
-    const data = (await attempt.response.json()) as { transcript?: string };
-    if (data.transcript) {
-      return { transcript: data.transcript, usedSarvam: true, keyUsed: attempt.keyIndex + 1 };
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+
+  return {
+    transcript: '',
+    usedSarvam: false,
+    keyUsed: 0,
+    error: lastError || 'Could not transcribe audio.',
+  };
 }
 
 /**
@@ -254,7 +449,7 @@ export async function synthesizeWithSarvam(
   text: string,
   language: LanguageCode
 ): Promise<{ audioUrl: string; usedSarvam: boolean; keyUsed: number } | null> {
-  const cleanText = text.replace(/[*_`#]/g, '').trim().slice(0, 480);
+  const cleanText = cleanTextForSpeech(text);
   if (!cleanText) return null;
 
   const attempt = await fetchSarvamWithFailover('https://api.sarvam.ai/text-to-speech', (key) => ({
@@ -345,7 +540,13 @@ export async function playTtsAudio(
   stopActiveTts();
   const myToken = ttsPlaybackToken;
 
-  const sarvamRes = await synthesizeWithSarvam(text, language);
+  const cleanSpeech = cleanTextForSpeech(text);
+  if (!cleanSpeech) {
+    onDone?.();
+    return false;
+  }
+
+  const sarvamRes = await synthesizeWithSarvam(cleanSpeech, language);
   if (myToken !== ttsPlaybackToken) {
     return false;
   }
@@ -374,14 +575,16 @@ export async function playTtsAudio(
   }
 
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(cleanSpeech);
     utter.lang = SARVAM_LANG_MAP[language] || 'en-IN';
-    utter.onend = () => {
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
       if (myToken === ttsPlaybackToken) onDone?.();
     };
-    utter.onerror = () => {
-      if (myToken === ttsPlaybackToken) onDone?.();
-    };
+    utter.onend = finishOnce;
+    utter.onerror = finishOnce;
     window.speechSynthesis.speak(utter);
     return true;
   }

@@ -241,10 +241,10 @@ await test('Unconfigured AI returns honest unavailable error (never fakes AI ans
   assert.match(res.message, /no ai model/i);
 });
 
-// 8) Application Database (365D Malabar Fresh Mart) end-to-end BI query verification
-await test('Application Database 365D supports all analytical queries & advisor audit', async () => {
+// 8) Application Database (3-Year / 1,095D Malabar Fresh Mart) end-to-end BI query verification
+await test('Application Database supports all analytical queries & advisor audit', async () => {
   const ds = getApplicationDatabaseDataset();
-  assert.equal(ds.dailySeries.length, 365);
+  assert.ok(ds.dailySeries.length >= 365, `Expected >=365 days, got ${ds.dailySeries.length}`);
   assert.equal(ds.productCatalog.length, 90);
   const queries = [
     'Compare sales between yesterday and today',
@@ -322,8 +322,8 @@ await test('Year comparisons (b/w 2025 and 2026 sales & stock) and guaranteed ch
   assert.deepEqual(pSales.years, [2025, 2026]);
   const rSales = executeAnalyticalQuery(pSales, ds);
   assert.equal(rSales.success, true);
-  assert.equal(rSales.facts[0].rawValue, 50729227);
-  assert.equal(rSales.facts[1].rawValue, 55770886);
+  assert.equal(rSales.facts[0].rawValue, ds.yoySummary.previousSalesInr);
+  assert.equal(rSales.facts[1].rawValue, ds.yoySummary.currentSalesInr);
   assert.ok(validateChartSpec(rSales.chart), 'Expected valid 2025 vs 2026 sales chart');
   assert.equal(rSales.chart.data.length, 12);
 

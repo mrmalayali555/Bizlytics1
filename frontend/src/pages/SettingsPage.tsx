@@ -5,7 +5,12 @@ import type { DataDeletionResponse, LanguageCode } from '@contracts/types';
 import { useDeleteData, useMe } from '@/api/hooks';
 import { useAppState, type ScreenPreviewMode } from '@/context/AppStateContext';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
-import { getGeminiKeyCount, isGeminiConfigured, probeGeminiServerProxy } from '@/services/geminiAgent';
+import {
+  getGeminiKeyCount,
+  getOpenRouterApiKeys,
+  isGeminiConfigured,
+  probeGeminiServerProxy,
+} from '@/services/geminiAgent';
 import { getSarvamKeyCount, isSarvamConfigured, probeSarvamServerProxy } from '@/services/sarvam';
 import {
   downloadSqliteBackup,
@@ -101,6 +106,25 @@ export function SettingsPage() {
       return '';
     }
   });
+  const [openRouterInput, setOpenRouterInput] = useState(() => {
+    try {
+      return (
+        localStorage.getItem('bizlytics_openrouter_keys') ||
+        (localStorage.getItem('bizlytics_ai_provider') === 'openrouter'
+          ? localStorage.getItem('bizlytics_ai_api_key') || ''
+          : '')
+      );
+    } catch {
+      return '';
+    }
+  });
+  const [openRouterModelInput, setOpenRouterModelInput] = useState(() => {
+    try {
+      return localStorage.getItem('bizlytics_openrouter_model') || 'openai/gpt-4o-mini';
+    } catch {
+      return 'openai/gpt-4o-mini';
+    }
+  });
   const [keySavedMsg, setKeySavedMsg] = useState<string | null>(null);
 
   const handleSaveApiKeys = () => {
@@ -110,9 +134,15 @@ export function SettingsPage() {
         localStorage.removeItem('bizlytics_gemini_keys');
         localStorage.removeItem('bizlytics_gemini_key');
       }
+      if (openRouterInput.trim()) {
+        localStorage.setItem('bizlytics_openrouter_keys', openRouterInput.trim());
+        localStorage.setItem('bizlytics_openrouter_model', openRouterModelInput.trim() || 'openai/gpt-4o-mini');
+      } else {
+        localStorage.removeItem('bizlytics_openrouter_keys');
+      }
       if (sarvamInput.trim()) localStorage.setItem('bizlytics_sarvam_keys', sarvamInput.trim());
       else localStorage.removeItem('bizlytics_sarvam_keys');
-      setKeySavedMsg('API keys saved in browser session storage for this deployment.');
+      setKeySavedMsg('API keys saved in browser session storage for this deployment (automatic multi-provider failover active).');
     } catch {
       setKeySavedMsg('Could not save keys to browser storage.');
     }
@@ -184,7 +214,8 @@ export function SettingsPage() {
           </div>
           <p className="text-[12px] text-text-secondary">
             Gemini status: <strong className="text-on-surface">{isGeminiConfigured() ? `Configured ✓ (${getGeminiKeyCount()} keys)` : 'Not configured on this host'}</strong> ·{' '}
-            Sarvam Voice status: <strong className="text-on-surface">{isSarvamConfigured() ? `Configured ✓ (${getSarvamKeyCount()} keys)` : 'Not configured on this host'}</strong>. Keys entered here stay strictly in your own browser storage.
+            OpenRouter status: <strong className="text-on-surface">{getOpenRouterApiKeys().length > 0 ? `Configured ✓ (${getOpenRouterApiKeys().length} key(s))` : 'Optional backup/primary'}</strong> ·{' '}
+            Sarvam Voice status: <strong className="text-on-surface">{isSarvamConfigured() ? `Configured ✓ (${getSarvamKeyCount()} keys)` : 'Not configured on this host'}</strong>. Automatic failover switches keys and providers seamlessly if one fails.
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -194,6 +225,26 @@ export function SettingsPage() {
                 value={geminiInput}
                 onChange={(e) => setGeminiInput(e.target.value)}
                 placeholder="Paste Gemini key1, key2..."
+                className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-text-secondary">OpenRouter API Keys (comma-separated · openai/gpt-4o-mini)</label>
+              <input
+                type="password"
+                value={openRouterInput}
+                onChange={(e) => setOpenRouterInput(e.target.value)}
+                placeholder="Paste OpenRouter key1, key2 (sk-or-v1-...)"
+                className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-text-secondary">OpenRouter Model</label>
+              <input
+                type="text"
+                value={openRouterModelInput}
+                onChange={(e) => setOpenRouterModelInput(e.target.value)}
+                placeholder="openai/gpt-4o-mini"
                 className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-[12px]"
               />
             </div>

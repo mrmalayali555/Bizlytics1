@@ -320,7 +320,9 @@ export function CustomerDetailAnalyzer({
               <div className="space-y-2.5 text-[12px]">
                 <div className="flex items-center gap-2">
                   <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-accent border border-accent/20">
-                    {aiResult.engine === 'gemini' ? 'Gemini 3 Live Analysis' : 'Store Behavior Engine'}
+                    {aiResult.engine === 'gemini' || aiResult.engine === 'openrouter'
+                      ? `Live AI · ${aiResult.engine}${aiResult.modelUsed ? ` (${aiResult.modelUsed})` : ''}`
+                      : 'Store Behavior Engine'}
                   </span>
                   <span className="font-semibold text-primary">{aiResult.headline}</span>
                 </div>

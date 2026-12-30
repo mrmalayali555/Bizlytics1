@@ -9,13 +9,13 @@ async function test(name, fn) {
   console.log(`PASS  ${name}`);
 }
 
-await test('SQLite DB initializes, runs migrations v2, seeds 365 days, 90 SKUs & 32,850 product daily rows', () => {
+await test('SQLite DB initializes, runs migrations v2, seeds 1,095 days (3Y), 90 SKUs & 98,550 product daily rows', () => {
   const db = getDb();
   const status = getDbStatus(db);
   assert.equal(status.schemaVersion, 2);
-  assert.equal(status.tables.daily_ledger, 365);
+  assert.equal(status.tables.daily_ledger, 1095);
   assert.equal(status.tables.products, 90);
-  assert.equal(status.tables.product_daily_sales, 90 * 365);
+  assert.equal(status.tables.product_daily_sales, 90 * 1095);
   assert.ok(fs.existsSync(DB_PATH), 'SQLite file must exist on disk');
 });
 
@@ -60,7 +60,7 @@ await test('SQLite backup & integrity-checked restore work cleanly', async () =>
 
   assert.throws(() => restoreFromBuffer(Buffer.from('not a sqlite file'.repeat(10))), /not a valid sqlite/i);
   const restored = restoreFromBuffer(buf);
-  assert.equal(getDbStatus(restored).tables.daily_ledger, 365);
+  assert.equal(getDbStatus(restored).tables.daily_ledger, 1095);
 });
 
 console.log(`\nSQLite test groups passed: ${passed}`);

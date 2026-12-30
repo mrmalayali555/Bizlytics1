@@ -79,10 +79,15 @@ export function useAdvisorProviderSettings(remoteProviders: AdvisorProvider[]): 
       else localStorage.removeItem(STORAGE_KEYS.model);
       if (baseUrl) localStorage.setItem(STORAGE_KEYS.baseUrl, baseUrl);
       else localStorage.removeItem(STORAGE_KEYS.baseUrl);
-      // Keep the Gemini live agent in sync when Gemini is the selected provider.
+      // Keep Gemini & OpenRouter backup stores in sync for automatic cross-provider failover.
       if (providerId === 'gemini') {
         if (apiKey.trim()) localStorage.setItem('bizlytics_gemini_key', apiKey.trim());
         else localStorage.removeItem('bizlytics_gemini_key');
+      }
+      if (providerId === 'openrouter') {
+        if (apiKey.trim()) localStorage.setItem('bizlytics_openrouter_keys', apiKey.trim());
+        else localStorage.removeItem('bizlytics_openrouter_keys');
+        if (model.trim()) localStorage.setItem('bizlytics_openrouter_model', model.trim());
       }
     } catch {
       // ignore storage failures
@@ -231,7 +236,7 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
 
       <label className={`flex flex-col gap-1 ${isCustom ? 'sm:col-span-12' : 'sm:col-span-5'}`}>
         <span className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
-          API Key{' '}
+          API Key(s){' '}
           {activeProvider?.server_key_configured && (
             <span className="font-normal normal-case text-success">· server key configured</span>
           )}
@@ -247,7 +252,7 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
               placeholder={
                 activeProvider?.server_key_configured
                   ? 'Optional — server key will be used'
-                  : `Paste your ${activeProvider?.label ?? 'provider'} key`
+                  : `Paste ${activeProvider?.label ?? 'provider'} key(s), comma-separated`
               }
               className="h-9 w-full rounded-lg border border-border bg-surface-card pl-8 pr-2 text-[13px] text-on-surface placeholder:text-text-secondary"
             />
@@ -278,7 +283,7 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
         </div>
       )}
 
-      <div className="flex items-center gap-3 sm:col-span-12">
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-12">
         <button
           type="button"
           onClick={handleSave}
@@ -286,6 +291,9 @@ export function AdvisorProviderSettings({ settings }: { settings: AdvisorProvide
         >
           Save API Settings
         </button>
+        <span className="text-[11px] text-text-secondary">
+          Automatic failover active: tries comma-separated keys &amp; switches between OpenRouter / Gemini / backup keys if one fails.
+        </span>
         {savedMsg && <span className="text-[12px] font-medium text-teal">{savedMsg}</span>}
       </div>
     </div>
