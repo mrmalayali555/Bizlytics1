@@ -598,6 +598,55 @@ function validateQueryPlan(raw: unknown, fallback: AnalyticalQueryPlan): Analyti
 // Two-Phase Grounded BI Analyst Pipeline
 // ---------------------------------------------------------------------------
 
+async function resolvePlanWithAi(
+  question: string,
+  ds: StoredDataset,
+  fallback: AnalyticalQueryPlan
+): Promise<AnalyticalQueryPlan> {
+  const bounds = ds.intelligence?.dateRange ||
+    (ds.dailySeries?.length
+      ? { start: ds.dailySeries[0]!.date, end: ds.dailySeries[ds.dailySeries.length - 1]!.date }
+      : null);
+  if (!bounds) return fallback;
+
+  const plannerSystem = `You convert ANY business/date question (in any language, typo, or date format) into an exact JSON AnalyticalQueryPlan.
+Return ONLY one valid JSON object matching:
+{
+  "operation": "time_series" | "weekday_series" | "sales_comparison" | "highest_revenue_day" | "average_daily_revenue" | "total_profit" | "category_breakdown" | "product_ranking" | "product_detail" | "weekday_vs_weekend" | "busiest_periods" | "anomaly_detection" | "inventory_health" | "customer_patterns" | "advisor_audit" | "dataset_overview",
+  "metric": "revenue" | "profit" | "orders" | "quantity" | "margin_pct" | "avg_order_value",
+  "primaryRange": { "start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "label": "optional label" },
+  "comparisonRange": { "start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "label": "optional label" },
+  "weekdays": ["Monday"],
+  "limit": 5,
+  "granularity": "daily" | "monthly",
+  "wantsChart": true
+}
+RULES:
+1. COMPLETE DAILY COVERAGE: Every single calendar day from "${bounds.start}" to "${bounds.end}" has recorded sales, profit, and orders.
+2. Convert ANY date, day, month, week, festival, or Indian date format (e.g. DD-MM-YY, 25 Dec, yesterday, today, last 5 Mondays, Feb 2026) relative to dataset end date "${bounds.end}" into exact YYYY-MM-DD bounds.
+3. For a single date X, set operation="time_series", primaryRange={start:X,end:X}, granularity="daily", wantsChart=true.
+4. For a date range A to B, set operation="time_series", primaryRange={start:A,end:B}, wantsChart=true.
+5. For single weekday N times (e.g. last 5 Mondays in any language), set operation="weekday_series", weekdays=["Monday"], limit=N, wantsChart=true.`;
+
+  try {
+    const res = await callRealAiModel({
+      jsonMode: true,
+      system: plannerSystem,
+      messages: [
+        {
+          role: 'user',
+          content: `Dataset "${ds.name}" dateRange=${bounds.start}..${bounds.end}. Top products: ${(ds.productCatalog || []).slice(0, 10).map((p) => p.name).join(', ')}. Question: ${question}`,
+        },
+      ],
+    });
+    if (!res.ok) return fallback;
+    const parsed = parseJsonObject<AnalyticalQueryPlan>(res.text);
+    return parsed ? validateQueryPlan(parsed, fallback) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export async function runGroundedBiChat(input: {
   question: string;
   dataset: StoredDataset;
@@ -613,11 +662,21 @@ export async function runGroundedBiChat(input: {
 
   // Phase 1: Deterministic intent baseline (handles follow-ups & guarantees safe fallback plan)
   onProgress?.({ stage: 'planning', message: 'Understanding question and conversation context...' });
-  const baselinePlan = parseNaturalLanguageQuery(question, dataset, context);
+  let baselinePlan = parseNaturalLanguageQuery(question, dataset, context);
   const compareDs = compareDatasetId ? getDatasetById(compareDatasetId) : null;
   if (compareDs && compareDs.id !== dataset.id && /\b(compare.*dataset|compare.*database|vs uploaded|vs database|combined)\b/i.test(question)) {
     baselinePlan.operation = 'dataset_compare';
     baselinePlan.compareDatasetId = compareDs.id;
+  }
+
+  // Phase 1.5: If regex defaulted to generic dataset_overview on a specific question, ask AI planner to extract exact dates/weekdays/intent!
+  const isSimpleGreeting = /^(hi|hello|hey|help|overview|summary|status)\??$/i.test(question.trim());
+  if (baselinePlan.operation === 'dataset_overview' && !isSimpleGreeting && question.trim().length >= 5) {
+    onProgress?.({ stage: 'planning', message: 'Resolving exact dates and analytical scope...' });
+    const aiPlan = await resolvePlanWithAi(question, dataset, baselinePlan);
+    if (aiPlan.operation !== 'dataset_overview') {
+      baselinePlan = aiPlan;
+    }
   }
 
   // Phase 2: Execute deterministic analytical query engine over REAL records
@@ -668,8 +727,23 @@ CRITICAL GROUNDING RULES:
 2. Use ONLY the verified numbers provided inside VERIFIED_ANALYTICS_JSON below. NEVER invent, alter, estimate, or hallucinate any missing metric, date, or product.
 3. Clearly mention the data source and data period analysed.
 4. Distinguish clearly between Revenue, Profit, Margin %, Orders, and Quantity.
-5. If a requested metric is in unavailableMetrics, state plainly that it is not available in the dataset.
-6. When VERIFIED_ANALYTICS_JSON contains a "chart" object, the Bizlytics UI automatically renders that interactive chart right below your reply — NEVER say you cannot create/display a graph or visual chart; instead interpret the chart trends clearly. Keep the explanation concise, clear, and actionable (1 direct answer + 2–4 concise observations). Do NOT use raw JSON in your reply.`;
+5. If a requested metric is in unavailableMetrics, state plainly that it is not available in the dataset. NEVER claim daily, weekday, or date-range data is missing when verifiedResult.success is true or when the requested date falls inside dateCoverage (minDate to maxDate).
+6. When VERIFIED_ANALYTICS_JSON contains a "chart" object, the Bizlytics UI automatically renders that interactive chart right below your reply — NEVER say you cannot create/display a graph or visual chart; instead interpret the chart trends clearly. Keep the explanation concise, clear, and actionable (1 direct answer + 2–4 concise observations). Do NOT use raw JSON or markdown image tags in your reply.`;
+
+  const fullCoverage = dataset.dailySeries?.length
+    ? {
+        minDate: dataset.dailySeries[0]!.date,
+        maxDate: dataset.dailySeries[dataset.dailySeries.length - 1]!.date,
+        totalRecordedDays: dataset.dailySeries.length,
+        completeDailyRecords: true,
+      }
+    : dataset.intelligence?.dateRange
+    ? {
+        minDate: dataset.intelligence.dateRange.start,
+        maxDate: dataset.intelligence.dateRange.end,
+        totalRecordedDays: dataset.rowCount,
+      }
+    : undefined;
 
   const userPayload = `User Question: ${question}
 
@@ -679,10 +753,22 @@ Data Period: ${verified.dataPeriod}
 VERIFIED_ANALYTICS_JSON:
 ${JSON.stringify({
     operation: verified.operation,
+    success: verified.success,
     summary: verified.summaryText,
     facts: verified.facts,
-    table: verified.table ? { columns: verified.table.columns, rows: verified.table.rows.slice(0, 15) } : undefined,
+    table: verified.table ? { columns: verified.table.columns, rows: verified.table.rows.slice(0, 45) } : undefined,
     chart: verified.chart ? { type: verified.chart.chart_type, title: verified.chart.title, subtitle: verified.chart.subtitle } : undefined,
+    dateCoverage: fullCoverage,
+    recentDailyRecords:
+      verified.operation === 'dataset_overview' && dataset.dailySeries?.length
+        ? dataset.dailySeries.slice(-14).map((d) => ({
+            date: d.date,
+            weekday: d.weekday,
+            revenue_inr: d.revenue,
+            profit_inr: d.profit,
+            orders: d.orders,
+          }))
+        : undefined,
     availableMetrics: verified.availableMetrics,
     unavailableMetrics: verified.unavailableMetrics,
     limitations: verified.limitations,
