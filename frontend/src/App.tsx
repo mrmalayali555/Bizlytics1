@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
+import { ErrorBoundary } from '@/components/ui';
 import { useAppState } from '@/context/AppStateContext';
 import { LoginPage } from '@/pages/LoginPage';
 import { UploadPage } from '@/pages/UploadPage';
@@ -27,7 +28,8 @@ export function App() {
   const { isAuthenticated } = useAppState();
 
   return (
-    <Routes>
+    <ErrorBoundary>
+      <Routes>
       <Route path="/" element={<Navigate to={isAuthenticated ? '/overview' : '/login'} replace />} />
       <Route path="/login" element={<LoginPage />} />
 
@@ -53,6 +55,7 @@ export function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </ErrorBoundary>
   );
 }
 

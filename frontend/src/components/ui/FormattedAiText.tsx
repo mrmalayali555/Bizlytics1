@@ -1,9 +1,28 @@
 import type { ReactNode } from 'react';
 
 interface FormattedAiTextProps {
-  text: string;
+  text?: unknown;
   compact?: boolean;
   className?: string;
+}
+
+function coerceDisplayText(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (Array.isArray(val)) return val.map(coerceDisplayText).filter(Boolean).join('\n- ');
+  if (typeof val === 'object') {
+    return Object.entries(val as Record<string, unknown>)
+      .map(([k, v]) => {
+        const inner = coerceDisplayText(v);
+        if (!inner) return '';
+        const label = k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+        return `**${label}:** ${inner}`;
+      })
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return String(val);
 }
 
 /**
@@ -67,9 +86,10 @@ function splitTableCells(line: string): string[] {
  * (`###` headings, `**bold**`, numbered insight steps, bullet points, quotes, and tables).
  */
 export function FormattedAiText({ text, compact = false, className = '' }: FormattedAiTextProps) {
-  if (!text || !text.trim()) return null;
+  const safeText = coerceDisplayText(text);
+  if (!safeText || !safeText.trim()) return null;
 
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const lines = safeText.replace(/\r\n/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   const textSize = compact ? 'text-[12px]' : 'text-[13px]';
   let key = 0;

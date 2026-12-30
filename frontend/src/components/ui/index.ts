@@ -21,3 +21,4 @@ export {
 export { AiPageBar } from './AiPageBar';
 export { FormattedAiText } from './FormattedAiText';
 export { CustomPeriodFilter } from './CustomPeriodFilter';
+export { ErrorBoundary } from './ErrorBoundary';

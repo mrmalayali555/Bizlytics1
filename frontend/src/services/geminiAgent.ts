@@ -203,6 +203,29 @@ const GEMINI_GENERATE_MODELS = [
   'gemini-1.5-flash',
 ];
 
+function coerceAiText(val: unknown, fallback = ''): string {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'string') return val.trim() || fallback;
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (Array.isArray(val)) {
+    const joined = val.map((item) => coerceAiText(item)).filter(Boolean).join('; ');
+    return joined || fallback;
+  }
+  if (typeof val === 'object') {
+    const joined = Object.entries(val as Record<string, unknown>)
+      .map(([k, v]) => {
+        const inner = coerceAiText(v);
+        if (!inner) return '';
+        const cleanKey = k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+        return `${cleanKey}: ${inner}`;
+      })
+      .filter(Boolean)
+      .join(' · ');
+    return joined || fallback;
+  }
+  return String(val) || fallback;
+}
+
 function parseJsonSafe<T>(rawText: string): T | null {
   const cleaned = rawText
     .replace(/^```json\s*/i, '')
@@ -241,7 +264,7 @@ async function callOpenRouterStructured<T>(
   const propKeys = Object.keys(
     (responseSchema as { properties?: Record<string, unknown> }).properties || {}
   ).join(', ');
-  const schemaPrompt = `${promptText}\n\nRespond with STRICT valid JSON containing these keys: ${propKeys}. Do not wrap in markdown code fences.`;
+  const schemaPrompt = `${promptText}\n\nRespond with STRICT valid JSON containing these keys: ${propKeys}. CRITICAL: Every string field (${propKeys}) MUST be a plain string value — NEVER return a nested object or dictionary (e.g. never return {"stockUp": ...}). Do not wrap the JSON in markdown code fences.`;
 
   for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
     try {
@@ -1273,9 +1296,16 @@ USER QUESTION: ${question}`;
   const result = await callGeminiStructured<Partial<AgentAnalysisReply>>(systemPrompt, schema, {
     preferGoogleSearch: needsLiveContext,
   });
-  const parsed = result?.data;
-  if (result && parsed && typeof parsed.answer === 'string' && parsed.answer.trim().length > 0) {
-    const answerText = parsed.direct_answer || parsed.answer;
+  const parsed = result?.data as Record<string, unknown> | undefined;
+  const parsedAnswer = coerceAiText(parsed?.answer);
+  if (result && parsed && parsedAnswer.length > 0) {
+    const directAns = coerceAiText(parsed.direct_answer, parsedAnswer);
+    const supNums = Array.isArray(parsed.supporting_numbers)
+      ? parsed.supporting_numbers.map((x) => coerceAiText(x)).filter(Boolean)
+      : undefined;
+    const relEnts = Array.isArray(parsed.relevant_entities)
+      ? parsed.relevant_entities.map((x) => coerceAiText(x)).filter(Boolean)
+      : undefined;
     return {
       id: `gem_${Date.now()}`,
       question,
@@ -1284,17 +1314,17 @@ USER QUESTION: ${question}`;
       modelUsed: result.modelUsed,
       keyUsed: result.keyUsed,
       analysed_date_range: ANALYSED_WINDOW_LABEL,
-      answer: parsed.answer,
-      direct_answer: answerText,
-      supporting_numbers: parsed.supporting_numbers?.length ? parsed.supporting_numbers : undefined,
-      relevant_entities: parsed.relevant_entities?.length ? parsed.relevant_entities : undefined,
-      explanation: parsed.explanation || undefined,
-      data_limitations: parsed.data_limitations || ctx.data_limitations[0],
-      speak_text: parsed.speak_text || answerText,
-      recommended_action: parsed.recommended_action || fallback.recommended_action,
-      route: normalizeAgentRoute(parsed.route, fallback.route),
-      chart: parsed.chart && parsed.chart.data?.length ? parsed.chart : undefined,
-      rows: parsed.rows && parsed.rows.length ? parsed.rows : undefined,
+      answer: parsedAnswer,
+      direct_answer: directAns,
+      supporting_numbers: supNums?.length ? supNums : undefined,
+      relevant_entities: relEnts?.length ? relEnts : undefined,
+      explanation: coerceAiText(parsed.explanation) || undefined,
+      data_limitations: coerceAiText(parsed.data_limitations, ctx.data_limitations[0]),
+      speak_text: coerceAiText(parsed.speak_text, directAns),
+      recommended_action: coerceAiText(parsed.recommended_action, fallback.recommended_action),
+      route: normalizeAgentRoute(typeof parsed.route === 'string' ? parsed.route : undefined, fallback.route),
+      chart: (parsed.chart as AgentChartSpec | undefined)?.data?.length ? (parsed.chart as AgentChartSpec) : undefined,
+      rows: Array.isArray(parsed.rows) && parsed.rows.length ? (parsed.rows as AgentTableRow[]) : undefined,
     };
   }
 
@@ -1413,13 +1443,22 @@ ${JSON.stringify({
     ],
   };
 
-  const result = await callGeminiStructured<Omit<CustomerAiAnalysisResult, 'engine'>>(prompt, schema);
-  if (result?.data?.why_stopped_or_cadence_reason) {
+  const result = await callGeminiStructured<Record<string, unknown>>(prompt, schema);
+  if (result?.data && coerceAiText(result.data.why_stopped_or_cadence_reason)) {
+    const d = result.data;
     return {
       engine: result.providerUsed || 'gemini',
       modelUsed: result.modelUsed,
       keyUsed: result.keyUsed,
-      ...result.data,
+      headline: coerceAiText(d.headline, deterministicFallback.headline),
+      why_stopped_or_cadence_reason: coerceAiText(d.why_stopped_or_cadence_reason, deterministicFallback.why_stopped_or_cadence_reason),
+      last_purchase_breakdown: coerceAiText(d.last_purchase_breakdown, deterministicFallback.last_purchase_breakdown),
+      saturday_whatsapp_plan: coerceAiText(d.saturday_whatsapp_plan, deterministicFallback.saturday_whatsapp_plan),
+      recommended_action: coerceAiText(d.recommended_action, deterministicFallback.recommended_action),
+      coupon_code: coerceAiText(d.coupon_code, deterministicFallback.coupon_code),
+      personalized_offer: coerceAiText(d.personalized_offer, deterministicFallback.personalized_offer),
+      whatsapp_message: coerceAiText(d.whatsapp_message, deterministicFallback.whatsapp_message),
+      speak_text: coerceAiText(d.speak_text, deterministicFallback.speak_text),
     };
   }
   return deterministicFallback;
@@ -1476,18 +1515,24 @@ ${JSON.stringify(liveMetrics).slice(0, 7500)}`;
     required: ['summary', 'key_driver', 'recommended_action', 'speak_text'],
   };
 
-  const result = await callGeminiStructured<Omit<PageAiBriefResult, 'engine'>>(prompt, schema, {
+  const result = await callGeminiStructured<Record<string, unknown>>(prompt, schema, {
     preferGoogleSearch: isCatalogOrForecast,
   });
-  if (result?.data?.summary) {
+  const normalizedSummary = coerceAiText(result?.data?.summary);
+  if (result?.data && normalizedSummary) {
+    const d = result.data;
+    const normalizedSpeak = coerceAiText(d.speak_text, normalizedSummary);
     return {
       engine: result.providerUsed || 'gemini',
       modelUsed: result.modelUsed,
       keyUsed: result.keyUsed,
       usedLiveInternet: Boolean(internetSignals || result.usedSearchTool),
-      detectedSeason: result.data.detectedSeason || internetSignals?.upcomingInternetHolidays[0]?.title,
-      weatherNote: result.data.weatherNote || internetSignals?.kochiWeatherSummary,
-      ...result.data,
+      detectedSeason: coerceAiText(d.detectedSeason, internetSignals?.upcomingInternetHolidays[0]?.title || ''),
+      weatherNote: coerceAiText(d.weatherNote, internetSignals?.kochiWeatherSummary || ''),
+      summary: normalizedSummary,
+      key_driver: coerceAiText(d.key_driver, fallback.key_driver),
+      recommended_action: coerceAiText(d.recommended_action, fallback.recommended_action),
+      speak_text: normalizedSpeak,
     };
   }
   if (language !== 'en') {

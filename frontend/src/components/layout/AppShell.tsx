@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import type { LanguageCode } from '@contracts/types';
 import { setAppLanguage, SUPPORTED_LANGUAGES } from '@/i18n';
 import { useAppState } from '@/context/AppStateContext';
-import { BottomDrawer } from '@/components/ui';
+import { BottomDrawer, ErrorBoundary } from '@/components/ui';
 import { RightAiAgentSidebar } from '@/components/layout/RightAiAgentSidebar';
 
 export function AppShell() {
@@ -293,7 +293,9 @@ export function AppShell() {
 
         {/* Workspace */}
         <main className="flex-1 min-w-0 p-4 lg:p-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
-          <Outlet />
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
 
