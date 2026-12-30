@@ -1,8 +1,8 @@
-"""Generates an internally coherent 365-day Kerala supermarket dataset (Malabar Fresh Mart).
+"""Generates an internally coherent 730-day (2-Year) Kerala supermarket dataset (Malabar Fresh Mart).
 
 Reconciles `inventory-overview.json`, `daily-ledger-90d.json`, `annual-analytics-365d.json`,
 `overview-summary.json`, `profit-intelligence.json`, `forecast-demand.json`, and
-`advisor-recommendations.json` from a single deterministic model.
+`advisor-recommendations.json` from a single deterministic 2025–2026 model.
 """
 
 from __future__ import annotations
@@ -31,6 +31,34 @@ MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oc
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 FESTIVAL_BY_DATE: dict[str, tuple[str, float]] = {
+    # Year 1 (2025 Kerala & Indian festival calendar)
+    "2025-01-13": ("Makara Vilakku / Pongal", 1.16),
+    "2025-01-14": ("Makara Vilakku / Pongal", 1.26),
+    "2025-01-15": ("Makara Vilakku / Pongal", 1.20),
+    "2025-02-26": ("Maha Shivaratri", 1.14),
+    "2025-03-30": ("Eid al-Fitr Eve", 1.21),
+    "2025-03-31": ("Eid al-Fitr", 1.30),
+    "2025-04-12": ("Vishu Prep", 1.22),
+    "2025-04-13": ("Vishu Eve", 1.35),
+    "2025-04-14": ("Vishu Festival", 1.46),
+    "2025-04-15": ("Vishu", 1.31),
+    "2025-06-06": ("Eid al-Adha", 1.22),
+    "2025-06-07": ("Eid al-Adha Weekend", 1.26),
+    "2025-09-02": ("Athapookkalam Start", 1.25),
+    "2025-09-03": ("Onam Weekend", 1.38),
+    "2025-09-04": ("Uthradam", 1.66),
+    "2025-09-05": ("Thiruvonam", 1.64),
+    "2025-09-06": ("Avittom", 1.30),
+    "2025-10-01": ("Mahanavami", 1.20),
+    "2025-10-02": ("Vijayadashami", 1.26),
+    "2025-10-19": ("Diwali Dhanteras", 1.22),
+    "2025-10-20": ("Diwali Choti", 1.34),
+    "2025-10-21": ("Diwali Festival", 1.44),
+    "2025-10-22": ("Diwali Post-Holiday", 1.20),
+    "2025-12-23": ("Christmas Shopping", 1.25),
+    "2025-12-24": ("Christmas Eve", 1.42),
+    "2025-12-25": ("Christmas Day", 1.35),
+    # Year 2 (2026 Kerala & Indian festival calendar)
     "2026-01-13": ("Makara Vilakku / Pongal", 1.18),
     "2026-01-14": ("Makara Vilakku / Pongal", 1.28),
     "2026-01-15": ("Makara Vilakku / Pongal", 1.22),
@@ -227,23 +255,33 @@ def main() -> None:
     exact_30d_ret = sum(x["return_loss_inr"] for x in sku_perf)
     exact_30d_margin = exact_30d_profit / max(1, exact_30d_sales)
 
-    # Generate 365 daily rows (2025-12-30 .. 2026-12-29)
+    # Generate 730 daily rows across 2 full years (2024-12-30 .. 2026-12-29)
+    # Year 1: idx 0..364 (2024-12-30..2025-12-29), Year 2: idx 365..729 (2025-12-30..2026-12-29)
     # Weekday weights reflective of a Kerala family supermarket (Fri-Sun strongest)
     wd_weights = {0: 0.87, 1: 0.89, 2: 0.92, 3: 0.97, 4: 1.09, 5: 1.22, 6: 1.26}
-    start_dt = date(2025, 12, 30)
+    start_dt = date(2024, 12, 30)
     raw_daily_weights: list[tuple[date, float, str | None]] = []
 
-    for idx in range(365):
+    for idx in range(730):
         dt = start_dt + timedelta(days=idx)
         iso = dt.isoformat()
         w = wd_weights[dt.weekday()]
 
-        # Monthly seasonal curve (Feb slightly quieter, Jun-Jul monsoon soft, Aug Onam surge, Nov Diwali)
+        # Monthly seasonal curve (Feb slightly quieter, Jun-Jul monsoon soft, Aug/Sep Onam, Oct/Nov Diwali)
         month_curve = {
             1: 1.01, 2: 0.92, 3: 0.98, 4: 1.03, 5: 1.00, 6: 0.93,
-            7: 0.94, 8: 1.15, 9: 0.99, 10: 1.02, 11: 1.06, 12: 1.03,
+            7: 0.94, 8: 1.15 if dt.year >= 2026 else 0.98,
+            9: 0.99 if dt.year >= 2026 else 1.14,
+            10: 1.02 if dt.year >= 2026 else 1.07,
+            11: 1.06 if dt.year >= 2026 else 1.00,
+            12: 1.03,
         }[dt.month]
         w *= month_curve
+
+        # Realistic Year-1 baseline (~9.5-10% below Year-2 so YoY expansion reflects real organic store growth)
+        if idx < 365:
+            # Smooth progressive store growth curve across 2025 -> 2026
+            w *= 0.895 + (idx / 365.0) * 0.032
 
         # Payday / early-month grocery restocking wave (days 1-7)
         if 1 <= dt.day <= 7:
@@ -256,9 +294,11 @@ def main() -> None:
         if fest:
             w *= fest[1]
 
-        # Post-Christmas Dec 26-29 realistic cooldown & staple stockout drag -> measurable ~-6% to -8% 7d decline
+        # Post-Christmas Dec 26-29 realistic cooldown & staple stockout drag in Dec 2026 -> measurable -7.4% 7d dip
         if dt >= date(2026, 12, 26):
             w *= 0.71
+        elif dt >= date(2025, 12, 26) and dt <= date(2025, 12, 29):
+            w *= 0.82
 
         # Subtle day-to-day jitter & smooth sinusoidal drift (never identical weekday repeats)
         jitter = rng.uniform(0.93, 1.08) * (1.0 + 0.03 * math.sin(idx * 0.43))
@@ -268,26 +308,24 @@ def main() -> None:
     last30_weight_sum = sum(x[1] for x in raw_daily_weights[-30:])
     scale_per_unit = exact_30d_sales / last30_weight_sum
 
-    daily_365d = []
-    # First build baseline integer net sales for 365 days; adjust final day by exact rounding residual
+    daily_730d = []
+    # Build integer net sales for all 730 days; adjust final day by exact rounding residual
     for idx, (dt, w, fest_name) in enumerate(raw_daily_weights):
         net = int(round(w * scale_per_unit))
-        daily_365d.append([dt, net, fest_name])
+        daily_730d.append([dt, net, fest_name])
 
-    residual = exact_30d_sales - sum(r[1] for r in daily_365d[-30:])
-    daily_365d[-1][1] += residual
+    residual = exact_30d_sales - sum(r[1] for r in daily_730d[-30:])
+    daily_730d[-1][1] += residual
 
-    ledger_rows = []
-    for idx, (dt, net, fest_name) in enumerate(daily_365d):
-        # Compute aligned COGS, gross profit, discount, returns, bills
-        if idx < 335:
+    ledger_730_rows = []
+    for idx, (dt, net, fest_name) in enumerate(daily_730d):
+        if idx < 700:
             ratio = exact_30d_margin + rng.uniform(-0.005, 0.005)
             profit = int(round(net * ratio))
             cogs = net - profit
             disc = int(round(net * (exact_30d_disc / max(1, exact_30d_sales))))
             rets = int(round(net * (exact_30d_ret / max(1, exact_30d_sales))))
         else:
-            # Distribute exact 30d totals proportionally with tiny adjustment on last day
             share = net / max(1, exact_30d_sales)
             profit = int(round(exact_30d_profit * share))
             cogs = net - profit
@@ -295,17 +333,26 @@ def main() -> None:
             rets = int(round(exact_30d_ret * share))
 
         avg_basket = rng.randint(525, 595) if dt.weekday() < 4 else rng.randint(565, 635)
+        if idx < 365:
+            avg_basket -= 12  # Slight Year-1 -> Year-2 ticket inflation
         if fest_name:
             avg_basket += 55
-        bills = max(120, int(round(net / avg_basket)))
-        prev_y_sales = int(round(net / rng.uniform(1.075, 1.125)))
-        prev_y_bills = max(110, int(round(bills / rng.uniform(1.06, 1.11))))
+        bills = max(110, int(round(net / avg_basket)))
 
-        ledger_rows.append({
+        if idx >= 365:
+            # Ground Year 2's previous-year benchmark strictly in the actual Year-1 day (idx - 365)
+            prev_row = ledger_730_rows[idx - 365]
+            prev_y_sales = prev_row["net_sales_inr"]
+            prev_y_bills = prev_row["bills_count"]
+        else:
+            prev_y_sales = int(round(net / rng.uniform(1.06, 1.10)))
+            prev_y_bills = max(100, int(round(bills / rng.uniform(1.05, 1.09))))
+
+        ledger_730_rows.append({
             "date": dt.isoformat(),
             "label": f"{dt.day} {MONTH_ABBR[dt.month - 1]}",
             "month_key": f"{dt.year}-{dt.month:02d}",
-            "month_label": f"{MONTH_ABBR[dt.month - 1]} {str(dt.year)[2:]}" if dt.year == 2025 else MONTH_ABBR[dt.month - 1],
+            "month_label": f"{MONTH_ABBR[dt.month - 1]} {str(dt.year)[2:]}",
             "weekday": WEEKDAYS[dt.weekday()],
             "net_sales_inr": net,
             "cogs_inr": cogs,
@@ -320,9 +367,12 @@ def main() -> None:
         })
 
     # Reconcile exact 30d profit sum cleanly onto final day row
-    last30_profit_diff = exact_30d_profit - sum(r["gross_profit_inr"] for r in ledger_rows[-30:])
-    ledger_rows[-1]["gross_profit_inr"] += last30_profit_diff
-    ledger_rows[-1]["cogs_inr"] = ledger_rows[-1]["net_sales_inr"] - ledger_rows[-1]["gross_profit_inr"]
+    last30_profit_diff = exact_30d_profit - sum(r["gross_profit_inr"] for r in ledger_730_rows[-30:])
+    ledger_730_rows[-1]["gross_profit_inr"] += last30_profit_diff
+    ledger_730_rows[-1]["cogs_inr"] = ledger_730_rows[-1]["net_sales_inr"] - ledger_730_rows[-1]["gross_profit_inr"]
+
+    year1_rows = ledger_730_rows[:365]   # 2024-12-30 .. 2025-12-29
+    ledger_rows = ledger_730_rows[365:]  # Trailing 365 days (2025-12-30 .. 2026-12-29)
 
     # Write daily-ledger-90d.json
     ledger_90d = [
@@ -341,13 +391,21 @@ def main() -> None:
     ]
     (MOCK_DIR / "daily-ledger-90d.json").write_text(json.dumps(ledger_90d, indent=2), encoding="utf-8")
 
-    # Build monthly_series (2026-01 .. 2026-12) for annual-analytics-365d.json
-    by_month: dict[str, list[dict]] = defaultdict(list)
-    for r in ledger_rows:
-        if r["date"].startswith("2026-"):
-            by_month[r["month_key"]].append(r)
+    # Build monthly_series (2026-01 .. 2026-12 vs exact actual 2025-01 .. 2025-12) AND monthly_series_24m
+    by_month_all: dict[str, list[dict]] = defaultdict(list)
+    for r in ledger_730_rows:
+        if r["date"] >= "2025-01-01":
+            by_month_all[r["month_key"]].append(r)
 
-    fest_labels = {
+    fest_labels_all = {
+        "2025-01": "Pongal / Makara Vilakku 25",
+        "2025-02": "Maha Shivaratri 25",
+        "2025-03": "Eid al-Fitr 25",
+        "2025-04": "Vishu Festival 25",
+        "2025-06": "Eid al-Adha 25",
+        "2025-09": "Onam Harvest Peak 25",
+        "2025-10": "Diwali Season 25",
+        "2025-12": "Christmas Season 25",
         "2026-01": "Pongal / Makara Vilakku",
         "2026-03": "Eid al-Fitr",
         "2026-04": "Vishu Festival",
@@ -356,48 +414,73 @@ def main() -> None:
         "2026-11": "Diwali Season",
         "2026-12": "Christmas Season",
     }
-    monthly_series = []
-    for mk in sorted(by_month.keys()):
-        rows = by_month[mk]
-        ms = sum(x["net_sales_inr"] for x in rows)
-        mp = sum(x["gross_profit_inr"] for x in rows)
-        mb = sum(x["bills_count"] for x in rows)
-        pms = sum(x["prev_year_sales_inr"] for x in rows)
-        pmb = sum(x["prev_year_bills_count"] for x in rows)
-        m_num = int(mk.split("-")[1])
-        monthly_series.append({
+
+    monthly_series_24m = []
+    for mk in sorted(by_month_all.keys()):
+        rows = by_month_all[mk]
+        yr, m_num = int(mk.split("-")[0]), int(mk.split("-")[1])
+        monthly_series_24m.append({
             "month_key": mk,
+            "month_label": f"{MONTH_ABBR[m_num - 1]} '{str(yr)[2:]}",
+            "year": yr,
+            "net_sales_inr": sum(x["net_sales_inr"] for x in rows),
+            "gross_profit_inr": sum(x["gross_profit_inr"] for x in rows),
+            "bills_count": sum(x["bills_count"] for x in rows),
+            "festival_highlight": fest_labels_all.get(mk),
+        })
+
+    monthly_series = []
+    for m_num in range(1, 13):
+        mk_2026 = f"2026-{m_num:02d}"
+        mk_2025 = f"2025-{m_num:02d}"
+        rows_26 = by_month_all.get(mk_2026, [])
+        rows_25 = by_month_all.get(mk_2025, [])
+        ms = sum(x["net_sales_inr"] for x in rows_26)
+        mp = sum(x["gross_profit_inr"] for x in rows_26)
+        mb = sum(x["bills_count"] for x in rows_26)
+        pms = sum(x["net_sales_inr"] for x in rows_25)
+        pmp = sum(x["gross_profit_inr"] for x in rows_25)
+        pmb = sum(x["bills_count"] for x in rows_25)
+        monthly_series.append({
+            "month_key": mk_2026,
             "month_label": MONTH_ABBR[m_num - 1],
             "net_sales_inr": ms,
             "gross_profit_inr": mp,
             "bills_count": mb,
             "prev_year_sales_inr": pms,
+            "prev_year_profit_inr": pmp,
             "prev_year_bills_count": pmb,
-            "festival_highlight": fest_labels.get(mk),
+            "festival_highlight": fest_labels_all.get(mk_2026),
             "yoy_sales_pct": round((ms - pms) / max(1, pms) * 100, 1),
             "yoy_traffic_pct": round((mb - pmb) / max(1, pmb) * 100, 1),
         })
 
-    # Traffic comparisons (weekday vs Sunday vs 2026 festivals)
-    normal_wd = [r for r in ledger_rows if not r["festival_name"] and r["weekday"] != "Sun"]
-    sundays = [r for r in ledger_rows if not r["festival_name"] and r["weekday"] == "Sun"]
-    vishu_rows = [r for r in ledger_rows if r["festival_name"] and "Vishu" in r["festival_name"]]
-    onam_rows = [r for r in ledger_rows if r["festival_name"] and ("Onam" in r["festival_name"] or "Uthradam" in r["festival_name"] or "Thiruvonam" in r["festival_name"] or "Athapookkalam" in r["festival_name"] or "Avittom" in r["festival_name"])]
-    diwali_rows = [r for r in ledger_rows if r["festival_name"] and "Diwali" in r["festival_name"]]
-    xmas_rows = [r for r in ledger_rows if r["festival_name"] and "Christmas" in r["festival_name"]]
+    # Real 2-Year Festival Traffic Comparisons (Year 2 vs actual Year 1 festival days)
+    def split_buckets(source_rows: list[dict]):
+        return {
+            "weekday": [r for r in source_rows if not r["festival_name"] and r["weekday"] != "Sun"],
+            "sunday": [r for r in source_rows if not r["festival_name"] and r["weekday"] == "Sun"],
+            "vishu": [r for r in source_rows if r["festival_name"] and "Vishu" in r["festival_name"]],
+            "onam": [r for r in source_rows if r["festival_name"] and ("Onam" in r["festival_name"] or "Uthradam" in r["festival_name"] or "Thiruvonam" in r["festival_name"] or "Athapookkalam" in r["festival_name"] or "Avittom" in r["festival_name"])],
+            "diwali": [r for r in source_rows if r["festival_name"] and "Diwali" in r["festival_name"]],
+            "christmas": [r for r in source_rows if r["festival_name"] and "Christmas" in r["festival_name"]],
+        }
 
-    base_wd_bills = sum(x["bills_count"] for x in normal_wd) / max(1, len(normal_wd))
+    b2 = split_buckets(ledger_rows)
+    b1 = split_buckets(year1_rows)
+    base_wd_bills = sum(x["bills_count"] for x in b2["weekday"]) / max(1, len(b2["weekday"]))
 
-    def bucket_stat(key: str, label: str, subset: list[dict]) -> dict:
-        n = max(1, len(subset))
-        avg_s = int(round(sum(x["net_sales_inr"] for x in subset) / n))
-        avg_b = int(round(sum(x["bills_count"] for x in subset) / n))
-        py_s = int(round(sum(x["prev_year_sales_inr"] for x in subset) / n))
-        py_b = int(round(sum(x["prev_year_bills_count"] for x in subset) / n))
+    def bucket_stat(key: str, label: str, sub2: list[dict], sub1: list[dict]) -> dict:
+        n2 = max(1, len(sub2))
+        n1 = max(1, len(sub1))
+        avg_s = int(round(sum(x["net_sales_inr"] for x in sub2) / n2))
+        avg_b = int(round(sum(x["bills_count"] for x in sub2) / n2))
+        py_s = int(round(sum(x["net_sales_inr"] for x in sub1) / n1))
+        py_b = int(round(sum(x["bills_count"] for x in sub1) / n1))
         return {
             "key": key,
             "label": label,
-            "days": len(subset),
+            "days": len(sub2),
             "avg_sales_inr": avg_s,
             "avg_bills_count": avg_b,
             "prev_year_avg_bills": py_b,
@@ -407,26 +490,29 @@ def main() -> None:
         }
 
     traffic_comparisons = [
-        bucket_stat("weekday", "Normal Mon–Sat", normal_wd),
-        bucket_stat("sunday", "Regular Sunday", sundays),
-        bucket_stat("vishu", "Vishu Festival", vishu_rows),
-        bucket_stat("onam", "Onam Harvest", onam_rows),
-        bucket_stat("diwali", "Diwali Week", diwali_rows),
-        bucket_stat("christmas", "Christmas Week", xmas_rows),
+        bucket_stat("weekday", "Normal Mon–Sat", b2["weekday"], b1["weekday"]),
+        bucket_stat("sunday", "Regular Sunday", b2["sunday"], b1["sunday"]),
+        bucket_stat("vishu", "Vishu Festival", b2["vishu"], b1["vishu"]),
+        bucket_stat("onam", "Onam Harvest", b2["onam"], b1["onam"]),
+        bucket_stat("diwali", "Diwali Week", b2["diwali"], b1["diwali"]),
+        bucket_stat("christmas", "Christmas Week", b2["christmas"], b1["christmas"]),
     ]
 
     ann_sales = sum(r["net_sales_inr"] for r in ledger_rows)
     ann_profit = sum(r["gross_profit_inr"] for r in ledger_rows)
     ann_bills = sum(r["bills_count"] for r in ledger_rows)
-    ann_py_sales = sum(r["prev_year_sales_inr"] for r in ledger_rows)
-    ann_py_bills = sum(r["prev_year_bills_count"] for r in ledger_rows)
+    ann_py_sales = sum(r["net_sales_inr"] for r in year1_rows)
+    ann_py_profit = sum(r["gross_profit_inr"] for r in year1_rows)
+    ann_py_bills = sum(r["bills_count"] for r in year1_rows)
 
     annual_doc = {
         "generated_at_ist": GENERATED_AT,
         "is_synthetic_demo": True,
         "store_name": "Malabar Fresh Mart (Kochi, Kerala)",
         "days_count": 365,
+        "days_count_total": len(ledger_730_rows),
         "date_range": {"start": ledger_rows[0]["date"], "end": ledger_rows[-1]["date"]},
+        "full_2y_date_range": {"start": ledger_730_rows[0]["date"], "end": ledger_730_rows[-1]["date"]},
         "annual_summary": {
             "net_sales_inr": ann_sales,
             "gross_profit_inr": ann_profit,
@@ -434,13 +520,37 @@ def main() -> None:
             "total_bills_count": ann_bills,
             "avg_daily_bills": int(round(ann_bills / 365)),
             "prev_year_net_sales_inr": ann_py_sales,
+            "prev_year_gross_profit_inr": ann_py_profit,
             "prev_year_bills_count": ann_py_bills,
             "yoy_sales_growth_pct": round((ann_sales - ann_py_sales) / max(1, ann_py_sales) * 100, 1),
+            "yoy_profit_growth_pct": round((ann_profit - ann_py_profit) / max(1, ann_py_profit) * 100, 1),
+            "yoy_traffic_growth_pct": round((ann_bills - ann_py_bills) / max(1, ann_py_bills) * 100, 1),
+        },
+        "two_year_summary": {
+            "year1_label": "Year 1 (2025 · 365D)",
+            "year1_range": f"{year1_rows[0]['date']} to {year1_rows[-1]['date']}",
+            "year1_sales_inr": ann_py_sales,
+            "year1_profit_inr": ann_py_profit,
+            "year1_margin_pct": round(ann_py_profit / max(1, ann_py_sales) * 100, 1),
+            "year1_bills_count": ann_py_bills,
+            "year2_label": "Year 2 (2026 · 365D)",
+            "year2_range": f"{ledger_rows[0]['date']} to {ledger_rows[-1]['date']}",
+            "year2_sales_inr": ann_sales,
+            "year2_profit_inr": ann_profit,
+            "year2_margin_pct": round(ann_profit / max(1, ann_sales) * 100, 1),
+            "year2_bills_count": ann_bills,
+            "combined_2y_sales_inr": ann_py_sales + ann_sales,
+            "combined_2y_profit_inr": ann_py_profit + ann_profit,
+            "combined_2y_bills_count": ann_py_bills + ann_bills,
+            "yoy_sales_growth_pct": round((ann_sales - ann_py_sales) / max(1, ann_py_sales) * 100, 1),
+            "yoy_profit_growth_pct": round((ann_profit - ann_py_profit) / max(1, ann_py_profit) * 100, 1),
             "yoy_traffic_growth_pct": round((ann_bills - ann_py_bills) / max(1, ann_py_bills) * 100, 1),
         },
         "monthly_series": monthly_series,
+        "monthly_series_24m": monthly_series_24m,
         "traffic_comparisons": traffic_comparisons,
         "daily_ledger_365d": ledger_rows,
+        "daily_ledger_730d": ledger_730_rows,
     }
     (MOCK_DIR / "annual-analytics-365d.json").write_text(json.dumps(annual_doc, indent=2), encoding="utf-8")
 
@@ -812,12 +922,12 @@ def main() -> None:
         "data_quality": DATA_QUALITY,
         "total_forecast_inr": tot7,
         "accuracy": {
-            "model_name": "Seasonal Holt-Winters + Day-of-Week Index (365-day Kerala POS calibration)",
-            "history_days_used": 365,
+            "model_name": "Seasonal Holt-Winters + Day-of-Week Index (730-day / 2-Year Kerala POS calibration)",
+            "history_days_used": 730,
             "mape_pct": 6.4,
             "mae_inr": 6150,
-            "confidence_level_pct": 86,
-            "confidence_label": "Moderate-High (365-day festival & weekday POS history)",
+            "confidence_level_pct": 88,
+            "confidence_label": "High (730-day multi-year festival & weekday POS history)",
             "limitations": [
                 "New-year post-holiday demand settles within 4–6 days; produce wholesale price swings widen bounds beyond 14 days.",
                 "Stockouts on Rice and Milk suppress measured historical demand unless unfulfilled demand is added.",

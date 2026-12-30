@@ -20,9 +20,10 @@ interface CustomPeriodFilterProps {
   className?: string;
 }
 
-const DEFAULT_MODES: PeriodMode[] = ['7d', '30d', '90d', '365d', 'custom'];
+const DEFAULT_MODES: PeriodMode[] = ['7d', '30d', '90d', '365d', '730d', 'custom'];
 
 function labelForMode(mode: PeriodMode): string {
+  if (mode === '730d') return '2Y';
   if (mode === '365d') return '1Y';
   if (mode === 'all') return 'All';
   if (mode === 'custom') return 'Custom';
@@ -35,7 +36,7 @@ function labelForMode(mode: PeriodMode): string {
 export function CustomPeriodFilter({
   value,
   onChange,
-  minDate = '2025-12-30',
+  minDate = '2024-12-30',
   maxDate = '2026-12-29',
   modes = DEFAULT_MODES,
   compact = false,
@@ -194,7 +195,7 @@ export function CustomPeriodFilter({
               type="number"
               aria-label="Custom trailing days"
               min={1}
-              max={365}
+              max={730}
               value={customDaysInput}
               onChange={(e) => setCustomDaysInput(e.target.value)}
               className="h-7 w-16 rounded-md border border-border bg-surface px-2 text-center text-[12px] font-semibold text-on-surface tabular-nums"

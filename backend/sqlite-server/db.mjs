@@ -409,13 +409,48 @@ function loadJson(filename) {
 }
 
 function ensureSeeded(db) {
+  const annual = loadJson('annual-analytics-365d.json');
+  const ledgerRows = annual.daily_ledger_730d || annual.daily_ledger_365d || [];
   const existing = db.prepare('SELECT dataset_id FROM datasets WHERE dataset_id = ?').get(DEMO_DATASET_ID);
   if (existing) {
+    const curLedgerCount = db
+      .prepare('SELECT COUNT(*) AS c FROM daily_ledger WHERE dataset_id = ?')
+      .get(DEMO_DATASET_ID).c;
+    if (ledgerRows.length > curLedgerCount) {
+      withTransaction(db, () => {
+        db.prepare('DELETE FROM daily_ledger WHERE dataset_id = ?').run(DEMO_DATASET_ID);
+        db.prepare('DELETE FROM product_daily_sales WHERE dataset_id = ?').run(DEMO_DATASET_ID);
+        const insLedger = db.prepare(`
+          INSERT OR REPLACE INTO daily_ledger
+            (dataset_id, date, label, weekday, net_sales_inr, cogs_inr, gross_profit_inr, discount_inr, returns_inr, bills_count)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const r of ledgerRows) {
+          insLedger.run(
+            DEMO_DATASET_ID, r.date, r.label, r.weekday,
+            r.net_sales_inr, r.cogs_inr, r.gross_profit_inr,
+            r.discount_inr || 0, r.returns_inr || 0, r.bills_count
+          );
+        }
+        db.prepare(`
+          UPDATE datasets
+          SET name = ?, filename = ?, row_count = ?, raw_row_count = ?, date_start = ?, date_end = ?
+          WHERE dataset_id = ?
+        `).run(
+          'App Database — Malabar Fresh Mart (2Y · 730D)',
+          'bizlytics.db (730d 2-year reconciled ledger + 90 SKUs)',
+          ledgerRows.length,
+          ledgerRows.length,
+          ledgerRows[0]?.date || null,
+          ledgerRows[ledgerRows.length - 1]?.date || null,
+          DEMO_DATASET_ID
+        );
+      });
+    }
     seedProductDailySalesIfEmpty(db);
     return;
   }
 
-  const annual = loadJson('annual-analytics-365d.json');
   const inv = loadJson('inventory-overview.json');
   const profit = loadJson('profit-intelligence.json');
   const customers = loadJson('customers-intelligence.json');
@@ -443,7 +478,6 @@ function ensureSeeded(db) {
       DEMO_DATASET_ID
     );
 
-    const ledgerRows = annual.daily_ledger_365d || [];
     const dateStart = ledgerRows[0]?.date || null;
     const dateEnd = ledgerRows[ledgerRows.length - 1]?.date || null;
 
@@ -455,8 +489,8 @@ function ensureSeeded(db) {
       VALUES (?, ?, ?, 'database', 'database', 1, ?, ?, 0, ?, 92, 'good', ?, ?, ?, ?, '{}', ?, ?, ?)
     `).run(
       DEMO_DATASET_ID,
-      'App Database — Malabar Fresh Mart (365D)',
-      'bizlytics.db (365d reconciled ledger + 90 SKUs)',
+      'App Database — Malabar Fresh Mart (2Y · 730D)',
+      'bizlytics.db (730d 2-year reconciled ledger + 90 SKUs)',
       ledgerRows.length,
       ledgerRows.length,
       inv.items.length,
@@ -465,7 +499,7 @@ function ensureSeeded(db) {
       JSON.stringify(['date', 'weekday', 'revenue', 'cost', 'profit', 'discount', 'returns', 'orders']),
       JSON.stringify({ date: 'date', revenue: 'revenue', cost: 'cost', profit: 'profit', discount: 'discount', returns: 'returns', order_id: 'orders' }),
       JSON.stringify({
-        summary: `Reconciled 365-day SQLite database (${dateStart} to ${dateEnd}) across ${inv.items.length} products and ${ledgerRows.length} daily ledger entries. Synthetic demonstration dataset.`,
+        summary: `Reconciled 730-day (2-Year) SQLite database (${dateStart} to ${dateEnd}) across ${inv.items.length} products and ${ledgerRows.length} daily ledger entries. Synthetic demonstration dataset.`,
         qualityScore: 92,
         qualityStatus: 'good',
       }),

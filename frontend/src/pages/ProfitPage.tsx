@@ -30,15 +30,17 @@ const profitTrendConfig: ChartConfig = {
 
 export function ProfitPage() {
   const annual = getAnnualAnalytics();
-  const ledger365 = annual.daily_ledger_365d;
-  const ledgerMinDate = ledger365[0]?.date || '2025-12-30';
+  const ledger365 = annual.daily_ledger_730d || annual.daily_ledger_365d;
+  const ledgerMinDate = ledger365[0]?.date || '2024-12-30';
   const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '2026-12-29';
 
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
   );
   const period: OverviewPeriod =
-    periodFilter.mode === 'custom' || periodFilter.mode === 'all' ? '30d' : periodFilter.mode;
+    periodFilter.mode === 'custom' || periodFilter.mode === 'all' || periodFilter.mode === '730d'
+      ? '30d'
+      : periodFilter.mode;
   const [productLens, setProductLens] = useState<'best_selling' | 'lowest_selling' | 'highest_margin' | 'lowest_margin' | 'declining'>('best_selling');
 
   const profitQ = useProfitIntelligence(period);
@@ -53,7 +55,10 @@ export function ProfitPage() {
     () => sliceDailyLedgerByPeriod(ledger365, periodFilter),
     [ledger365, periodFilter]
   );
-  const isCustomPeriod = periodFilter.mode === 'custom' || periodFilter.mode === 'all';
+  const isCustomPeriod =
+    periodFilter.mode === 'custom' ||
+    periodFilter.mode === 'all' ||
+    periodFilter.mode === '730d';
   const activeDays = isCustomPeriod
     ? slicedPeriod.dayCount
     : period === '7d'

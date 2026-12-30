@@ -470,6 +470,17 @@ export function parseNaturalLanguageQuery(
       includeComparison: true,
     };
   }
+  if (/\b(this year.*last year|last year.*this year|this year.*previous year|previous year.*this year|year over year|yoy|2025.*2026|2026.*2025|2 year|two year|730)\b/.test(q)) {
+    return {
+      operation: 'sales_comparison',
+      metric,
+      secondaryMetric,
+      periodPreset: 'this_year_vs_last_year',
+      requestedChartType: explicitChart,
+      wantsChart: wantsChart || true,
+      includeComparison: true,
+    };
+  }
   if (/\b(this month.*last month|month over month|mom|last month.*this month)\b/.test(q)) {
     return {
       operation: 'sales_comparison',
@@ -613,6 +624,17 @@ export function parseNaturalLanguageQuery(
   }
 
   // Monthly / annual / daily time series
+  if (/\b(2 year|two year|730|24 month)\b/.test(q)) {
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      periodPreset: 'last_730d',
+      granularity: 'monthly',
+      requestedChartType: explicitChart || (secondaryMetric ? 'multi_series' : 'bar'),
+      wantsChart: true,
+    };
+  }
   if (/\b(monthly revenue|entire year|whole year|12 month|by month|annual)\b/.test(q)) {
     return {
       operation: 'time_series',
@@ -1127,6 +1149,12 @@ function execSalesComparison(
     groupB = [daily[daily.length - 1]];
     labelA = `Yesterday (${groupA[0].date})`;
     labelB = `Today (${groupB[0].date})`;
+  } else if (plan.periodPreset === 'this_year_vs_last_year') {
+    const splitIdx = Math.max(0, daily.length - 365);
+    groupB = daily.slice(splitIdx);
+    groupA = daily.slice(Math.max(0, splitIdx - 365), splitIdx);
+    labelA = groupA.length ? `Previous Year (${groupA[0].date.slice(0, 7)}–${groupA[groupA.length - 1].date.slice(0, 7)})` : 'Previous Year';
+    labelB = groupB.length ? `This Year (${groupB[0].date.slice(0, 7)}–${groupB[groupB.length - 1].date.slice(0, 7)})` : 'This Year';
   } else if (plan.periodPreset === 'this_month_vs_last_month') {
     const curMonth = latest.slice(0, 7);
     const prevDate = new Date(`${curMonth}-01T00:00:00Z`);
@@ -1968,6 +1996,7 @@ function execTimeSeries(
   } else if (plan.periodPreset === 'last_30d') window = daily.slice(-30);
   else if (plan.periodPreset === 'last_90d') window = daily.slice(-90);
   else if (plan.periodPreset === 'last_365d') window = daily.slice(-365);
+  else if (plan.periodPreset === 'last_730d') window = daily.slice(-730);
 
   if (window.length === 0) {
     return noDataResult(plan, sourceLabel, fullPeriodLabel, 'No dated rows found inside the customized date range.', available, unavailable, limitations);
@@ -2504,7 +2533,7 @@ function execDatasetCompare(
 export function runAdvisorAudit(
   ds: StoredDataset,
   filters?: {
-    periodPreset?: '7d' | '30d' | '90d' | '365d' | 'all' | 'custom';
+    periodPreset?: '7d' | '30d' | '90d' | '365d' | '730d' | 'all' | 'custom';
     customDays?: number;
     startDate?: string;
     endDate?: string;
@@ -2531,7 +2560,16 @@ export function runAdvisorAudit(
       daily = allDaily.slice(-Math.min(allDaily.length, Math.max(1, Math.round(filters.customDays))));
     }
   } else if (filters?.periodPreset && filters.periodPreset !== 'all' && allDaily.length > 0) {
-    const n = filters.periodPreset === '7d' ? 7 : filters.periodPreset === '30d' ? 30 : filters.periodPreset === '90d' ? 90 : 365;
+    const n =
+      filters.periodPreset === '7d'
+        ? 7
+        : filters.periodPreset === '30d'
+        ? 30
+        : filters.periodPreset === '90d'
+        ? 90
+        : filters.periodPreset === '730d'
+        ? 730
+        : 365;
     daily = allDaily.slice(-n);
   }
   const customRange =

@@ -378,9 +378,11 @@ export interface AnalyticalQueryPlan {
     | 'today_vs_yesterday'
     | 'last_7d_vs_prev_7d'
     | 'this_month_vs_last_month'
+    | 'this_year_vs_last_year'
     | 'last_30d'
     | 'last_90d'
     | 'last_365d'
+    | 'last_730d'
     | 'all_time';
   granularity?: 'daily' | 'weekly' | 'monthly' | 'weekday';
   weekdays?: string[]; // e.g. ['Monday', 'Tuesday']

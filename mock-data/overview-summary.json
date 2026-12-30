@@ -11,311 +11,311 @@
     "data_source_label": "Synthetic Demonstration Dataset \u2014 Malabar Fresh Mart (Kochi, Kerala)"
   },
   "kpis": {
-    "todays_sales_inr": 92732,
+    "todays_sales_inr": 92378,
     "period_sales_inr": 4487763,
     "gross_profit_inr": 995034,
     "gross_margin_pct": 22.2,
-    "bills_count": 7721,
-    "avg_bill_value_inr": 581,
-    "sales_vs_previous_period_pct": -10.6,
-    "profit_vs_previous_period_pct": -10.4
+    "bills_count": 7734,
+    "avg_bill_value_inr": 580,
+    "sales_vs_previous_period_pct": -9.6,
+    "profit_vs_previous_period_pct": -9.5
   },
   "daily_revenue_series": [
     {
       "date_or_week": "2026-11-30",
       "label": "30 Nov",
-      "net_sales_inr": 135235,
-      "gross_profit_inr": 29985,
-      "bills_count": 239
+      "net_sales_inr": 121264,
+      "gross_profit_inr": 26887,
+      "bills_count": 226
     },
     {
       "date_or_week": "2026-12-01",
       "label": "1 Dec",
-      "net_sales_inr": 131332,
-      "gross_profit_inr": 29119,
-      "bills_count": 223
+      "net_sales_inr": 146394,
+      "gross_profit_inr": 32459,
+      "bills_count": 276
     },
     {
       "date_or_week": "2026-12-02",
       "label": "2 Dec",
-      "net_sales_inr": 144282,
-      "gross_profit_inr": 31990,
-      "bills_count": 272
+      "net_sales_inr": 135373,
+      "gross_profit_inr": 30015,
+      "bills_count": 235
     },
     {
       "date_or_week": "2026-12-03",
       "label": "3 Dec",
-      "net_sales_inr": 161576,
-      "gross_profit_inr": 35825,
-      "bills_count": 286
+      "net_sales_inr": 147671,
+      "gross_profit_inr": 32742,
+      "bills_count": 249
     },
     {
       "date_or_week": "2026-12-04",
       "label": "4 Dec",
-      "net_sales_inr": 179672,
-      "gross_profit_inr": 39837,
-      "bills_count": 309
+      "net_sales_inr": 185814,
+      "gross_profit_inr": 41199,
+      "bills_count": 306
     },
     {
       "date_or_week": "2026-12-05",
       "label": "5 Dec",
-      "net_sales_inr": 194067,
-      "gross_profit_inr": 43029,
-      "bills_count": 307
+      "net_sales_inr": 206185,
+      "gross_profit_inr": 45716,
+      "bills_count": 341
     },
     {
       "date_or_week": "2026-12-06",
       "label": "6 Dec",
-      "net_sales_inr": 190646,
-      "gross_profit_inr": 42270,
-      "bills_count": 334
+      "net_sales_inr": 215640,
+      "gross_profit_inr": 47812,
+      "bills_count": 380
     },
     {
       "date_or_week": "2026-12-07",
       "label": "7 Dec",
-      "net_sales_inr": 147355,
-      "gross_profit_inr": 32672,
-      "bills_count": 273
+      "net_sales_inr": 133926,
+      "gross_profit_inr": 29694,
+      "bills_count": 240
     },
     {
       "date_or_week": "2026-12-08",
       "label": "8 Dec",
-      "net_sales_inr": 127625,
-      "gross_profit_inr": 28297,
-      "bills_count": 231
+      "net_sales_inr": 122952,
+      "gross_profit_inr": 27261,
+      "bills_count": 212
     },
     {
       "date_or_week": "2026-12-09",
       "label": "9 Dec",
-      "net_sales_inr": 129136,
-      "gross_profit_inr": 28632,
-      "bills_count": 245
+      "net_sales_inr": 133982,
+      "gross_profit_inr": 29707,
+      "bills_count": 233
     },
     {
       "date_or_week": "2026-12-10",
       "label": "10 Dec",
-      "net_sales_inr": 138187,
-      "gross_profit_inr": 30639,
-      "bills_count": 255
+      "net_sales_inr": 140322,
+      "gross_profit_inr": 31112,
+      "bills_count": 263
     },
     {
       "date_or_week": "2026-12-11",
       "label": "11 Dec",
-      "net_sales_inr": 167826,
-      "gross_profit_inr": 37211,
-      "bills_count": 269
+      "net_sales_inr": 144867,
+      "gross_profit_inr": 32120,
+      "bills_count": 239
     },
     {
       "date_or_week": "2026-12-12",
       "label": "12 Dec",
-      "net_sales_inr": 163850,
-      "gross_profit_inr": 36329,
-      "bills_count": 264
+      "net_sales_inr": 182555,
+      "gross_profit_inr": 40476,
+      "bills_count": 299
     },
     {
       "date_or_week": "2026-12-13",
       "label": "13 Dec",
-      "net_sales_inr": 189178,
-      "gross_profit_inr": 41945,
-      "bills_count": 298
+      "net_sales_inr": 169513,
+      "gross_profit_inr": 37585,
+      "bills_count": 285
     },
     {
       "date_or_week": "2026-12-14",
       "label": "14 Dec",
-      "net_sales_inr": 118116,
-      "gross_profit_inr": 26189,
-      "bills_count": 206
+      "net_sales_inr": 119288,
+      "gross_profit_inr": 26449,
+      "bills_count": 217
     },
     {
       "date_or_week": "2026-12-15",
       "label": "15 Dec",
-      "net_sales_inr": 121535,
-      "gross_profit_inr": 26947,
-      "bills_count": 231
+      "net_sales_inr": 125272,
+      "gross_profit_inr": 27776,
+      "bills_count": 216
     },
     {
       "date_or_week": "2026-12-16",
       "label": "16 Dec",
-      "net_sales_inr": 128928,
-      "gross_profit_inr": 28586,
-      "bills_count": 223
+      "net_sales_inr": 133591,
+      "gross_profit_inr": 29620,
+      "bills_count": 227
     },
     {
       "date_or_week": "2026-12-17",
       "label": "17 Dec",
-      "net_sales_inr": 146224,
-      "gross_profit_inr": 32421,
-      "bills_count": 260
+      "net_sales_inr": 147750,
+      "gross_profit_inr": 32759,
+      "bills_count": 253
     },
     {
       "date_or_week": "2026-12-18",
       "label": "18 Dec",
-      "net_sales_inr": 164795,
-      "gross_profit_inr": 36539,
-      "bills_count": 265
+      "net_sales_inr": 169215,
+      "gross_profit_inr": 37519,
+      "bills_count": 295
     },
     {
       "date_or_week": "2026-12-19",
       "label": "19 Dec",
-      "net_sales_inr": 184600,
-      "gross_profit_inr": 40930,
-      "bills_count": 327
+      "net_sales_inr": 170730,
+      "gross_profit_inr": 37855,
+      "bills_count": 301
     },
     {
       "date_or_week": "2026-12-20",
       "label": "20 Dec",
-      "net_sales_inr": 178128,
-      "gross_profit_inr": 39495,
-      "bills_count": 289
+      "net_sales_inr": 198741,
+      "gross_profit_inr": 44065,
+      "bills_count": 336
     },
     {
       "date_or_week": "2026-12-21",
       "label": "21 Dec",
-      "net_sales_inr": 129661,
-      "gross_profit_inr": 28749,
-      "bills_count": 247
+      "net_sales_inr": 136796,
+      "gross_profit_inr": 30331,
+      "bills_count": 257
     },
     {
       "date_or_week": "2026-12-22",
       "label": "22 Dec",
-      "net_sales_inr": 131069,
-      "gross_profit_inr": 29061,
-      "bills_count": 232
+      "net_sales_inr": 133055,
+      "gross_profit_inr": 29501,
+      "bills_count": 231
     },
     {
       "date_or_week": "2026-12-23",
       "label": "23 Dec",
-      "net_sales_inr": 162623,
-      "gross_profit_inr": 36057,
-      "bills_count": 271
+      "net_sales_inr": 165718,
+      "gross_profit_inr": 36743,
+      "bills_count": 272
     },
     {
       "date_or_week": "2026-12-24",
       "label": "24 Dec",
-      "net_sales_inr": 186465,
-      "gross_profit_inr": 41343,
-      "bills_count": 306
+      "net_sales_inr": 181581,
+      "gross_profit_inr": 40260,
+      "bills_count": 289
     },
     {
       "date_or_week": "2026-12-25",
       "label": "25 Dec",
-      "net_sales_inr": 198512,
-      "gross_profit_inr": 44014,
-      "bills_count": 306
+      "net_sales_inr": 191387,
+      "gross_profit_inr": 42435,
+      "bills_count": 294
     },
     {
       "date_or_week": "2026-12-26",
       "label": "26 Dec",
-      "net_sales_inr": 122820,
-      "gross_profit_inr": 27232,
-      "bills_count": 201
+      "net_sales_inr": 115779,
+      "gross_profit_inr": 25671,
+      "bills_count": 205
     },
     {
       "date_or_week": "2026-12-27",
       "label": "27 Dec",
-      "net_sales_inr": 128194,
-      "gross_profit_inr": 28423,
-      "bills_count": 220
+      "net_sales_inr": 126124,
+      "gross_profit_inr": 27964,
+      "bills_count": 216
     },
     {
       "date_or_week": "2026-12-28",
       "label": "28 Dec",
-      "net_sales_inr": 93394,
-      "gross_profit_inr": 20707,
-      "bills_count": 169
+      "net_sales_inr": 93900,
+      "gross_profit_inr": 20820,
+      "bills_count": 174
     },
     {
       "date_or_week": "2026-12-29",
       "label": "29 Dec",
-      "net_sales_inr": 92732,
-      "gross_profit_inr": 20561,
-      "bills_count": 163
+      "net_sales_inr": 92378,
+      "gross_profit_inr": 20481,
+      "bills_count": 167
     }
   ],
   "weekly_revenue_series": [
     {
       "date_or_week": "2026-10-07",
       "label": "W1",
-      "net_sales_inr": 1050469,
-      "gross_profit_inr": 235401,
-      "bills_count": 1818
+      "net_sales_inr": 1048269,
+      "gross_profit_inr": 233172,
+      "bills_count": 1798
     },
     {
       "date_or_week": "2026-10-14",
       "label": "W2",
-      "net_sales_inr": 1116494,
-      "gross_profit_inr": 248069,
-      "bills_count": 1852
+      "net_sales_inr": 1086982,
+      "gross_profit_inr": 240927,
+      "bills_count": 1838
     },
     {
       "date_or_week": "2026-10-21",
       "label": "W3",
-      "net_sales_inr": 1017096,
-      "gross_profit_inr": 225406,
-      "bills_count": 1774
+      "net_sales_inr": 1008251,
+      "gross_profit_inr": 223786,
+      "bills_count": 1742
     },
     {
       "date_or_week": "2026-10-28",
       "label": "W4",
-      "net_sales_inr": 1085192,
-      "gross_profit_inr": 240020,
-      "bills_count": 1835
+      "net_sales_inr": 1061939,
+      "gross_profit_inr": 235269,
+      "bills_count": 1837
     },
     {
       "date_or_week": "2026-11-04",
       "label": "W5",
-      "net_sales_inr": 1411187,
-      "gross_profit_inr": 311211,
-      "bills_count": 2295
+      "net_sales_inr": 1373501,
+      "gross_profit_inr": 304539,
+      "bills_count": 2230
     },
     {
       "date_or_week": "2026-11-11",
       "label": "W6",
-      "net_sales_inr": 1045410,
-      "gross_profit_inr": 231529,
-      "bills_count": 1828
+      "net_sales_inr": 1071142,
+      "gross_profit_inr": 236775,
+      "bills_count": 1856
     },
     {
       "date_or_week": "2026-11-18",
       "label": "W7",
-      "net_sales_inr": 1080562,
-      "gross_profit_inr": 238908,
-      "bills_count": 1905
+      "net_sales_inr": 1100930,
+      "gross_profit_inr": 243601,
+      "bills_count": 1883
     },
     {
       "date_or_week": "2026-11-25",
       "label": "W8",
-      "net_sales_inr": 1083027,
-      "gross_profit_inr": 241051,
-      "bills_count": 1857
+      "net_sales_inr": 1028326,
+      "gross_profit_inr": 227978,
+      "bills_count": 1830
     },
     {
       "date_or_week": "2026-12-02",
       "label": "W9",
-      "net_sales_inr": 1145223,
-      "gross_profit_inr": 253920,
-      "bills_count": 2012
+      "net_sales_inr": 1147561,
+      "gross_profit_inr": 254439,
+      "bills_count": 1963
     },
     {
       "date_or_week": "2026-12-09",
       "label": "W10",
-      "net_sales_inr": 1027828,
-      "gross_profit_inr": 227892,
-      "bills_count": 1768
+      "net_sales_inr": 1015799,
+      "gross_profit_inr": 225225,
+      "bills_count": 1752
     },
     {
       "date_or_week": "2026-12-16",
       "label": "W11",
-      "net_sales_inr": 1063405,
-      "gross_profit_inr": 235781,
-      "bills_count": 1843
+      "net_sales_inr": 1089878,
+      "gross_profit_inr": 241650,
+      "bills_count": 1900
     },
     {
       "date_or_week": "2026-12-23",
       "label": "W12",
-      "net_sales_inr": 984740,
-      "gross_profit_inr": 218337,
-      "bills_count": 1636
+      "net_sales_inr": 966867,
+      "gross_profit_inr": 214374,
+      "bills_count": 1617
     }
   ],
   "top_categories": [

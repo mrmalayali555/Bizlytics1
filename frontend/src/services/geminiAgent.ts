@@ -290,7 +290,7 @@ export function buildStoreAnalyticsContext() {
   const ledgerState = readStoreLedger();
   const invItems = applyInventoryLedgerOverlays(inventoryData.items as InventoryProductItem[], ledgerState);
 
-  const ledger365 = annualData.daily_ledger_365d;
+  const ledger365 = annualData.daily_ledger_730d || annualData.daily_ledger_365d;
   const cur7 = ledger365.slice(-7);
   const prev7 = ledger365.slice(-14, -7);
   const cur7Sales = cur7.reduce((s, d) => s + d.net_sales_inr, 0);
@@ -387,7 +387,9 @@ export function buildStoreAnalyticsContext() {
     store: overviewData.store_name,
     kpis_30d: overviewData.kpis,
     annual_365d_summary: annualData.annual_summary,
+    two_year_yoy_comparison: annualData.two_year_summary,
     monthly_yoy_series: annualData.monthly_series,
+    monthly_24m_trajectory: annualData.monthly_series_24m,
     festival_traffic_comparisons: annualData.traffic_comparisons,
     diwali_sweets_and_festive_top_skus: diwaliPack.topHeroProducts.slice(0, 8).map((p) => ({
       name: p.product.name,

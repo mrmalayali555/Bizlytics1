@@ -1,4 +1,4 @@
-export type PeriodMode = '7d' | '30d' | '90d' | '365d' | 'all' | 'custom';
+export type PeriodMode = '7d' | '30d' | '90d' | '365d' | '730d' | 'all' | 'custom';
 
 export interface PeriodFilterValue {
   mode: PeriodMode;
@@ -81,23 +81,23 @@ export function clampIsoDate(iso: string, minDate: string, maxDate: string): str
 
 export function createPeriodFilter(
   mode: PeriodMode,
-  minDate = '2025-12-30',
+  minDate = '2024-12-30',
   maxDate = '2026-12-29'
 ): PeriodFilterValue {
-  if (mode === '365d' || mode === 'all') {
+  if (mode === '730d' || mode === 'all') {
     return { mode, startDate: minDate, endDate: maxDate };
   }
-  const days = mode === '7d' ? 7 : mode === '90d' ? 90 : 30;
+  const days = mode === '7d' ? 7 : mode === '90d' ? 90 : mode === '365d' ? 365 : 30;
   const startDate = clampIsoDate(shiftIsoDate(maxDate, -(days - 1)), minDate, maxDate);
   return { mode, startDate, endDate: maxDate };
 }
 
 export function computeCustomRangeFromDays(
   days: number,
-  minDate = '2025-12-30',
+  minDate = '2024-12-30',
   maxDate = '2026-12-29'
 ): PeriodFilterValue {
-  const clampedDays = Math.min(365, Math.max(1, Math.round(days) || 1));
+  const clampedDays = Math.min(730, Math.max(1, Math.round(days) || 1));
   const startDate = clampIsoDate(shiftIsoDate(maxDate, -(clampedDays - 1)), minDate, maxDate);
   return { mode: 'custom', startDate, endDate: maxDate };
 }
@@ -170,8 +170,20 @@ export function sliceDailyLedgerByPeriod(
       }
     }
     endIdx = Math.max(startIdx, foundEnd);
-  } else if (selection.mode === '7d' || selection.mode === '30d' || selection.mode === '90d') {
-    const count = selection.mode === '7d' ? 7 : selection.mode === '90d' ? 90 : 30;
+  } else if (
+    selection.mode === '7d' ||
+    selection.mode === '30d' ||
+    selection.mode === '90d' ||
+    selection.mode === '365d'
+  ) {
+    const count =
+      selection.mode === '7d'
+        ? 7
+        : selection.mode === '90d'
+        ? 90
+        : selection.mode === '365d'
+        ? 365
+        : 30;
     startIdx = Math.max(0, ledgerRows.length - count);
     endIdx = ledgerRows.length - 1;
   }
@@ -263,10 +275,12 @@ export function sliceDailyLedgerByPeriod(
   const startDate = windowRows[0].date;
   const endDate = windowRows[windowRows.length - 1].date;
   const periodLabel =
-    selection.mode === '365d'
+    selection.mode === '730d'
+      ? '2Y'
+      : selection.mode === '365d'
       ? '1Y'
       : selection.mode === 'all'
-      ? 'All'
+      ? '2Y (All)'
       : selection.mode === 'custom'
       ? `${winLen}D (${formatIsoShort(startDate)}–${formatIsoShort(endDate)})`
       : selection.mode.toUpperCase();

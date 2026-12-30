@@ -56,16 +56,19 @@ const sevenDayCompareConfig: ChartConfig = {
 
 export function SalesPage() {
   const annual = getAnnualAnalytics();
-  const ledgerDays = annual.daily_ledger_365d;
-  const ledgerMinDate = ledgerDays[0]?.date || '2025-12-30';
+  const ledgerDays = annual.daily_ledger_730d || annual.daily_ledger_365d;
+  const ledgerMinDate = ledgerDays[0]?.date || '2024-12-30';
   const ledgerMaxDate = ledgerDays[ledgerDays.length - 1]?.date || '2026-12-29';
 
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
   );
   const period: OverviewPeriod =
-    periodFilter.mode === 'custom' || periodFilter.mode === 'all' ? '30d' : periodFilter.mode;
+    periodFilter.mode === 'custom' || periodFilter.mode === 'all' || periodFilter.mode === '730d'
+      ? '30d'
+      : periodFilter.mode;
   const [granularity, setGranularity] = useState<'daily' | 'weekly'>('daily');
+  const [yoyChartMode, setYoyChartMode] = useState<'yoy_monthly' | 'continuous_24m'>('yoy_monthly');
   const [diagDays, setDiagDays] = useState<number>(7);
   const [diagCustomInput, setDiagCustomInput] = useState<string>('7');
 
@@ -94,7 +97,10 @@ export function SalesPage() {
     [ledgerDays, periodFilter, ocrSalesBonusInr, ocrSaleRows.length]
   );
 
-  const isCustomPeriod = periodFilter.mode === 'custom' || periodFilter.mode === 'all';
+  const isCustomPeriod =
+    periodFilter.mode === 'custom' ||
+    periodFilter.mode === 'all' ||
+    periodFilter.mode === '730d';
   const periodLabel = isCustomPeriod
     ? slicedPeriod.periodLabel
     : period === '365d'
@@ -456,32 +462,96 @@ export function SalesPage() {
 
             <div className="xl:col-span-6">
               <ChartWrapper
-                title="1-Year (365D) Sales: This Year vs Previous Year"
-                subtitle={`Full 12 months · +${annual.annual_summary.yoy_sales_growth_pct}% YoY revenue · +${annual.annual_summary.yoy_traffic_growth_pct}% YoY traffic`}
+                title={
+                  yoyChartMode === 'yoy_monthly'
+                    ? '2-Year YoY Sales: This Year (2026) vs Previous Year (2025)'
+                    : '24-Month Continuous Revenue Trajectory (2025–2026 · 730D)'
+                }
+                subtitle={`Full 730-day ledger · +${annual.annual_summary.yoy_sales_growth_pct}% YoY revenue · +${annual.annual_summary.yoy_traffic_growth_pct}% YoY traffic`}
+                rightSlot={
+                  <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setYoyChartMode('yoy_monthly')}
+                      className={`rounded-md px-2 py-1 ${yoyChartMode === 'yoy_monthly' ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'}`}
+                    >
+                      2026 vs 2025
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setYoyChartMode('continuous_24m')}
+                      className={`rounded-md px-2 py-1 ${yoyChartMode === 'continuous_24m' ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'}`}
+                    >
+                      24M Timeline
+                    </button>
+                  </div>
+                }
                 footerSlot={
-                  <span className="text-[12px] font-semibold text-primary">
-                    365D Total: {formatINRCompact(annual.annual_summary.net_sales_inr)} vs Prev Yr {formatINRCompact(annual.annual_summary.prev_year_net_sales_inr)}
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 w-full text-[12px]">
+                    <span className="font-semibold text-primary">
+                      2026 (Y2): {formatINRCompact(annual.annual_summary.net_sales_inr)} vs 2025 (Y1):{' '}
+                      {formatINRCompact(annual.annual_summary.prev_year_net_sales_inr)}
+                    </span>
+                    {annual.two_year_summary && (
+                      <span className="font-semibold text-teal">
+                        2Y Combined: {formatINRCompact(annual.two_year_summary.combined_2y_sales_inr)} (+{annual.two_year_summary.yoy_profit_growth_pct}% YoY Profit)
+                      </span>
+                    )}
+                  </div>
                 }
               >
                 <ChartContainer config={annualSalesConfig} className="h-64 w-full">
-                  <BarChart data={annual.monthly_series} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="month_label" tick={{ fontSize: 10, fill: '#64748B' }} />
-                    <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 100000)}L`} />
-                    <ChartTooltip
-                      content={({ active, payload, label }) => (
-                        <ChartTooltipContent
-                          active={active}
-                          payload={payload as never[]}
-                          label={label}
-                          formatter={(val) => formatINR(Number(val))}
-                        />
-                      )}
-                    />
-                    <Bar dataKey="net_sales_inr" fill="#0F9D8A" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="prev_year_sales_inr" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
-                  </BarChart>
+                  {yoyChartMode === 'yoy_monthly' ? (
+                    <BarChart data={annual.monthly_series} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="month_label" tick={{ fontSize: 10, fill: '#64748B' }} />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 100000)}L`} />
+                      <ChartTooltip
+                        content={({ active, payload, label }) => (
+                          <ChartTooltipContent
+                            active={active}
+                            payload={payload as never[]}
+                            label={label}
+                            formatter={(val) => formatINR(Number(val))}
+                          />
+                        )}
+                      />
+                      <Bar dataKey="net_sales_inr" fill="#0F9D8A" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="prev_year_sales_inr" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  ) : (
+                    <AreaChart
+                      data={annual.monthly_series_24m || annual.monthly_series}
+                      margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+                    >
+                      <defs>
+                        <linearGradient id="sales24mGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#0F9D8A" stopOpacity={0.22} />
+                          <stop offset="95%" stopColor="#0F9D8A" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="month_label" tick={{ fontSize: 9, fill: '#64748B' }} minTickGap={12} />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} width={46} tickFormatter={(v: number) => `₹${Math.round(v / 100000)}L`} />
+                      <ChartTooltip
+                        content={({ active, payload, label }) => (
+                          <ChartTooltipContent
+                            active={active}
+                            payload={payload as never[]}
+                            label={label}
+                            formatter={(val) => formatINR(Number(val))}
+                          />
+                        )}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="net_sales_inr"
+                        stroke="#0F9D8A"
+                        strokeWidth={2.5}
+                        fill="url(#sales24mGrad)"
+                      />
+                    </AreaChart>
+                  )}
                 </ChartContainer>
               </ChartWrapper>
             </div>

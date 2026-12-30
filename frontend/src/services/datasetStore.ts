@@ -126,7 +126,7 @@ export function getApplicationDatabaseDataset(): StoredDataset {
     ledger
   );
 
-  // Build daily ledger series (365 days) with verified OCR sale entries folded into the day
+  // Build daily ledger series (730 days / 2 Years) with verified OCR sale entries folded into the day
   const ocrByDate = new Map<string, number>();
   for (const rec of ledger.ocrImports) {
     if (rec.record_type === 'sale') {
@@ -134,7 +134,8 @@ export function getApplicationDatabaseDataset(): StoredDataset {
     }
   }
 
-  const dailySeries = annualData.daily_ledger_365d.map((d) => {
+  const rawLedgerRows = annualData.daily_ledger_730d || annualData.daily_ledger_365d;
+  const dailySeries = rawLedgerRows.map((d) => {
     const extraRev = ocrByDate.get(d.date) || 0;
     const rev = d.net_sales_inr + extraRev;
     const cost = d.cogs_inr;
@@ -250,8 +251,8 @@ export function getApplicationDatabaseDataset(): StoredDataset {
 
   const ds: StoredDataset = {
     id: APP_DATABASE_ID,
-    name: 'App Database — Malabar Fresh Mart (365D)',
-    filename: 'application_database (365d ledger + 90 SKUs)',
+    name: 'App Database — Malabar Fresh Mart (2Y · 730D)',
+    filename: 'application_database (730d 2-year ledger + 90 SKUs)',
     sourceKind: 'database',
     isSyntheticDemo: true,
     format: 'database',
