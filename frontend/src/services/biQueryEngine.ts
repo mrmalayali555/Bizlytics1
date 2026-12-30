@@ -67,12 +67,32 @@ const MONTH_TOKEN_MAP: Record<string, number> = {
   dec: 12, december: 12,
 };
 
-function extractFlexibleDates(question: string): string[] {
-  const found: Array<{ index: number; iso: string }> = [];
+function resolveYearlessIso(month: number, day: number, bounds: { min: string; max: string } | null, preferredYear?: number): string | null {
+  if (preferredYear) {
+    return toValidIsoDate(preferredYear, month, day);
+  }
+  const maxYear = bounds ? Number(bounds.max.slice(0, 4)) : 2026;
+  const minYear = bounds ? Number(bounds.min.slice(0, 4)) : 2024;
+  for (let yr = maxYear; yr >= minYear; yr--) {
+    const iso = toValidIsoDate(yr, month, day);
+    if (iso && (!bounds || (iso >= bounds.min && iso <= bounds.max))) {
+      return iso;
+    }
+  }
+  return toValidIsoDate(maxYear, month, day);
+}
 
-  // 1) Numeric dates: match D-M-YYYY / DD/MM/YYYY BEFORE YYYY-MM-DD so concatenated "1-1-2026-3-02-2026" parses cleanly!
+function extractFlexibleDates(
+  question: string,
+  bounds: { min: string; max: string } | null = null
+): string[] {
+  const found: Array<{ index: number; iso: string }> = [];
+  const yrHintMatch = question.match(/\b(202[0-9])\b/);
+  const hintYear = yrHintMatch ? Number(yrHintMatch[1]) : undefined;
+
+  // 1) Numeric dates: 4-digit year first (D-M-YYYY then YYYY-M-D), then 2-digit year (D-M-YY)
   const numericRe =
-    /\b(\d{1,2})[-\/](\d{1,2})[-\/]((?:19|20)\d{2})\b|\b((?:19|20)\d{2})[-\/](\d{1,2})[-\/](\d{1,2})(?![-\/]\d{1,2}(?:[-\/](?:19|20)\d{2}))/g;
+    /\b(\d{1,2})[-\/.](\d{1,2})[-\/.]((?:19|20)\d{2})\b|\b((?:19|20)\d{2})[-\/.](\d{1,2})[-\/.](\d{1,2})(?![-\/.]\d{1,2}[-\/.](?:19|20)\d{2})\b|\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2})\b/g;
   for (const m of question.matchAll(numericRe)) {
     const idx = m.index ?? 0;
     let iso: string | null = null;
@@ -80,28 +100,53 @@ function extractFlexibleDates(question: string): string[] {
       const a = Number(m[1]);
       const b = Number(m[2]);
       const y = Number(m[3]);
-      // Default Indian DD-MM-YYYY; gracefully swap only if 2nd field > 12 (unambiguous MM-DD-YYYY)
       iso = b > 12 && a <= 12 ? toValidIsoDate(y, a, b) : toValidIsoDate(y, b, a);
     } else if (m[4] && m[5] && m[6]) {
       iso = toValidIsoDate(Number(m[4]), Number(m[5]), Number(m[6]));
+    } else if (m[7] && m[8] && m[9]) {
+      const a = Number(m[7]);
+      const b = Number(m[8]);
+      const yy = Number(m[9]);
+      const y = yy <= 49 ? 2000 + yy : 1900 + yy;
+      iso = b > 12 && a <= 12 ? toValidIsoDate(y, a, b) : toValidIsoDate(y, b, a);
     }
     if (iso) found.push({ index: idx, iso });
   }
 
-  // 2) Text dates: "22 Jan 2026" or "Jan 22, 2026"
+  // 2) Text dates WITH year: "22 Jan 2026" or "Jan 22, 2026"
   const textDayFirstRe =
-    /\b(\d{1,2})(?:st|nd|rd|th)?[\s,/-]+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[\s,/-]+((?:19|20)\d{2})\b/gi;
+    /\b(\d{1,2})(?:st|nd|rd|th)?[\s,/-]+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:[\s,/-]+((?:19|20)\d{2}|'?\d{2}))?\b/gi;
   for (const m of question.matchAll(textDayFirstRe)) {
     const mm = MONTH_TOKEN_MAP[m[2]!.toLowerCase()];
-    const iso = mm ? toValidIsoDate(Number(m[3]), mm, Number(m[1])) : null;
+    const rawY = m[3]?.replace(/^'/, '');
+    const yyyy = rawY ? (rawY.length === 2 ? 2000 + Number(rawY) : Number(rawY)) : undefined;
+    const iso = mm ? resolveYearlessIso(mm, Number(m[1]), bounds, yyyy ?? hintYear) : null;
     if (iso) found.push({ index: m.index ?? 0, iso });
   }
   const textMonthFirstRe =
-    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[\s./-]+(\d{1,2})(?:st|nd|rd|th)?[\s,/-]+((?:19|20)\d{2})\b/gi;
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[\s./-]+(\d{1,2})(?:st|nd|rd|th)?(?:[\s,/-]+((?:19|20)\d{2}|'?\d{2}))?\b/gi;
   for (const m of question.matchAll(textMonthFirstRe)) {
     const mm = MONTH_TOKEN_MAP[m[1]!.toLowerCase()];
-    const iso = mm ? toValidIsoDate(Number(m[3]), mm, Number(m[2])) : null;
+    const rawY = m[3]?.replace(/^'/, '');
+    const yyyy = rawY ? (rawY.length === 2 ? 2000 + Number(rawY) : Number(rawY)) : undefined;
+    const iso = mm ? resolveYearlessIso(mm, Number(m[2]), bounds, yyyy ?? hintYear) : null;
     if (iso) found.push({ index: m.index ?? 0, iso });
+  }
+
+  // 3) Yearless numeric day/month ("from 22-01 to 26-02", "1/1 to 3/2") when no full date matched and context is temporal
+  if (found.length === 0 && /\b(from|to|between|on|since|until|till|graph|chart|plot|sales|revenue|date)\b/i.test(question)) {
+    const shortNumRe = /\b(\d{1,2})[\/-](\d{1,2})\b(?!\s*(?:%|kg|g|ml|l|pcs|units?|days?|months?|years?)\b)/gi;
+    for (const m of question.matchAll(shortNumRe)) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      const iso =
+        b > 12 && a <= 12
+          ? resolveYearlessIso(a, b, bounds, hintYear)
+          : b <= 12 && a <= 31
+          ? resolveYearlessIso(b, a, bounds, hintYear)
+          : null;
+      if (iso) found.push({ index: m.index ?? 0, iso });
+    }
   }
 
   found.sort((a, b) => a.index - b.index);
@@ -212,8 +257,9 @@ function getDailyBuckets(ds: StoredDataset, categories?: string[], products?: st
   const catSet = categories?.length ? new Set(categories.map((c) => c.toLowerCase())) : null;
   const prodSet = products?.length ? new Set(products.map((p) => p.toLowerCase())) : null;
 
-  // Use aggregated dailySeries on Application DB when no product/category row filter is active
-  if (ds.dailySeries && ds.dailySeries.length > 0 && !catSet && !prodSet) {
+  // Use aggregated dailySeries on Application DB when no transaction-level product/category rows exist
+  const hasRowLevelSkuDates = ds.rows.some((r) => Boolean(r.date && (r.product || r.category)));
+  if (ds.dailySeries && ds.dailySeries.length > 0 && ((!catSet && !prodSet) || !hasRowLevelSkuDates)) {
     return ds.dailySeries.map((d) => ({
       date: d.date,
       weekday: d.weekday || getWeekdayFromIso(d.date) || '',
@@ -286,8 +332,9 @@ function getProductBuckets(
 ): ProductBucket[] {
   const catSet = categories?.length ? new Set(categories.map((c) => c.toLowerCase())) : null;
 
-  // Application Database has authoritative 90-SKU product catalog
-  if (ds.sourceKind === 'database' && ds.productCatalog && ds.productCatalog.length > 0 && !range) {
+  // Application Database has authoritative 90-SKU product catalog (use catalog whenever rows lack per-day SKU history)
+  const hasRowLevelSkuDates = ds.rows.some((r) => Boolean(r.date && r.product));
+  if (ds.sourceKind === 'database' && ds.productCatalog && ds.productCatalog.length > 0 && (!range || !hasRowLevelSkuDates)) {
     return ds.productCatalog
       .filter((p) => !catSet || Array.from(catSet).some((c) => p.category.toLowerCase().includes(c)))
       .map((p) => {
@@ -542,8 +589,10 @@ export function parseNaturalLanguageQuery(
     }
   }
 
-  // Extract explicit dates in ISO (YYYY-MM-DD) or Indian DD-MM-YYYY / D-M-YYYY / D MMM YYYY formats (including "1-1-2026-3-02-2026")
-  const explicitDates = extractFlexibleDates(normalizedQ);
+  // Extract explicit dates in ISO, Indian DD-MM-YYYY/YY, dot/slash, or text (with or without year)
+  const dsBounds = getDatasetDateBounds(ds);
+  const maxIso = dsBounds?.max || '2026-12-29';
+  const explicitDates = extractFlexibleDates(normalizedQ, dsBounds);
   const mentionedWeekdays = extractMentionedWeekdays(q);
   // Check safe 3-letter weekday abbreviations only when no full weekday matched
   if (mentionedWeekdays.length === 0) {
@@ -713,6 +762,49 @@ export function parseNaturalLanguageQuery(
     };
   }
 
+  // Single Month+Year ("January 2026", "Feb 2026 sales graph")
+  if (monthYears.length === 1) {
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      primaryRange: monthYears[0]!,
+      granularity: 'daily',
+      requestedChartType: explicitChart || (secondaryMetric ? 'multi_series' : 'line'),
+      wantsChart: true,
+    };
+  }
+
+  // Standalone month name ("August sales", "February revenue graph", without matching product words)
+  if (
+    explicitDates.length === 0 &&
+    monthYears.length === 0 &&
+    !/\b(product|sku|item|stock|inventory|customer)\b/.test(q)
+  ) {
+    const singleMonthMatch = q.match(
+      /\b(january|jan|february|feb|march|mar|april|apr|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\b/i
+    );
+    if (singleMonthMatch) {
+      const mm = MONTH_TOKEN_MAP[singleMonthMatch[1]!.toLowerCase()];
+      if (mm) {
+        const yrHint = question.match(/\b(202[3-6])\b/)?.[1];
+        const targetYear = yrHint ? Number(yrHint) : Number(maxIso.slice(0, 4));
+        const lastDay = new Date(Date.UTC(targetYear, mm, 0)).getUTCDate();
+        const start = `${targetYear}-${pad2(mm)}-01`;
+        const end = `${targetYear}-${pad2(mm)}-${pad2(lastDay)}`;
+        return {
+          operation: 'time_series',
+          metric,
+          secondaryMetric,
+          primaryRange: { start, end, label: `${MONTH_NAMES[mm - 1]} ${targetYear}` },
+          granularity: 'daily',
+          requestedChartType: explicitChart || (secondaryMetric ? 'multi_series' : 'line'),
+          wantsChart: true,
+        };
+      }
+    }
+  }
+
   // Explicit festival windows (Onam shifted lunar dates, Diwali, Vishu, Christmas)
   const festMatch = q.match(/\b(onam|diwali|deepavali|vishu|christmas|xmas)\b/);
   const explicitYears = explicitYearNums.map(String);
@@ -802,7 +894,7 @@ export function parseNaturalLanguageQuery(
     };
   }
 
-  // Explicit sales comparisons
+  // Explicit sales comparisons & standalone today / yesterday / this week / last week / this month / last month
   if (/\b(yesterday.*today|today.*yesterday)\b/.test(q)) {
     return {
       operation: 'sales_comparison',
@@ -814,6 +906,29 @@ export function parseNaturalLanguageQuery(
       includeComparison: true,
     };
   }
+  if (/\byesterday\b/.test(q)) {
+    const yestIso = addDaysIso(maxIso, -1);
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      primaryRange: { start: yestIso, end: yestIso, label: `Yesterday (${yestIso})` },
+      granularity: 'daily',
+      requestedChartType: explicitChart || 'bar',
+      wantsChart: true,
+    };
+  }
+  if (/\btoday\b/.test(q) && !/\b(action|plan|task|reorder|expir|stock)\b/.test(q)) {
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      primaryRange: { start: maxIso, end: maxIso, label: `Today (${maxIso})` },
+      granularity: 'daily',
+      requestedChartType: explicitChart || 'bar',
+      wantsChart: true,
+    };
+  }
   if (/\b(last 7 days.*previous 7|last 7 days.*prior 7|this week.*last week|7d.*prev|week over week|wow)\b/.test(q)) {
     return {
       operation: 'sales_comparison',
@@ -823,6 +938,28 @@ export function parseNaturalLanguageQuery(
       requestedChartType: explicitChart,
       wantsChart: wantsChart || true,
       includeComparison: true,
+    };
+  }
+  if (/\b(this week|current week)\b/.test(q) && !isComparePrompt) {
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      limit: 7,
+      granularity: 'daily',
+      requestedChartType: explicitChart || 'line',
+      wantsChart: true,
+    };
+  }
+  if (/\b(last week|previous week|past week)\b/.test(q) && !isComparePrompt) {
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      primaryRange: { start: addDaysIso(maxIso, -13), end: addDaysIso(maxIso, -7), label: 'Previous 7 Days' },
+      granularity: 'daily',
+      requestedChartType: explicitChart || 'line',
+      wantsChart: true,
     };
   }
   if (/\b(this year.*last year|last year.*this year|this year.*previous year|previous year.*this year|year over year|yoy|2025.*2026|2026.*2025|2 year|two year|730)\b/.test(q)) {
@@ -845,6 +982,34 @@ export function parseNaturalLanguageQuery(
       requestedChartType: explicitChart,
       wantsChart: wantsChart || true,
       includeComparison: true,
+    };
+  }
+  if (/\b(last month|previous month)\b/.test(q) && !isComparePrompt) {
+    const curYm = maxIso.slice(0, 7);
+    const dtPrev = new Date(`${curYm}-01T00:00:00Z`);
+    dtPrev.setUTCMonth(dtPrev.getUTCMonth() - 1);
+    const ymPrev = dtPrev.toISOString().slice(0, 7);
+    const lastDayPrev = new Date(Date.UTC(Number(ymPrev.slice(0, 4)), Number(ymPrev.slice(5, 7)), 0)).getUTCDate();
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      primaryRange: { start: `${ymPrev}-01`, end: `${ymPrev}-${pad2(lastDayPrev)}`, label: `Last Month (${ymPrev})` },
+      granularity: 'daily',
+      requestedChartType: explicitChart || 'line',
+      wantsChart: true,
+    };
+  }
+  if (/\b(this month|current month)\b/.test(q) && !isComparePrompt && !/\bprofit\b/.test(q)) {
+    const curYm = maxIso.slice(0, 7);
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      primaryRange: { start: `${curYm}-01`, end: maxIso, label: `This Month (${curYm})` },
+      granularity: 'daily',
+      requestedChartType: explicitChart || 'line',
+      wantsChart: true,
     };
   }
 
@@ -1009,6 +1174,21 @@ export function parseNaturalLanguageQuery(
       periodPreset: 'last_365d',
       granularity: 'monthly',
       requestedChartType: explicitChart || (secondaryMetric ? 'multi_series' : 'bar'),
+      wantsChart: true,
+    };
+  }
+  const dynamicMonthsMatch = q.match(/\b(?:last|past)\s+(\d+)\s+months?\b/);
+  if (dynamicMonthsMatch) {
+    const nMonths = Math.min(36, Math.max(1, Number(dynamicMonthsMatch[1])));
+    const nDays = Math.min(1095, nMonths * 30);
+    const gran = nMonths >= 4 && !q.includes('daily') ? 'monthly' : 'daily';
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      limit: nDays,
+      granularity: gran,
+      requestedChartType: explicitChart || (secondaryMetric ? 'multi_series' : gran === 'monthly' ? 'bar' : 'line'),
       wantsChart: true,
     };
   }
@@ -3047,6 +3227,115 @@ function execTimeSeries(
   const gran = plan.granularity || (window.length > 60 ? 'monthly' : 'daily');
   const spansMultipleYears = window[0].date.slice(0, 4) !== window[window.length - 1].date.slice(0, 4);
 
+  // Single-day view: compare that day against prior day, same weekday average, and overall daily average!
+  if (window.length === 1) {
+    const targetDay = window[0]!;
+    const idxInAll = daily.findIndex((d) => d.date === targetDay.date);
+    const prevDay = idxInAll > 0 ? daily[idxInAll - 1]! : null;
+    const sameWdDays = daily.filter((d) => d.weekday === targetDay.weekday);
+    const sameWdAvgRev = sameWdDays.length
+      ? sameWdDays.reduce((s, d) => s + d.revenue, 0) / sameWdDays.length
+      : targetDay.revenue;
+    const sameWdAvgProf = sameWdDays.length
+      ? sameWdDays.reduce((s, d) => s + d.profit, 0) / sameWdDays.length
+      : targetDay.profit;
+    const storeAvgRev = daily.reduce((s, d) => s + d.revenue, 0) / Math.max(1, daily.length);
+    const storeAvgProf = daily.reduce((s, d) => s + d.profit, 0) / Math.max(1, daily.length);
+    const vsStoreAvgPct = storeAvgRev > 0 ? ((targetDay.revenue - storeAvgRev) / storeAvgRev) * 100 : 0;
+    const vsWeekdayAvgPct = sameWdAvgRev > 0 ? ((targetDay.revenue - sameWdAvgRev) / sameWdAvgRev) * 100 : 0;
+    const marginPct = targetDay.revenue > 0 ? (targetDay.profit / targetDay.revenue) * 100 : 0;
+    const aov = targetDay.orders > 0 ? Math.round(targetDay.revenue / targetDay.orders) : 0;
+
+    const singleChartData = [
+      {
+        name: `${targetDay.date} (${targetDay.weekday.slice(0, 3)})`,
+        revenue: Math.round(targetDay.revenue),
+        ...(hasProfit ? { profit: Math.round(targetDay.profit) } : {}),
+        orders: targetDay.orders,
+      },
+      ...(prevDay
+        ? [
+            {
+              name: `Prev Day (${prevDay.date.slice(5)})`,
+              revenue: Math.round(prevDay.revenue),
+              ...(hasProfit ? { profit: Math.round(prevDay.profit) } : {}),
+              orders: prevDay.orders,
+            },
+          ]
+        : []),
+      {
+        name: `${targetDay.weekday.slice(0, 3)} Avg`,
+        revenue: Math.round(sameWdAvgRev),
+        ...(hasProfit ? { profit: Math.round(sameWdAvgProf) } : {}),
+      },
+      {
+        name: 'Store Daily Avg',
+        revenue: Math.round(storeAvgRev),
+        ...(hasProfit ? { profit: Math.round(storeAvgProf) } : {}),
+      },
+    ];
+
+    const singleChart = attachMeta(
+      {
+        id: `cht_day_${Date.now()}`,
+        chart_type: 'bar',
+        title: `Sales on ${targetDay.date} (${targetDay.weekday}) vs Benchmarks`,
+        subtitle: `Revenue ${fmtInr(targetDay.revenue)} · ${fmtPct(vsWeekdayAvgPct)} vs ${targetDay.weekday} avg`,
+        y_label: 'INR',
+        unit: 'INR',
+        data: singleChartData,
+        series: [
+          { key: 'revenue', label: 'Revenue', color: CHART_PALETTE[0], unit: 'INR' },
+          ...(hasProfit ? [{ key: 'profit', label: 'Gross Profit', color: CHART_PALETTE[1], unit: 'INR' as ChartUnit }] : []),
+        ],
+      },
+      targetDay.date
+    );
+
+    return {
+      operation: 'time_series',
+      success: true,
+      dataSource: sourceLabel,
+      dataPeriod: `${targetDay.date} (${targetDay.weekday})`,
+      availableMetrics: available,
+      unavailableMetrics: unavailable,
+      limitations,
+      summaryText: `On ${targetDay.date} (${targetDay.weekday}), the store recorded ${fmtInr(targetDay.revenue)} in revenue across ${targetDay.orders.toLocaleString('en-IN')} orders (avg bill ${fmtInr(aov)})${hasProfit ? ` and ${fmtInr(targetDay.profit)} gross profit (${marginPct.toFixed(1)}% margin)` : ''} — ${fmtPct(vsWeekdayAvgPct)} vs the ${targetDay.weekday} average (${fmtInr(sameWdAvgRev)}) and ${fmtPct(vsStoreAvgPct)} vs the overall daily average (${fmtInr(storeAvgRev)}).`,
+      facts: [
+        { label: 'Date', value: `${targetDay.date} (${targetDay.weekday})` },
+        { label: 'Revenue', value: fmtInr(targetDay.revenue), rawValue: targetDay.revenue, unit: 'INR', delta: fmtPct(vsStoreAvgPct) },
+        ...(hasProfit ? [{ label: 'Gross Profit', value: `${fmtInr(targetDay.profit)} (${marginPct.toFixed(1)}%)`, rawValue: targetDay.profit, unit: 'INR' as ChartUnit }] : []),
+        { label: 'Orders', value: targetDay.orders.toLocaleString('en-IN'), rawValue: targetDay.orders, unit: 'orders' },
+        { label: 'Avg Bill Value', value: fmtInr(aov), rawValue: aov, unit: 'INR' },
+      ],
+      table: {
+        columns: ['Date', 'Weekday', 'Revenue', 'Orders', ...(hasProfit ? ['Profit', 'Margin %'] : [])],
+        rows: [
+          [
+            targetDay.date,
+            targetDay.weekday,
+            fmtInr(targetDay.revenue),
+            targetDay.orders.toLocaleString('en-IN'),
+            ...(hasProfit ? [fmtInr(targetDay.profit), `${marginPct.toFixed(1)}%`] : []),
+          ],
+          ...(prevDay
+            ? [
+                [
+                  prevDay.date,
+                  `${prevDay.weekday} (Prior Day)`,
+                  fmtInr(prevDay.revenue),
+                  prevDay.orders.toLocaleString('en-IN'),
+                  ...(hasProfit ? [fmtInr(prevDay.profit), `${prevDay.revenue > 0 ? ((prevDay.profit / prevDay.revenue) * 100).toFixed(1) : '0.0'}%`] : []),
+                ],
+              ]
+            : []),
+        ],
+      },
+      chart: singleChart,
+      resolvedPlan: plan,
+    };
+  }
+
   let chartData: Array<Record<string, string | number | null>> = [];
   if (gran === 'monthly') {
     const byMonth = new Map<string, { revenue: number; profit: number; orders: number }>();
@@ -3106,13 +3395,13 @@ function execTimeSeries(
   const bestDay = [...window].sort((a, b) => b.revenue - a.revenue)[0];
   const tableRows =
     gran === 'monthly'
-      ? chartData.slice(-18).map((r) => [
+      ? chartData.slice(-36).map((r) => [
           String(r.name),
           fmtInr(Number(r.revenue || 0)),
           Number(r.orders || 0).toLocaleString('en-IN'),
           ...(hasProfit ? [fmtInr(Number(r.profit || 0))] : []),
         ])
-      : window.slice(-20).map((d) => [
+      : window.slice(-45).map((d) => [
           d.date,
           d.weekday,
           fmtInr(d.revenue),
