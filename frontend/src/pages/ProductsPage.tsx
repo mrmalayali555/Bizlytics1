@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Apple,
+  Calculator,
   CalendarHeart,
   Coffee,
   Cookie,
@@ -16,6 +17,9 @@ import {
 } from 'lucide-react';
 import { useInventoryOverview } from '@/api/hooks';
 import { AiPageBar, StatCard, StateBoundary } from '@/components/ui';
+import { ProductOrderEstimatorModal } from '@/components/products/ProductOrderEstimatorModal';
+import { useDatasetStore } from '@/services/datasetStore';
+import { applyInventoryLedgerOverlays, useStoreLedger } from '@/services/storeLedger';
 import {
   evaluateAllProductsForSeason,
   FESTIVAL_SEASONS,
@@ -43,9 +47,20 @@ export function ProductsPage() {
   const [minMarginPct, setMinMarginPct] = useState<string>('');
   const [seasonId, setSeasonId] = useState<FestivalSeasonId>('auto');
   const [showAllRows, setShowAllRows] = useState(false);
+  const [estimatorProductId, setEstimatorProductId] = useState<string | null>(null);
 
+  const { activeId } = useDatasetStore();
+  const ledger = useStoreLedger();
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
-  const data = invQ.data;
+  const rawData = invQ.data;
+  const liveItems = useMemo(
+    () => (rawData ? applyInventoryLedgerOverlays(rawData.items, ledger) : []),
+    [rawData, ledger]
+  );
+  const data = useMemo(
+    () => (rawData ? { ...rawData, items: liveItems } : undefined),
+    [rawData, liveItems]
+  );
 
   const seasonalEvaluation = useMemo(() => {
     if (!data) return [];
@@ -121,13 +136,29 @@ export function ProductsPage() {
                 Track purchase cost, selling price, stock cover, and batch expiry across {data.summary.total_products} store items.
               </p>
             </div>
-            <Link
-              to="/upload"
-              className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Import POS Sheet</span>
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setEstimatorProductId(
+                    data.items.find((i) => i.status === 'stockout_risk')?.product_id ||
+                      data.items[0]?.product_id ||
+                      null
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-white hover:bg-accent"
+              >
+                <Calculator className="h-4 w-4" />
+                <span>AI Order Qty Estimator</span>
+              </button>
+              <Link
+                to="/upload"
+                className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Import POS Sheet</span>
+              </Link>
+            </div>
           </div>
 
           <AiPageBar
@@ -223,6 +254,14 @@ export function ProductsPage() {
                   </div>
                   <p className="text-[13px] font-semibold text-on-surface line-clamp-1">{rec.product.name}</p>
                   <p className="text-[11px] text-text-secondary line-clamp-2">{rec.reason}</p>
+                  <button
+                    type="button"
+                    onClick={() => setEstimatorProductId(rec.product.product_id)}
+                    className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
+                  >
+                    <Calculator className="h-3 w-3" />
+                    <span>Estimate AI Order Qty →</span>
+                  </button>
                 </div>
               ))}
             </div>
@@ -381,6 +420,7 @@ export function ProductsPage() {
                     <th className="px-4 py-3">Festival Demand ({seasonId.toUpperCase()})</th>
                     <th className="px-4 py-3">Supplier</th>
                     <th className="px-4 py-3">Expiry Date</th>
+                    <th className="px-4 py-3 text-right">AI Order Plan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-[13px]">
@@ -437,6 +477,16 @@ export function ProductsPage() {
                         <td className="px-4 py-3 tabular-nums text-text-secondary">
                           {item.nearest_expiry_date ? formatShortDate(item.nearest_expiry_date) : '—'}
                         </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setEstimatorProductId(item.product_id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-accent/40 bg-accent-soft/50 px-2.5 py-1 text-[11px] font-semibold text-on-accent-soft hover:bg-accent hover:text-white transition-colors"
+                          >
+                            <Calculator className="h-3 w-3" />
+                            <span>Estimate</span>
+                          </button>
+                        </td>
                       </tr>
                     );
                   })}
@@ -459,6 +509,18 @@ export function ProductsPage() {
             </div>
           </section>
         </div>
+      )}
+
+      {data && (
+        <ProductOrderEstimatorModal
+          open={Boolean(estimatorProductId)}
+          onClose={() => setEstimatorProductId(null)}
+          items={data.items}
+          expiringBatches={data.expiring_batches}
+          initialProductId={estimatorProductId || data.items[0]?.product_id || ''}
+          initialSeasonId={seasonId}
+          activeDatasetId={activeId}
+        />
       )}
     </StateBoundary>
   );

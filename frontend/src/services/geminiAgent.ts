@@ -88,7 +88,7 @@ export interface PageAiBriefResult {
   speak_text: string;
 }
 
-const LANG_NAMES: Record<LanguageCode, string> = {
+export const LANG_NAMES: Record<LanguageCode, string> = {
   en: 'English',
   ml: 'Malayalam',
   hi: 'Hindi',
@@ -203,7 +203,7 @@ const GEMINI_GENERATE_MODELS = [
   'gemini-1.5-flash',
 ];
 
-function coerceAiText(val: unknown, fallback = ''): string {
+export function coerceAiText(val: unknown, fallback = ''): string {
   if (val === null || val === undefined) return fallback;
   if (typeof val === 'string') return val.trim() || fallback;
   if (typeof val === 'number' || typeof val === 'boolean') return String(val);
@@ -322,7 +322,7 @@ async function callOpenRouterStructured<T>(
   return null;
 }
 
-async function callGeminiStructured<T>(
+export async function callGeminiStructured<T>(
   promptText: string,
   responseSchema: Record<string, unknown>,
   _options?: { preferGoogleSearch?: boolean }
