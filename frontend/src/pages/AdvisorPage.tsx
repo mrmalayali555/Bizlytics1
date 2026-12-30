@@ -39,7 +39,7 @@ export function AdvisorPage() {
   const aiSettings = useAdvisorProviderSettings(remoteProviders);
 
   // Advisor Filters (preset + custom range / custom trailing N days)
-  const [periodPreset, setPeriodPreset] = useState<'7d' | '30d' | '90d' | '365d' | '730d' | 'all' | 'custom'>('30d');
+  const [periodPreset, setPeriodPreset] = useState<'7d' | '30d' | '90d' | '365d' | '730d' | '1095d' | 'all' | 'custom'>('30d');
   const [customFilterType, setCustomFilterType] = useState<'range' | 'days'>('range');
   const [customDays, setCustomDays] = useState<number>(45);
   const [customStartDate, setCustomStartDate] = useState<string>('');
@@ -197,6 +197,7 @@ export function AdvisorPage() {
         granularity:
           periodPreset === '365d' ||
           periodPreset === '730d' ||
+          periodPreset === '1095d' ||
           periodPreset === 'all' ||
           (periodPreset === 'custom' && customDays > 60)
             ? 'monthly'
@@ -249,6 +250,8 @@ export function AdvisorPage() {
             ? 365
             : periodPreset === '730d'
             ? 730
+            : periodPreset === '1095d'
+            ? 1095
             : periodPreset === 'all'
             ? activeDataset.dailySeries.length
             : 30;
@@ -417,6 +420,7 @@ export function AdvisorPage() {
               <option value="90d">Latest 90 Days</option>
               <option value="365d">Full Year (365D)</option>
               <option value="730d">Full 2 Years (730D)</option>
+              <option value="1095d">Full 3 Years (1,095D)</option>
               <option value="all">All Records</option>
               <option value="custom">Custom Dates / N Days</option>
             </select>
@@ -500,13 +504,13 @@ export function AdvisorPage() {
               </>
             ) : (
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
-                <span>Custom Trailing Days (1–730)</span>
+                <span>Custom Trailing Days (1–1,095)</span>
                 <input
                   type="number"
                   min={1}
-                  max={730}
+                  max={1095}
                   value={customDays}
-                  onChange={(e) => setCustomDays(Math.min(730, Math.max(1, Number(e.target.value) || 1)))}
+                  onChange={(e) => setCustomDays(Math.min(1095, Math.max(1, Number(e.target.value) || 1)))}
                   className="h-8 w-32 rounded-lg border border-border bg-white px-2.5 text-[12px] font-semibold text-on-surface"
                 />
               </label>

@@ -342,6 +342,7 @@ export type QueryOperation =
   | 'product_detail'
   | 'product_compare'
   | 'time_series'
+  | 'weekday_series'
   | 'weekday_vs_weekend'
   | 'category_breakdown'
   | 'customer_patterns'
@@ -383,6 +384,7 @@ export interface AnalyticalQueryPlan {
     | 'last_90d'
     | 'last_365d'
     | 'last_730d'
+    | 'last_1095d'
     | 'all_time';
   granularity?: 'daily' | 'weekly' | 'monthly' | 'weekday';
   weekdays?: string[]; // e.g. ['Monday', 'Tuesday']

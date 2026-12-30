@@ -100,14 +100,17 @@ export function OverviewPage() {
   const lang = (i18n.language || 'en') as LanguageCode;
   const { triggerAiAgent } = useAppState();
   const annual = getAnnualAnalytics();
-  const ledger365 = annual.daily_ledger_730d || annual.daily_ledger_365d;
-  const ledgerMinDate = ledger365[0]?.date || '2024-12-30';
+  const ledger365 = annual.daily_ledger_1095d || annual.daily_ledger_730d || annual.daily_ledger_365d;
+  const ledgerMinDate = ledger365[0]?.date || '2023-12-31';
   const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '2026-12-29';
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
   );
   const period: OverviewPeriod =
-    periodFilter.mode === 'custom' || periodFilter.mode === 'all' || periodFilter.mode === '730d'
+    periodFilter.mode === 'custom' ||
+    periodFilter.mode === 'all' ||
+    periodFilter.mode === '730d' ||
+    periodFilter.mode === '1095d'
       ? '30d'
       : periodFilter.mode;
   const [monthlyBaseGoal, setMonthlyBaseGoal] = useState<number>(() => {
@@ -169,7 +172,8 @@ export function OverviewPage() {
   const isCustomPeriod =
     periodFilter.mode === 'custom' ||
     periodFilter.mode === 'all' ||
-    periodFilter.mode === '730d';
+    periodFilter.mode === '730d' ||
+    periodFilter.mode === '1095d';
   const displayDailySeries = isCustomPeriod
     ? slicedPeriod.dailySeries
     : data?.daily_revenue_series || [];

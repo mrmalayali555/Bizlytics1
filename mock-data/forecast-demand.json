@@ -10,14 +10,14 @@
     "is_synthetic_demo": true,
     "data_source_label": "Synthetic Demonstration Dataset \u2014 Malabar Fresh Mart (Kochi, Kerala)"
   },
-  "total_forecast_inr": 1101320,
+  "total_forecast_inr": 1092901,
   "accuracy": {
-    "model_name": "Seasonal Holt-Winters + Day-of-Week Index (730-day / 2-Year Kerala POS calibration)",
-    "history_days_used": 730,
-    "mape_pct": 6.4,
-    "mae_inr": 6150,
-    "confidence_level_pct": 88,
-    "confidence_label": "High (730-day multi-year festival & weekday POS history)",
+    "model_name": "Seasonal Holt-Winters + Day-of-Week Index (1,095-day / 3-Year Kerala POS calibration)",
+    "history_days_used": 1095,
+    "mape_pct": 6.1,
+    "mae_inr": 5940,
+    "confidence_level_pct": 90,
+    "confidence_label": "High (1,095-day / 3-Year festival & weekday POS history)",
     "limitations": [
       "New-year post-holiday demand settles within 4\u20136 days; produce wholesale price swings widen bounds beyond 14 days.",
       "Stockouts on Rice and Milk suppress measured historical demand unless unfulfilled demand is added."
@@ -27,7 +27,7 @@
     {
       "date": "2026-12-16",
       "label": "16 Dec",
-      "actual_inr": 133591,
+      "actual_inr": 116561,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -35,7 +35,7 @@
     {
       "date": "2026-12-17",
       "label": "17 Dec",
-      "actual_inr": 147750,
+      "actual_inr": 127478,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -43,7 +43,7 @@
     {
       "date": "2026-12-18",
       "label": "18 Dec",
-      "actual_inr": 169215,
+      "actual_inr": 150068,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -51,7 +51,7 @@
     {
       "date": "2026-12-19",
       "label": "19 Dec",
-      "actual_inr": 170730,
+      "actual_inr": 170613,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -59,7 +59,7 @@
     {
       "date": "2026-12-20",
       "label": "20 Dec",
-      "actual_inr": 198741,
+      "actual_inr": 174366,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -67,7 +67,7 @@
     {
       "date": "2026-12-21",
       "label": "21 Dec",
-      "actual_inr": 136796,
+      "actual_inr": 126659,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -75,7 +75,7 @@
     {
       "date": "2026-12-22",
       "label": "22 Dec",
-      "actual_inr": 133055,
+      "actual_inr": 133502,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -83,7 +83,7 @@
     {
       "date": "2026-12-23",
       "label": "23 Dec",
-      "actual_inr": 165718,
+      "actual_inr": 152070,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -91,7 +91,7 @@
     {
       "date": "2026-12-24",
       "label": "24 Dec",
-      "actual_inr": 181581,
+      "actual_inr": 198481,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -99,7 +99,7 @@
     {
       "date": "2026-12-25",
       "label": "25 Dec",
-      "actual_inr": 191387,
+      "actual_inr": 213596,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -107,7 +107,7 @@
     {
       "date": "2026-12-26",
       "label": "26 Dec",
-      "actual_inr": 115779,
+      "actual_inr": 132361,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -115,7 +115,7 @@
     {
       "date": "2026-12-27",
       "label": "27 Dec",
-      "actual_inr": 126124,
+      "actual_inr": 126641,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -123,7 +123,7 @@
     {
       "date": "2026-12-28",
       "label": "28 Dec",
-      "actual_inr": 93900,
+      "actual_inr": 91333,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -131,7 +131,7 @@
     {
       "date": "2026-12-29",
       "label": "29 Dec",
-      "actual_inr": 92378,
+      "actual_inr": 91788,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -140,64 +140,64 @@
       "date": "2026-12-30",
       "label": "30 Dec",
       "actual_inr": null,
-      "predicted_inr": 140245,
-      "lower_bound_inr": 127833,
-      "upper_bound_inr": 152657
+      "predicted_inr": 135316,
+      "lower_bound_inr": 123341,
+      "upper_bound_inr": 147291
     },
     {
       "date": "2026-12-31",
       "label": "31 Dec",
       "actual_inr": null,
-      "predicted_inr": 148677,
-      "lower_bound_inr": 134999,
-      "upper_bound_inr": 162355
+      "predicted_inr": 148882,
+      "lower_bound_inr": 135185,
+      "upper_bound_inr": 162579
     },
     {
       "date": "2027-01-01",
       "label": "1 Jan",
       "actual_inr": null,
-      "predicted_inr": 167706,
-      "lower_bound_inr": 151690,
-      "upper_bound_inr": 183722
+      "predicted_inr": 170325,
+      "lower_bound_inr": 154059,
+      "upper_bound_inr": 186591
     },
     {
       "date": "2027-01-02",
       "label": "2 Jan",
       "actual_inr": null,
-      "predicted_inr": 185795,
-      "lower_bound_inr": 167401,
-      "upper_bound_inr": 204189
+      "predicted_inr": 181057,
+      "lower_bound_inr": 163132,
+      "upper_bound_inr": 198982
     },
     {
       "date": "2027-01-03",
       "label": "3 Jan",
       "actual_inr": null,
-      "predicted_inr": 195855,
-      "lower_bound_inr": 175780,
-      "upper_bound_inr": 215930
+      "predicted_inr": 195486,
+      "lower_bound_inr": 175449,
+      "upper_bound_inr": 215523
     },
     {
       "date": "2027-01-04",
       "label": "4 Jan",
       "actual_inr": null,
-      "predicted_inr": 130830,
-      "lower_bound_inr": 116962,
-      "upper_bound_inr": 144698
+      "predicted_inr": 133650,
+      "lower_bound_inr": 119483,
+      "upper_bound_inr": 147817
     },
     {
       "date": "2027-01-05",
       "label": "5 Jan",
       "actual_inr": null,
-      "predicted_inr": 132212,
-      "lower_bound_inr": 117735,
-      "upper_bound_inr": 146689
+      "predicted_inr": 128185,
+      "lower_bound_inr": 114149,
+      "upper_bound_inr": 142221
     }
   ],
   "series_30d": [
     {
       "date": "2026-12-16",
       "label": "16 Dec",
-      "actual_inr": 133591,
+      "actual_inr": 116561,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -205,7 +205,7 @@
     {
       "date": "2026-12-17",
       "label": "17 Dec",
-      "actual_inr": 147750,
+      "actual_inr": 127478,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -213,7 +213,7 @@
     {
       "date": "2026-12-18",
       "label": "18 Dec",
-      "actual_inr": 169215,
+      "actual_inr": 150068,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -221,7 +221,7 @@
     {
       "date": "2026-12-19",
       "label": "19 Dec",
-      "actual_inr": 170730,
+      "actual_inr": 170613,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -229,7 +229,7 @@
     {
       "date": "2026-12-20",
       "label": "20 Dec",
-      "actual_inr": 198741,
+      "actual_inr": 174366,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -237,7 +237,7 @@
     {
       "date": "2026-12-21",
       "label": "21 Dec",
-      "actual_inr": 136796,
+      "actual_inr": 126659,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -245,7 +245,7 @@
     {
       "date": "2026-12-22",
       "label": "22 Dec",
-      "actual_inr": 133055,
+      "actual_inr": 133502,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -253,7 +253,7 @@
     {
       "date": "2026-12-23",
       "label": "23 Dec",
-      "actual_inr": 165718,
+      "actual_inr": 152070,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -261,7 +261,7 @@
     {
       "date": "2026-12-24",
       "label": "24 Dec",
-      "actual_inr": 181581,
+      "actual_inr": 198481,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -269,7 +269,7 @@
     {
       "date": "2026-12-25",
       "label": "25 Dec",
-      "actual_inr": 191387,
+      "actual_inr": 213596,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -277,7 +277,7 @@
     {
       "date": "2026-12-26",
       "label": "26 Dec",
-      "actual_inr": 115779,
+      "actual_inr": 132361,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -285,7 +285,7 @@
     {
       "date": "2026-12-27",
       "label": "27 Dec",
-      "actual_inr": 126124,
+      "actual_inr": 126641,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -293,7 +293,7 @@
     {
       "date": "2026-12-28",
       "label": "28 Dec",
-      "actual_inr": 93900,
+      "actual_inr": 91333,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -301,7 +301,7 @@
     {
       "date": "2026-12-29",
       "label": "29 Dec",
-      "actual_inr": 92378,
+      "actual_inr": 91788,
       "predicted_inr": null,
       "lower_bound_inr": null,
       "upper_bound_inr": null
@@ -310,328 +310,328 @@
       "date": "2026-12-30",
       "label": "30 Dec",
       "actual_inr": null,
-      "predicted_inr": 140245,
-      "lower_bound_inr": 127833,
-      "upper_bound_inr": 152657
+      "predicted_inr": 135316,
+      "lower_bound_inr": 123341,
+      "upper_bound_inr": 147291
     },
     {
       "date": "2026-12-31",
       "label": "31 Dec",
       "actual_inr": null,
-      "predicted_inr": 148677,
-      "lower_bound_inr": 134999,
-      "upper_bound_inr": 162355
+      "predicted_inr": 148882,
+      "lower_bound_inr": 135185,
+      "upper_bound_inr": 162579
     },
     {
       "date": "2027-01-01",
       "label": "1 Jan",
       "actual_inr": null,
-      "predicted_inr": 167706,
-      "lower_bound_inr": 151690,
-      "upper_bound_inr": 183722
+      "predicted_inr": 170325,
+      "lower_bound_inr": 154059,
+      "upper_bound_inr": 186591
     },
     {
       "date": "2027-01-02",
       "label": "2 Jan",
       "actual_inr": null,
-      "predicted_inr": 185795,
-      "lower_bound_inr": 167401,
-      "upper_bound_inr": 204189
+      "predicted_inr": 181057,
+      "lower_bound_inr": 163132,
+      "upper_bound_inr": 198982
     },
     {
       "date": "2027-01-03",
       "label": "3 Jan",
       "actual_inr": null,
-      "predicted_inr": 195855,
-      "lower_bound_inr": 175780,
-      "upper_bound_inr": 215930
+      "predicted_inr": 195486,
+      "lower_bound_inr": 175449,
+      "upper_bound_inr": 215523
     },
     {
       "date": "2027-01-04",
       "label": "4 Jan",
       "actual_inr": null,
-      "predicted_inr": 130830,
-      "lower_bound_inr": 116962,
-      "upper_bound_inr": 144698
+      "predicted_inr": 133650,
+      "lower_bound_inr": 119483,
+      "upper_bound_inr": 147817
     },
     {
       "date": "2027-01-05",
       "label": "5 Jan",
       "actual_inr": null,
-      "predicted_inr": 132212,
-      "lower_bound_inr": 117735,
-      "upper_bound_inr": 146689
+      "predicted_inr": 128185,
+      "lower_bound_inr": 114149,
+      "upper_bound_inr": 142221
     },
     {
       "date": "2027-01-06",
       "label": "6 Jan",
       "actual_inr": null,
-      "predicted_inr": 141216,
-      "lower_bound_inr": 125259,
-      "upper_bound_inr": 157173
+      "predicted_inr": 136253,
+      "lower_bound_inr": 120856,
+      "upper_bound_inr": 151650
     },
     {
       "date": "2027-01-07",
       "label": "7 Jan",
       "actual_inr": null,
-      "predicted_inr": 149705,
-      "lower_bound_inr": 132264,
-      "upper_bound_inr": 167146
+      "predicted_inr": 149912,
+      "lower_bound_inr": 132447,
+      "upper_bound_inr": 167377
     },
     {
       "date": "2027-01-08",
       "label": "8 Jan",
       "actual_inr": null,
-      "predicted_inr": 168865,
-      "lower_bound_inr": 148601,
-      "upper_bound_inr": 189129
+      "predicted_inr": 171502,
+      "lower_bound_inr": 150922,
+      "upper_bound_inr": 192082
     },
     {
       "date": "2027-01-09",
       "label": "9 Jan",
       "actual_inr": null,
-      "predicted_inr": 187078,
-      "lower_bound_inr": 163974,
-      "upper_bound_inr": 210182
+      "predicted_inr": 182307,
+      "lower_bound_inr": 159792,
+      "upper_bound_inr": 204822
     },
     {
       "date": "2027-01-10",
       "label": "10 Jan",
       "actual_inr": null,
-      "predicted_inr": 197206,
-      "lower_bound_inr": 172161,
-      "upper_bound_inr": 222251
+      "predicted_inr": 196834,
+      "lower_bound_inr": 171836,
+      "upper_bound_inr": 221832
     },
     {
       "date": "2027-01-11",
       "label": "11 Jan",
       "actual_inr": null,
-      "predicted_inr": 131732,
-      "lower_bound_inr": 114541,
-      "upper_bound_inr": 148923
+      "predicted_inr": 134571,
+      "lower_bound_inr": 117009,
+      "upper_bound_inr": 152133
     },
     {
       "date": "2027-01-12",
       "label": "12 Jan",
       "actual_inr": null,
-      "predicted_inr": 133122,
-      "lower_bound_inr": 115284,
-      "upper_bound_inr": 150960
+      "predicted_inr": 129067,
+      "lower_bound_inr": 111772,
+      "upper_bound_inr": 146362
     },
     {
       "date": "2027-01-13",
       "label": "13 Jan",
       "actual_inr": null,
-      "predicted_inr": 142048,
-      "lower_bound_inr": 122516,
-      "upper_bound_inr": 161580
+      "predicted_inr": 137056,
+      "lower_bound_inr": 118211,
+      "upper_bound_inr": 155901
     },
     {
       "date": "2027-01-14",
       "label": "14 Jan",
       "actual_inr": null,
-      "predicted_inr": 150440,
-      "lower_bound_inr": 129228,
-      "upper_bound_inr": 171652
+      "predicted_inr": 150648,
+      "lower_bound_inr": 129407,
+      "upper_bound_inr": 171889
     },
     {
       "date": "2027-01-15",
       "label": "15 Jan",
       "actual_inr": null,
-      "predicted_inr": 169527,
-      "lower_bound_inr": 145030,
-      "upper_bound_inr": 194024
+      "predicted_inr": 172174,
+      "lower_bound_inr": 147295,
+      "upper_bound_inr": 197053
     },
     {
       "date": "2027-01-16",
       "label": "16 Jan",
       "actual_inr": null,
-      "predicted_inr": 187628,
-      "lower_bound_inr": 159859,
-      "upper_bound_inr": 215397
+      "predicted_inr": 182842,
+      "lower_bound_inr": 155781,
+      "upper_bound_inr": 209903
     },
     {
       "date": "2027-01-17",
       "label": "17 Jan",
       "actual_inr": null,
-      "predicted_inr": 197592,
-      "lower_bound_inr": 167657,
-      "upper_bound_inr": 227527
+      "predicted_inr": 197219,
+      "lower_bound_inr": 167340,
+      "upper_bound_inr": 227098
     },
     {
       "date": "2027-01-18",
       "label": "18 Jan",
       "actual_inr": null,
-      "predicted_inr": 131860,
-      "lower_bound_inr": 111422,
-      "upper_bound_inr": 152298
+      "predicted_inr": 134702,
+      "lower_bound_inr": 113823,
+      "upper_bound_inr": 155581
     },
     {
       "date": "2027-01-19",
       "label": "19 Jan",
       "actual_inr": null,
-      "predicted_inr": 133122,
-      "lower_bound_inr": 112022,
-      "upper_bound_inr": 154222
+      "predicted_inr": 129067,
+      "lower_bound_inr": 108610,
+      "upper_bound_inr": 149524
     },
     {
       "date": "2027-01-20",
       "label": "20 Jan",
       "actual_inr": null,
-      "predicted_inr": 142048,
-      "lower_bound_inr": 119036,
-      "upper_bound_inr": 165060
+      "predicted_inr": 137056,
+      "lower_bound_inr": 114853,
+      "upper_bound_inr": 159259
     },
     {
       "date": "2027-01-21",
       "label": "21 Jan",
       "actual_inr": null,
-      "predicted_inr": 150440,
-      "lower_bound_inr": 125542,
-      "upper_bound_inr": 175338
+      "predicted_inr": 150648,
+      "lower_bound_inr": 125716,
+      "upper_bound_inr": 175580
     },
     {
       "date": "2027-01-22",
       "label": "22 Jan",
       "actual_inr": null,
-      "predicted_inr": 169527,
-      "lower_bound_inr": 140877,
-      "upper_bound_inr": 198177
+      "predicted_inr": 172174,
+      "lower_bound_inr": 143077,
+      "upper_bound_inr": 201271
     },
     {
       "date": "2027-01-23",
       "label": "23 Jan",
       "actual_inr": null,
-      "predicted_inr": 187628,
-      "lower_bound_inr": 155262,
-      "upper_bound_inr": 219994
+      "predicted_inr": 182842,
+      "lower_bound_inr": 151302,
+      "upper_bound_inr": 214382
     },
     {
       "date": "2027-01-24",
       "label": "24 Jan",
       "actual_inr": null,
-      "predicted_inr": 197592,
-      "lower_bound_inr": 162816,
-      "upper_bound_inr": 232368
+      "predicted_inr": 197219,
+      "lower_bound_inr": 162508,
+      "upper_bound_inr": 231930
     },
     {
       "date": "2027-01-25",
       "label": "25 Jan",
       "actual_inr": null,
-      "predicted_inr": 131860,
-      "lower_bound_inr": 108191,
-      "upper_bound_inr": 155529
+      "predicted_inr": 134702,
+      "lower_bound_inr": 110523,
+      "upper_bound_inr": 158881
     },
     {
       "date": "2027-01-26",
       "label": "26 Jan",
       "actual_inr": null,
-      "predicted_inr": 133122,
-      "lower_bound_inr": 108761,
-      "upper_bound_inr": 157483
+      "predicted_inr": 129067,
+      "lower_bound_inr": 105448,
+      "upper_bound_inr": 152686
     },
     {
       "date": "2027-01-27",
       "label": "27 Jan",
       "actual_inr": null,
-      "predicted_inr": 142048,
-      "lower_bound_inr": 115556,
-      "upper_bound_inr": 168540
+      "predicted_inr": 137056,
+      "lower_bound_inr": 111495,
+      "upper_bound_inr": 162617
     },
     {
       "date": "2027-01-28",
       "label": "28 Jan",
       "actual_inr": null,
-      "predicted_inr": 150440,
-      "lower_bound_inr": 121856,
-      "upper_bound_inr": 179024
+      "predicted_inr": 150648,
+      "lower_bound_inr": 122025,
+      "upper_bound_inr": 179271
     }
   ],
   "category_forecasts": [
     {
       "category": "Rice, Flour & Staples",
       "historical_avg_daily_inr": 40917,
-      "forecast_total_inr": 301237,
+      "forecast_total_inr": 298935,
       "change_pct": 1.4
     },
     {
       "category": "Milk & Dairy Products",
       "historical_avg_daily_inr": 20966,
-      "forecast_total_inr": 154357,
+      "forecast_total_inr": 153177,
       "change_pct": 1.4
     },
     {
       "category": "Household Essentials",
       "historical_avg_daily_inr": 16675,
-      "forecast_total_inr": 122763,
+      "forecast_total_inr": 121825,
       "change_pct": 1.4
     },
     {
       "category": "Fruits & Vegetables",
       "historical_avg_daily_inr": 16462,
-      "forecast_total_inr": 121197,
+      "forecast_total_inr": 120271,
       "change_pct": 1.4
     },
     {
       "category": "Beverages",
       "historical_avg_daily_inr": 14393,
-      "forecast_total_inr": 105965,
+      "forecast_total_inr": 105155,
       "change_pct": 1.4
     },
     {
       "category": "Snacks & Packaged Foods",
       "historical_avg_daily_inr": 14355,
-      "forecast_total_inr": 105681,
+      "forecast_total_inr": 104873,
       "change_pct": 1.4
     },
     {
       "category": "Frozen & Refrigerated",
       "historical_avg_daily_inr": 13586,
-      "forecast_total_inr": 100025,
+      "forecast_total_inr": 99260,
       "change_pct": 1.4
     },
     {
       "category": "Personal Care",
       "historical_avg_daily_inr": 12238,
-      "forecast_total_inr": 90094,
+      "forecast_total_inr": 89406,
       "change_pct": 1.4
     }
   ],
   "weekday_pattern": [
     {
       "weekday": "Mon",
-      "avg_sales_inr": 128770,
+      "avg_sales_inr": 131545,
       "avg_bills": 230
     },
     {
       "weekday": "Tue",
-      "avg_sales_inr": 130002,
-      "avg_bills": 232
+      "avg_sales_inr": 126042,
+      "avg_bills": 226
     },
     {
       "weekday": "Wed",
-      "avg_sales_inr": 138719,
-      "avg_bills": 241
+      "avg_sales_inr": 133844,
+      "avg_bills": 240
     },
     {
       "weekday": "Thu",
-      "avg_sales_inr": 146914,
-      "avg_bills": 260
+      "avg_sales_inr": 147117,
+      "avg_bills": 257
     },
     {
       "weekday": "Fri",
-      "avg_sales_inr": 165554,
-      "avg_bills": 273
+      "avg_sales_inr": 168139,
+      "avg_bills": 276
     },
     {
       "weekday": "Sat",
-      "avg_sales_inr": 183230,
-      "avg_bills": 304
+      "avg_sales_inr": 178557,
+      "avg_bills": 293
     },
     {
       "weekday": "Sun",
-      "avg_sales_inr": 192961,
-      "avg_bills": 319
+      "avg_sales_inr": 192597,
+      "avg_bills": 313
     }
   ],
   "product_options": [

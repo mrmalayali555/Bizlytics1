@@ -573,7 +573,7 @@ function parseJsonObject<T>(raw: string): T | null {
 
 const VALID_OPERATIONS = new Set<AnalyticalQueryPlan['operation']>([
   'sales_comparison', 'product_ranking', 'product_detail', 'product_compare',
-  'time_series', 'weekday_vs_weekend', 'category_breakdown', 'customer_patterns',
+  'time_series', 'weekday_series', 'weekday_vs_weekend', 'category_breakdown', 'customer_patterns',
   'inventory_health', 'anomaly_detection', 'distribution', 'scatter_analysis',
   'heatmap_analysis', 'dataset_overview', 'dataset_compare', 'advisor_audit',
   'high_margin_low_sales', 'declining_products', 'busiest_periods',
@@ -669,7 +669,7 @@ CRITICAL GROUNDING RULES:
 3. Clearly mention the data source and data period analysed.
 4. Distinguish clearly between Revenue, Profit, Margin %, Orders, and Quantity.
 5. If a requested metric is in unavailableMetrics, state plainly that it is not available in the dataset.
-6. Keep the explanation concise, clear, and actionable (1 direct answer + 2–4 concise observations, explaining the chart if present). Do NOT use raw JSON in your reply.`;
+6. When VERIFIED_ANALYTICS_JSON contains a "chart" object, the Bizlytics UI automatically renders that interactive chart right below your reply — NEVER say you cannot create/display a graph or visual chart; instead interpret the chart trends clearly. Keep the explanation concise, clear, and actionable (1 direct answer + 2–4 concise observations). Do NOT use raw JSON in your reply.`;
 
   const userPayload = `User Question: ${question}
 

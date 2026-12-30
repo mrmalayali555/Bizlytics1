@@ -410,7 +410,7 @@ function loadJson(filename) {
 
 function ensureSeeded(db) {
   const annual = loadJson('annual-analytics-365d.json');
-  const ledgerRows = annual.daily_ledger_730d || annual.daily_ledger_365d || [];
+  const ledgerRows = annual.daily_ledger_1095d || annual.daily_ledger_730d || annual.daily_ledger_365d || [];
   const existing = db.prepare('SELECT dataset_id FROM datasets WHERE dataset_id = ?').get(DEMO_DATASET_ID);
   if (existing) {
     const curLedgerCount = db
@@ -437,8 +437,8 @@ function ensureSeeded(db) {
           SET name = ?, filename = ?, row_count = ?, raw_row_count = ?, date_start = ?, date_end = ?
           WHERE dataset_id = ?
         `).run(
-          'App Database — Malabar Fresh Mart (2Y · 730D)',
-          'bizlytics.db (730d 2-year reconciled ledger + 90 SKUs)',
+          'App Database — Malabar Fresh Mart (3Y · 1,095D)',
+          'bizlytics.db (1,095d 3-year reconciled ledger + 90 SKUs)',
           ledgerRows.length,
           ledgerRows.length,
           ledgerRows[0]?.date || null,
@@ -489,8 +489,8 @@ function ensureSeeded(db) {
       VALUES (?, ?, ?, 'database', 'database', 1, ?, ?, 0, ?, 92, 'good', ?, ?, ?, ?, '{}', ?, ?, ?)
     `).run(
       DEMO_DATASET_ID,
-      'App Database — Malabar Fresh Mart (2Y · 730D)',
-      'bizlytics.db (730d 2-year reconciled ledger + 90 SKUs)',
+      'App Database — Malabar Fresh Mart (3Y · 1,095D)',
+      'bizlytics.db (1,095d 3-year reconciled ledger + 90 SKUs)',
       ledgerRows.length,
       ledgerRows.length,
       inv.items.length,
@@ -499,7 +499,7 @@ function ensureSeeded(db) {
       JSON.stringify(['date', 'weekday', 'revenue', 'cost', 'profit', 'discount', 'returns', 'orders']),
       JSON.stringify({ date: 'date', revenue: 'revenue', cost: 'cost', profit: 'profit', discount: 'discount', returns: 'returns', order_id: 'orders' }),
       JSON.stringify({
-        summary: `Reconciled 730-day (2-Year) SQLite database (${dateStart} to ${dateEnd}) across ${inv.items.length} products and ${ledgerRows.length} daily ledger entries. Synthetic demonstration dataset.`,
+        summary: `Reconciled 1,095-day (3-Year) SQLite database (${dateStart} to ${dateEnd}) across ${inv.items.length} products and ${ledgerRows.length} daily ledger entries. Synthetic demonstration dataset.`,
         qualityScore: 92,
         qualityStatus: 'good',
       }),

@@ -45,8 +45,9 @@ const trafficConfig: ChartConfig = {
 };
 
 const annualSalesConfig: ChartConfig = {
-  net_sales_inr: { label: 'This Year (2026)', color: '#0F9D8A' },
-  prev_year_sales_inr: { label: 'Previous Year (2025)', color: '#CBD5E1' },
+  net_sales_inr: { label: '2026 (Year 3)', color: '#0F9D8A' },
+  prev_year_sales_inr: { label: '2025 (Year 2)', color: '#6366F1' },
+  y2024_sales_inr: { label: '2024 (Year 1)', color: '#CBD5E1' },
 };
 
 const sevenDayCompareConfig: ChartConfig = {
@@ -56,19 +57,22 @@ const sevenDayCompareConfig: ChartConfig = {
 
 export function SalesPage() {
   const annual = getAnnualAnalytics();
-  const ledgerDays = annual.daily_ledger_730d || annual.daily_ledger_365d;
-  const ledgerMinDate = ledgerDays[0]?.date || '2024-12-30';
+  const ledgerDays = annual.daily_ledger_1095d || annual.daily_ledger_730d || annual.daily_ledger_365d;
+  const ledgerMinDate = ledgerDays[0]?.date || '2023-12-31';
   const ledgerMaxDate = ledgerDays[ledgerDays.length - 1]?.date || '2026-12-29';
 
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
   );
   const period: OverviewPeriod =
-    periodFilter.mode === 'custom' || periodFilter.mode === 'all' || periodFilter.mode === '730d'
+    periodFilter.mode === 'custom' ||
+    periodFilter.mode === 'all' ||
+    periodFilter.mode === '730d' ||
+    periodFilter.mode === '1095d'
       ? '30d'
       : periodFilter.mode;
   const [granularity, setGranularity] = useState<'daily' | 'weekly'>('daily');
-  const [yoyChartMode, setYoyChartMode] = useState<'yoy_monthly' | 'continuous_24m'>('yoy_monthly');
+  const [yoyChartMode, setYoyChartMode] = useState<'yoy_monthly' | 'continuous_36m'>('yoy_monthly');
   const [diagDays, setDiagDays] = useState<number>(7);
   const [diagCustomInput, setDiagCustomInput] = useState<string>('7');
 
@@ -100,7 +104,8 @@ export function SalesPage() {
   const isCustomPeriod =
     periodFilter.mode === 'custom' ||
     periodFilter.mode === 'all' ||
-    periodFilter.mode === '730d';
+    periodFilter.mode === '730d' ||
+    periodFilter.mode === '1095d';
   const periodLabel = isCustomPeriod
     ? slicedPeriod.periodLabel
     : period === '365d'
@@ -464,10 +469,10 @@ export function SalesPage() {
               <ChartWrapper
                 title={
                   yoyChartMode === 'yoy_monthly'
-                    ? '2-Year YoY Sales: This Year (2026) vs Previous Year (2025)'
-                    : '24-Month Continuous Revenue Trajectory (2025–2026 · 730D)'
+                    ? '3-Year Monthly Comparison: 2026 vs 2025 vs 2024'
+                    : '36-Month Continuous Revenue Trajectory (2024–2026 · 1,095D)'
                 }
-                subtitle={`Full 730-day ledger · +${annual.annual_summary.yoy_sales_growth_pct}% YoY revenue · +${annual.annual_summary.yoy_traffic_growth_pct}% YoY traffic`}
+                subtitle={`Full 1,095-day ledger · +${annual.annual_summary.yoy_sales_growth_pct}% YoY revenue · +${annual.annual_summary.yoy_traffic_growth_pct}% YoY traffic`}
                 rightSlot={
                   <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px] font-semibold">
                     <button
@@ -475,26 +480,27 @@ export function SalesPage() {
                       onClick={() => setYoyChartMode('yoy_monthly')}
                       className={`rounded-md px-2 py-1 ${yoyChartMode === 'yoy_monthly' ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'}`}
                     >
-                      2026 vs 2025
+                      2026 vs 25 vs 24
                     </button>
                     <button
                       type="button"
-                      onClick={() => setYoyChartMode('continuous_24m')}
-                      className={`rounded-md px-2 py-1 ${yoyChartMode === 'continuous_24m' ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'}`}
+                      onClick={() => setYoyChartMode('continuous_36m')}
+                      className={`rounded-md px-2 py-1 ${yoyChartMode === 'continuous_36m' ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'}`}
                     >
-                      24M Timeline
+                      36M Timeline
                     </button>
                   </div>
                 }
                 footerSlot={
                   <div className="flex flex-wrap items-center justify-between gap-2 w-full text-[12px]">
                     <span className="font-semibold text-primary">
-                      2026 (Y2): {formatINRCompact(annual.annual_summary.net_sales_inr)} vs 2025 (Y1):{' '}
+                      2026: {formatINRCompact(annual.annual_summary.net_sales_inr)} · 2025:{' '}
                       {formatINRCompact(annual.annual_summary.prev_year_net_sales_inr)}
+                      {annual.three_year_summary ? ` · 2024: ${formatINRCompact(annual.three_year_summary.y2024.sales_inr)}` : ''}
                     </span>
-                    {annual.two_year_summary && (
+                    {annual.three_year_summary && (
                       <span className="font-semibold text-teal">
-                        2Y Combined: {formatINRCompact(annual.two_year_summary.combined_2y_sales_inr)} (+{annual.two_year_summary.yoy_profit_growth_pct}% YoY Profit)
+                        3Y Combined: {formatINRCompact(annual.three_year_summary.combined_3y_sales_inr)} (+{annual.three_year_summary.cagr_3y_sales_pct}% vs 2024)
                       </span>
                     )}
                   </div>
@@ -517,11 +523,12 @@ export function SalesPage() {
                         )}
                       />
                       <Bar dataKey="net_sales_inr" fill="#0F9D8A" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="prev_year_sales_inr" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="prev_year_sales_inr" fill="#6366F1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="y2024_sales_inr" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   ) : (
                     <AreaChart
-                      data={annual.monthly_series_24m || annual.monthly_series}
+                      data={annual.monthly_series_36m || annual.monthly_series_24m || annual.monthly_series}
                       margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
                     >
                       <defs>

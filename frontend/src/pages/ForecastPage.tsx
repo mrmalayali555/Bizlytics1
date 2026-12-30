@@ -17,13 +17,14 @@ import { formatINR, formatINRCompact } from '@/utils/formatters';
 
 const HORIZONS: ForecastHorizonDays[] = [7, 14, 30, 60, 90];
 const HISTORY_WINDOWS = [
-  { value: 0, label: 'All History (2Y · 730D)' },
+  { value: 0, label: 'All History (3Y · 1,095D)' },
   { value: 30, label: 'Last 30 Days' },
   { value: 60, label: 'Last 60 Days' },
   { value: 90, label: 'Last 90 Days' },
   { value: 180, label: 'Last 180 Days' },
   { value: 365, label: 'Last 365 Days (1Y)' },
   { value: 730, label: 'Last 730 Days (2Y)' },
+  { value: 1095, label: 'Last 1,095 Days (3Y)' },
   { value: -1, label: 'Custom Last N Days' },
   { value: -2, label: 'Custom Date Range' },
 ];
@@ -144,7 +145,7 @@ export function ForecastPage() {
 
   const effectiveForecastOpts = useMemo(() => {
     if (historyWindowDays === -1) {
-      return { historyWindowDays: Math.min(730, Math.max(14, Math.round(customHistoryDays) || 30)) };
+      return { historyWindowDays: Math.min(1095, Math.max(14, Math.round(customHistoryDays) || 30)) };
     }
     if (historyWindowDays === -2) {
       return {
@@ -328,14 +329,14 @@ export function ForecastPage() {
           <div className="flex flex-wrap items-end gap-3 rounded-xl border border-accent/25 bg-accent-soft/20 p-3 text-[12px]">
             {historyWindowDays === -1 && (
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
-                <span>Custom Trailing History Days (14–730)</span>
+                <span>Custom Trailing History Days (14–1,095)</span>
                 <input
                   type="number"
                   min={14}
-                  max={730}
+                  max={1095}
                   value={customHistoryDays}
                   onChange={(e) =>
-                    setCustomHistoryDays(Math.min(730, Math.max(14, Number(e.target.value) || 14)))
+                    setCustomHistoryDays(Math.min(1095, Math.max(14, Number(e.target.value) || 14)))
                   }
                   className="h-8 w-36 rounded-lg border border-border bg-white px-2.5 text-[12px] font-semibold text-on-surface"
                 />
