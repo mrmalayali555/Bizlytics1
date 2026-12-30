@@ -72,7 +72,10 @@ export async function fetchProviderModels(input: {
   const baseUrl = (input.baseUrl || defaults.baseUrl || '').trim().replace(/\/+$/, '');
   if (!baseUrl) return [];
 
-  const apiKey = input.apiKey.trim();
+  const apiKey = (input.apiKey || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean)[0] || '';
   try {
     if (input.providerId === 'gemini') {
       const url = apiKey
@@ -126,83 +129,98 @@ export async function askProvider(input: ProviderCallInput): Promise<{ answer: s
   };
   const baseUrl = (input.baseUrl || defaults.baseUrl || '').trim().replace(/\/+$/, '');
   const model = (input.model || defaults.model || '').trim();
+  const keys = input.apiKey
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
   if (!baseUrl) throw new Error('Enter a base URL for the custom provider');
   if (!model) throw new Error('Enter a model name for the selected provider');
-  if (!input.apiKey.trim()) throw new Error('Enter an API key for the selected provider');
+  if (keys.length === 0) throw new Error('Enter an API key for the selected provider');
 
   const ctx = buildStoreAnalyticsContext();
   const sys = systemPrompt();
   const user = `Requested language code: ${input.language}\nQuestion: ${input.question}\n\nStore analytics JSON:\n${JSON.stringify(ctx)}`;
 
-  let text = '';
-  if (input.providerId === 'anthropic') {
-    const res = await fetch(`${baseUrl}/messages`, {
-      method: 'POST',
-      headers: {
-        'x-api-key': input.apiKey.trim(),
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 900,
-        temperature: 0.25,
-        system: sys,
-        messages: [{ role: 'user', content: user }],
-      }),
-    });
-    if (!res.ok) throw new Error(`Anthropic API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
-    text = (data.content || [])
-      .filter((b) => b && b.type === 'text')
-      .map((b) => b.text || '')
-      .join('')
-      .trim();
-  } else {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${input.apiKey.trim()}`,
-      'Content-Type': 'application/json',
-    };
-    if (input.providerId === 'openrouter') {
-      headers['HTTP-Referer'] = typeof window !== 'undefined' ? window.location.origin : '';
-      headers['X-Title'] = 'Bizlytics';
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 28_000);
-    let res: Response;
+  let lastErr = 'Provider call failed.';
+  for (const apiKey of keys) {
     try {
-      res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers,
-        signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: sys },
-            { role: 'user', content: user },
-          ],
-          temperature: 0.25,
-          max_tokens: 900,
-        }),
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!res.ok) {
-      const label = input.providerId;
-      throw new Error(`${label} API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    }
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
-    };
-    const content = data.choices?.[0]?.message?.content;
-    if (Array.isArray(content)) {
-      text = content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('').trim();
-    } else {
-      text = (content || '').trim();
+      let text = '';
+      if (input.providerId === 'anthropic') {
+        const res = await fetch(`${baseUrl}/messages`, {
+          method: 'POST',
+          headers: {
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 900,
+            temperature: 0.25,
+            system: sys,
+            messages: [{ role: 'user', content: user }],
+          }),
+        });
+        if (!res.ok) {
+          lastErr = `Anthropic API error ${res.status}: ${(await res.text()).slice(0, 300)}`;
+          continue;
+        }
+        const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
+        text = (data.content || [])
+          .filter((b) => b && b.type === 'text')
+          .map((b) => b.text || '')
+          .join('')
+          .trim();
+      } else {
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        };
+        if (input.providerId === 'openrouter') {
+          headers['HTTP-Referer'] = typeof window !== 'undefined' ? window.location.origin : '';
+          headers['X-Title'] = 'Bizlytics';
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 28_000);
+        let res: Response;
+        try {
+          res = await fetch(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers,
+            signal: controller.signal,
+            body: JSON.stringify({
+              model,
+              messages: [
+                { role: 'system', content: sys },
+                { role: 'user', content: user },
+              ],
+              temperature: 0.25,
+              max_tokens: 900,
+            }),
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+        if (!res.ok) {
+          lastErr = `${input.providerId} API error ${res.status}: ${(await res.text()).slice(0, 300)}`;
+          continue;
+        }
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+        };
+        const content = data.choices?.[0]?.message?.content;
+        if (Array.isArray(content)) {
+          text = content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('').trim();
+        } else {
+          text = (content || '').trim();
+        }
+      }
+
+      if (text) return { answer: parseAnswer(text) };
+      lastErr = 'Provider returned an empty response';
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : `${input.providerId} request failed`;
     }
   }
-
-  if (!text) throw new Error('Provider returned an empty response');
-  return { answer: parseAnswer(text) };
+  throw new Error(lastErr);
 }

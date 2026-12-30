@@ -118,13 +118,13 @@ export function AiPageBar({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                brief.engine === 'gemini'
+                brief.engine === 'gemini' || brief.engine === 'openrouter'
                   ? 'bg-accent-soft text-on-accent-soft'
                   : 'bg-warning-soft text-on-warning-soft'
               }`}
             >
-              {brief.engine === 'gemini'
-                ? `Live AI · ${brief.modelUsed || 'gemini'} (Key #${brief.keyUsed || 1})${
+              {brief.engine === 'gemini' || brief.engine === 'openrouter'
+                ? `Live AI · ${brief.engine} · ${brief.modelUsed || 'auto'} (Key #${brief.keyUsed || 1})${
                     brief.usedLiveInternet ? ' · Live Web + Weather' : ''
                   }`
                 : isGeminiConfigured()
@@ -132,7 +132,7 @@ export function AiPageBar({
                 : 'AI Not Configured (Add Key in Settings)'}
             </span>
 
-            {brief.engine !== 'gemini' && !isGeminiConfigured() && (
+            {brief.engine === 'analytics_fallback' && !isGeminiConfigured() && (
               <Link
                 to="/settings"
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
