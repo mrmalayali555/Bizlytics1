@@ -122,15 +122,15 @@ export function AdvisorPage() {
     summary: string;
     period: string;
     source: string;
-    chart?: DynamicChartSpec;
+    charts?: DynamicChartSpec[];
   }>>([]);
 
-  // What-If Simulator (grounded directly in selected dataset totals — zero hardcoded fallbacks!)
+  // What-If Simulator (grounded directly in selected dataset totals — user enters overhead)
   const [pricePct, setPricePct] = useState(0);
   const [costPct, setCostPct] = useState(0);
   const [demandPct, setDemandPct] = useState(0);
   const [extraDiscountPct, setExtraDiscountPct] = useState(0);
-  const [fixedCostInr, setFixedCostInr] = useState(245000);
+  const [fixedCostInr, setFixedCostInr] = useState(0);
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
@@ -310,7 +310,7 @@ export function AdvisorPage() {
           summary: message.verifiedResult?.summaryText || '',
           period: message.dataPeriod,
           source: message.dataSource,
-          chart: message.charts?.[0],
+          charts: message.charts,
         },
         ...prev,
       ]);
@@ -605,7 +605,9 @@ export function AdvisorPage() {
                 <p className="text-[12px] text-text-secondary">
                   <strong>Verified Calculation ({item.source} · {item.period}):</strong> {item.summary}
                 </p>
-                {item.chart && <DynamicChartRenderer spec={item.chart} />}
+                {item.charts?.map((c) => (
+                  <DynamicChartRenderer key={c.id} spec={c} />
+                ))}
               </div>
             ))}
           </div>
@@ -733,7 +735,7 @@ export function AdvisorPage() {
                     <input type="range" min={0} max={8} step={0.5} value={extraDiscountPct} onChange={(e) => setExtraDiscountPct(Number(e.target.value))} className="w-full accent-error" />
                   </label>
                   <label className="block">
-                    <span className="font-semibold block mb-1">Fixed Monthly Overhead (₹)</span>
+                    <span className="font-semibold block mb-1">Optional Fixed Overhead (₹, user-entered)</span>
                     <input
                       type="number"
                       min={0}

@@ -58,6 +58,44 @@ export async function restoreSqliteBackup(file: File): Promise<SqliteDbStatus> {
   return json.status;
 }
 
+export async function fetchDatasetsListFromSqlite(): Promise<
+  | {
+      ok: true;
+      activeDatasetId: string;
+      datasets: Array<{ id: string; name: string; sourceKind: string; rowCount: number }>;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(endpoint('/v1/datasets'));
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const json = (await res.json()) as {
+      activeDatasetId?: string;
+      datasets?: Array<{ id: string; name: string; sourceKind: string; rowCount: number }>;
+    };
+    return {
+      ok: true,
+      activeDatasetId: json.activeDatasetId || '',
+      datasets: Array.isArray(json.datasets) ? json.datasets : [],
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'SQLite unreachable' };
+  }
+}
+
+export async function fetchDatasetByIdFromSqlite(
+  datasetId: string
+): Promise<{ ok: true; dataset: import('@/types/bi').StoredDataset } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(endpoint(`/v1/datasets/${encodeURIComponent(datasetId)}`));
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const dataset = (await res.json()) as import('@/types/bi').StoredDataset;
+    return { ok: true, dataset };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'SQLite unreachable' };
+  }
+}
+
 export async function persistDatasetToSqlite(dataset: unknown): Promise<boolean> {
   try {
     const res = await fetch(endpoint('/v1/datasets'), {
@@ -133,6 +171,20 @@ export async function fetchForecastHistoryFromSqlite(params: {
       products: Array.isArray(data.products) ? data.products : [],
       points: Array.isArray(data.points) ? data.points : [],
     };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'SQLite unreachable' };
+  }
+}
+
+export async function fetchPurchaseOrdersFromSqlite(): Promise<
+  | { ok: true; purchaseOrders: Array<{ po_id: string; supplier_name: string; scheduled_date: string; status: string; total_cost_inr: number; created_at_iso: string; items: Array<{ product_id: string; name: string; unit: string; qty: number; unit_cost_inr: number }> }> }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(endpoint('/v1/ledger/po'));
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const data = (await res.json()) as { purchaseOrders?: Array<{ po_id: string; supplier_name: string; scheduled_date: string; status: string; total_cost_inr: number; created_at_iso: string; items: Array<{ product_id: string; name: string; unit: string; qty: number; unit_cost_inr: number }> }> };
+    return { ok: true, purchaseOrders: Array.isArray(data.purchaseOrders) ? data.purchaseOrders : [] };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'SQLite unreachable' };
   }

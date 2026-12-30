@@ -15,6 +15,7 @@ export const CHART_PALETTE = [
 
 export const ALL_CHART_TYPES: Array<{ id: DynamicChartType; label: string }> = [
   { id: 'bar', label: 'Bar' },
+  { id: 'horizontal_bar', label: 'Horizontal Bar' },
   { id: 'grouped_bar', label: 'Grouped Bar' },
   { id: 'stacked_bar', label: 'Stacked Bar' },
   { id: 'line', label: 'Line' },
@@ -23,6 +24,11 @@ export const ALL_CHART_TYPES: Array<{ id: DynamicChartType; label: string }> = [
   { id: 'donut', label: 'Donut' },
   { id: 'comparison', label: 'Comparison' },
   { id: 'multi_series', label: 'Multi-Series' },
+  { id: 'radar', label: 'Radar' },
+  { id: 'radial_bar', label: 'Radial Bar' },
+  { id: 'treemap', label: 'Treemap' },
+  { id: 'funnel', label: 'Funnel' },
+  { id: 'waterfall', label: 'Waterfall' },
   { id: 'scatter', label: 'Scatter' },
   { id: 'histogram', label: 'Histogram' },
   { id: 'heatmap', label: 'Heatmap' },
@@ -66,14 +72,20 @@ export function detectRequestedChartType(question: string): DynamicChartType | n
   if (q.includes('heatmap') || q.includes('heat map') || q.includes('matrix')) return 'heatmap';
   if (q.includes('histogram') || q.includes('frequency distribution')) return 'histogram';
   if (q.includes('scatter') || q.includes('correlation')) return 'scatter';
+  if (q.includes('treemap') || q.includes('tree map')) return 'treemap';
+  if (q.includes('waterfall') || q.includes('bridge chart') || q.includes('variance chart')) return 'waterfall';
+  if (q.includes('funnel')) return 'funnel';
+  if (q.includes('radial bar') || q.includes('radial gauge') || q.includes('radial chart') || /\bradial\b/.test(q)) return 'radial_bar';
+  if (q.includes('radar') || q.includes('spider chart') || q.includes('spider graph') || q.includes('web chart') || q.includes('polar chart') || /\bspider\b/.test(q)) return 'radar';
+  if (q.includes('horizontal bar') || q.includes('horizontal chart') || q.includes('horizontal graph') || /\bhbar\b/.test(q)) return 'horizontal_bar';
   if (q.includes('donut') || q.includes('doughnut') || q.includes('ring chart')) return 'donut';
   if (q.includes('pie chart') || q.includes('pie graph') || /\bpie\b/.test(q)) return 'pie';
   if (q.includes('stacked bar') || q.includes('stacked chart') || q.includes('stacked')) return 'stacked_bar';
   if (q.includes('grouped bar') || q.includes('side by side') || q.includes('side-by-side')) return 'grouped_bar';
-  if (q.includes('area chart') || q.includes('area graph')) return 'area';
+  if (q.includes('area chart') || q.includes('area graph') || /\barea\b/.test(q)) return 'area';
   if (q.includes('multi-series') || q.includes('multi series') || q.includes('multiple lines')) return 'multi_series';
-  if (q.includes('line chart') || q.includes('line graph') || /\bline\b/.test(q)) return 'line';
-  if (q.includes('bar chart') || q.includes('bar graph') || /\bbar\b/.test(q)) return 'bar';
+  if (q.includes('line chart') || q.includes('line graph') || /\b(line|spline|curve|trendline)\b/.test(q)) return 'line';
+  if (q.includes('bar chart') || q.includes('bar graph') || q.includes('column chart') || /\b(bar|column)\b/.test(q)) return 'bar';
   return null;
 }
 
@@ -81,7 +93,7 @@ export function userAskedForChart(question: string): boolean {
   const q = question.toLowerCase();
   return (
     detectRequestedChartType(question) !== null ||
-    /\b(chart|graph|plot|visual|visualize|visualise|diagram|show me|display|trend|compare|vs|versus|contribution|breakdown|distribution|ഗ്രാഫ്|ग्राफ|चार्ट)\b/.test(q)
+    /\b(chart|charts|graph|graphs|plot|draw|visual|visualize|visualise|diagram|make.*graph|create.*graph|generate.*graph|build.*graph|show.*graph|make.*chart|create.*chart|generate.*chart|show me|display|trend|compare|vs|versus|contribution|breakdown|distribution|ഗ്രാഫ്|ग्राफ|चार्ट)\b/.test(q)
   );
 }
 
@@ -131,8 +143,9 @@ export function validateChartSpec(raw: unknown): DynamicChartSpec | null {
   if (!obj.title || typeof obj.title !== 'string') return null;
 
   const validTypes: DynamicChartType[] = [
-    'line', 'bar', 'grouped_bar', 'stacked_bar', 'pie', 'donut',
+    'line', 'bar', 'horizontal_bar', 'grouped_bar', 'stacked_bar', 'pie', 'donut',
     'area', 'scatter', 'histogram', 'heatmap', 'comparison', 'multi_series',
+    'radar', 'radial_bar', 'treemap', 'funnel', 'waterfall',
   ];
   const chartType: DynamicChartType =
     obj.chart_type && validTypes.includes(obj.chart_type) ? obj.chart_type : 'bar';

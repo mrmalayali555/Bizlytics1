@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -7,15 +7,26 @@ import {
   CartesianGrid,
   Cell,
   ComposedChart,
+  Funnel,
+  FunnelChart,
+  LabelList,
   Legend,
   Line,
   LineChart,
   Pie,
   PieChart,
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  RadialBar,
+  RadialBarChart,
   ResponsiveContainer,
   Scatter,
   ScatterChart,
   Tooltip,
+  Treemap,
   XAxis,
   YAxis,
   ZAxis,
@@ -39,11 +50,35 @@ interface DynamicChartRendererProps {
 function getSwitchableTypes(spec: DynamicChartSpec): DynamicChartType[] {
   if (spec.chart_type === 'heatmap') return ['heatmap'];
   if (spec.chart_type === 'scatter') return ['scatter'];
-  if (spec.chart_type === 'histogram') return ['histogram', 'bar', 'line'];
+  if (spec.chart_type === 'histogram') return ['histogram', 'bar', 'horizontal_bar', 'line', 'area'];
   if (spec.series.length > 1) {
-    return ['grouped_bar', 'stacked_bar', 'multi_series', 'line', 'area', 'comparison'];
+    return [
+      'grouped_bar',
+      'stacked_bar',
+      'horizontal_bar',
+      'multi_series',
+      'comparison',
+      'line',
+      'area',
+      'radar',
+      'pie',
+      'donut',
+      'waterfall',
+    ];
   }
-  return ['bar', 'line', 'area', 'pie', 'donut'];
+  return [
+    'bar',
+    'horizontal_bar',
+    'line',
+    'area',
+    'pie',
+    'donut',
+    'radar',
+    'radial_bar',
+    'treemap',
+    'funnel',
+    'waterfall',
+  ];
 }
 
 function HeatmapView({ spec, height }: { spec: DynamicChartSpec; height: number }) {
@@ -149,6 +184,45 @@ function HeatmapView({ spec, height }: { spec: DynamicChartSpec; height: number 
   );
 }
 
+function TreemapTile(props: {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  name?: string;
+  fill?: string;
+  depth?: number;
+}) {
+  if (props.depth !== 1 || !props.width || !props.height || props.width < 4 || props.height < 4) {
+    return <g />;
+  }
+  return (
+    <g>
+      <rect
+        x={props.x}
+        y={props.y}
+        width={props.width}
+        height={props.height}
+        rx={4}
+        fill={props.fill || CHART_PALETTE[0]}
+        stroke="#FFFFFF"
+        strokeWidth={2}
+      />
+      {props.width > 58 && props.height > 24 && (
+        <text
+          x={(props.x || 0) + 8}
+          y={(props.y || 0) + 18}
+          fill="#FFFFFF"
+          fontSize={11}
+          fontWeight={600}
+        >
+          {String(props.name || '').slice(0, Math.floor((props.width - 14) / 6.5))}
+        </text>
+      )}
+    </g>
+  );
+}
+
 function ChartBody({
   spec,
   chartType,
@@ -181,6 +255,62 @@ function ChartBody({
   );
 
   if (chartType === 'pie' || chartType === 'donut') {
+    const isDonut = chartType === 'donut';
+    // Multi-series: render side-by-side Pie/Donut charts so NO series is silently dropped!
+    if (spec.series.length > 1) {
+      const visibleSeries = spec.series.slice(0, 3);
+      return (
+        <div
+          className={`grid w-full gap-3 ${
+            visibleSeries.length === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'
+          }`}
+        >
+          {visibleSeries.map((s, sIdx) => (
+            <div key={s.key} className="space-y-1">
+              <p className="text-center text-[11px] font-semibold text-on-surface-subtle">
+                {s.label}
+              </p>
+              <div style={{ height: Math.max(170, height - 24) }} className="w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={spec.data}
+                      dataKey={s.key}
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={isDonut ? '48%' : 0}
+                      outerRadius="76%"
+                      paddingAngle={isDonut ? 2 : 0}
+                    >
+                      {spec.data.map((_, idx) => (
+                        <Cell
+                          key={idx}
+                          fill={CHART_PALETTE[(idx + sIdx * 2) % CHART_PALETTE.length]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '10px',
+                        fontSize: '12px',
+                      }}
+                      formatter={(val: unknown) => [
+                        formatChartValue(Number(val), s.unit || spec.unit),
+                        s.label,
+                      ]}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
     const key = primarySeries?.key || 'value';
     return (
       <div style={{ height }} className="w-full">
@@ -192,9 +322,9 @@ function ChartBody({
               nameKey="name"
               cx="50%"
               cy="48%"
-              innerRadius={chartType === 'donut' ? '48%' : 0}
+              innerRadius={isDonut ? '48%' : 0}
               outerRadius="78%"
-              paddingAngle={chartType === 'donut' ? 2 : 0}
+              paddingAngle={isDonut ? 2 : 0}
             >
               {spec.data.map((_, idx) => (
                 <Cell key={idx} fill={CHART_PALETTE[idx % CHART_PALETTE.length]} />
@@ -203,6 +333,268 @@ function ChartBody({
             {commonTooltip}
             <Legend wrapperStyle={{ fontSize: '11px' }} />
           </PieChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  if (chartType === 'radar') {
+    return (
+      <div style={{ height }} className="w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <RadarChart data={spec.data} cx="50%" cy="50%" outerRadius="72%">
+            <PolarGrid stroke="#CBD5E1" />
+            <PolarAngleAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748B' }} />
+            <PolarRadiusAxis
+              tick={{ fontSize: 9, fill: '#64748B' }}
+              tickFormatter={(v: number) => formatAxisTick(v, spec.unit)}
+            />
+            {commonTooltip}
+            {spec.series.length > 1 && <Legend wrapperStyle={{ fontSize: '11px' }} />}
+            {spec.series.map((s, idx) => {
+              const color = s.color || CHART_PALETTE[idx % CHART_PALETTE.length];
+              return (
+                <Radar
+                  key={s.key}
+                  name={s.label}
+                  dataKey={s.key}
+                  stroke={color}
+                  fill={color}
+                  fillOpacity={0.22}
+                  strokeWidth={2}
+                />
+              );
+            })}
+          </RadarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  if (chartType === 'radial_bar') {
+    const key = primarySeries?.key || 'value';
+    const radialData = spec.data
+      .slice(0, 10)
+      .map((d, idx) => ({
+        name: String(d.name ?? `Item ${idx + 1}`),
+        value: Math.max(0, Number(d[key] ?? 0) || 0),
+        fill: CHART_PALETTE[idx % CHART_PALETTE.length],
+      }))
+      .sort((a, b) => a.value - b.value);
+
+    return (
+      <div style={{ height }} className="w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <RadialBarChart
+            cx="42%"
+            cy="50%"
+            innerRadius="18%"
+            outerRadius="92%"
+            barSize={14}
+            data={radialData}
+            startAngle={180}
+            endAngle={-180}
+          >
+            <RadialBar background={{ fill: '#F1F5F9' }} dataKey="value" cornerRadius={6} />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #E2E8F0',
+                borderRadius: '10px',
+                fontSize: '12px',
+              }}
+              formatter={(val: unknown) => [
+                formatChartValue(Number(val), primarySeries?.unit || spec.unit),
+                primarySeries?.label || 'Value',
+              ]}
+            />
+            <Legend
+              iconSize={9}
+              layout="vertical"
+              verticalAlign="middle"
+              align="right"
+              wrapperStyle={{ fontSize: '11px', maxWidth: '40%' }}
+            />
+          </RadialBarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  if (chartType === 'treemap') {
+    const key = primarySeries?.key || 'value';
+    const treeData = spec.data
+      .map((d, idx) => ({
+        name: String(d.name ?? `Item ${idx + 1}`),
+        size: Math.max(0, Number(d[key] ?? 0) || 0),
+        fill: CHART_PALETTE[idx % CHART_PALETTE.length],
+      }))
+      .filter((d) => d.size > 0);
+
+    return (
+      <div style={{ height }} className="w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <Treemap
+            data={treeData}
+            dataKey="size"
+            nameKey="name"
+            stroke="#FFFFFF"
+            content={<TreemapTile />}
+          >
+            <Tooltip
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const d = payload[0].payload as { name: string; size: number };
+                return (
+                  <div className="rounded-lg border border-border bg-white px-3 py-2 text-[11px] shadow">
+                    <p className="font-semibold text-on-surface">{d.name}</p>
+                    <p className="text-text-secondary">
+                      {formatChartValue(d.size, primarySeries?.unit || spec.unit)}
+                    </p>
+                  </div>
+                );
+              }}
+            />
+          </Treemap>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  if (chartType === 'funnel') {
+    const key = primarySeries?.key || 'value';
+    const funnelData = spec.data
+      .map((d, idx) => ({
+        name: String(d.name ?? `Stage ${idx + 1}`),
+        value: Math.max(0, Number(d[key] ?? 0) || 0),
+        fill: CHART_PALETTE[idx % CHART_PALETTE.length],
+      }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 10);
+
+    return (
+      <div style={{ height }} className="w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <FunnelChart>
+            <Tooltip
+              contentStyle={{
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #E2E8F0',
+                borderRadius: '10px',
+                fontSize: '12px',
+              }}
+              formatter={(val: unknown) => [
+                formatChartValue(Number(val), primarySeries?.unit || spec.unit),
+                primarySeries?.label || 'Value',
+              ]}
+            />
+            <Funnel dataKey="value" data={funnelData} isAnimationActive>
+              <LabelList position="right" fill="#334155" stroke="none" dataKey="name" fontSize={11} />
+            </Funnel>
+          </FunnelChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  if (chartType === 'waterfall') {
+    const key = primarySeries?.key || 'value';
+    let running = 0;
+    const wfData = spec.data.map((d, idx) => {
+      const raw = Number(d[key] ?? 0) || 0;
+      const isFirst = idx === 0;
+      const delta = isFirst ? raw : raw - running;
+      const base = isFirst ? 0 : Math.min(running, raw);
+      const heightVal = Math.abs(isFirst ? raw : delta);
+      running = raw;
+      return {
+        name: String(d.name ?? `P${idx + 1}`),
+        base,
+        deltaHeight: heightVal,
+        actual: raw,
+        delta,
+        fill: isFirst ? CHART_PALETTE[0] : delta >= 0 ? '#0F9D8A' : '#E11D48',
+      };
+    });
+
+    return (
+      <div style={{ height }} className="w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={wfData} margin={{ top: 10, right: 16, left: 6, bottom: 18 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+            <XAxis
+              dataKey="name"
+              tick={{ fontSize: 10, fill: '#64748B' }}
+              interval={wfData.length > 12 ? 'preserveStartEnd' : 0}
+              angle={wfData.length > 5 ? -20 : 0}
+              textAnchor={wfData.length > 5 ? 'end' : 'middle'}
+              height={wfData.length > 5 ? 48 : 28}
+            />
+            <YAxis
+              tick={{ fontSize: 10, fill: '#64748B' }}
+              width={48}
+              tickFormatter={(v: number) => formatAxisTick(v, spec.unit)}
+            />
+            <Tooltip
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const row = payload[0].payload as { name: string; actual: number; delta: number };
+                return (
+                  <div className="rounded-lg border border-border bg-white px-3 py-2 text-[11px] shadow space-y-0.5">
+                    <p className="font-semibold text-on-surface">{row.name}</p>
+                    <p className="text-text-secondary">
+                      Value: {formatChartValue(row.actual, primarySeries?.unit || spec.unit)}
+                    </p>
+                    <p className={row.delta >= 0 ? 'text-teal font-semibold' : 'text-error font-semibold'}>
+                      Step Change: {row.delta >= 0 ? '+' : ''}
+                      {formatChartValue(row.delta, primarySeries?.unit || spec.unit)}
+                    </p>
+                  </div>
+                );
+              }}
+            />
+            <Bar dataKey="base" stackId="wf" fill="transparent" isAnimationActive={false} />
+            <Bar dataKey="deltaHeight" stackId="wf" radius={[4, 4, 4, 4]} maxBarSize={36}>
+              {wfData.map((entry, idx) => (
+                <Cell key={idx} fill={entry.fill} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  if (chartType === 'horizontal_bar') {
+    return (
+      <div style={{ height: Math.max(height, Math.min(460, spec.data.length * 28 + 60)) }} className="w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={spec.data} layout="vertical" margin={{ top: 8, right: 20, left: 8, bottom: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+            <XAxis
+              type="number"
+              tick={{ fontSize: 10, fill: '#64748B' }}
+              tickFormatter={(v: number) => formatAxisTick(v, spec.unit)}
+            />
+            <YAxis
+              type="category"
+              dataKey="name"
+              width={108}
+              tick={{ fontSize: 10, fill: '#64748B' }}
+            />
+            {commonTooltip}
+            {spec.series.length > 1 && <Legend wrapperStyle={{ fontSize: '11px' }} />}
+            {spec.series.map((s, idx) => (
+              <Bar
+                key={s.key}
+                dataKey={s.key}
+                name={s.label}
+                fill={s.color || CHART_PALETTE[idx % CHART_PALETTE.length]}
+                radius={[0, 4, 4, 0]}
+                maxBarSize={24}
+              />
+            ))}
+          </BarChart>
         </ResponsiveContainer>
       </div>
     );
@@ -445,6 +837,10 @@ export function DynamicChartRenderer({
   const [showTable, setShowTable] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const chartBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setActiveType(spec.chart_type);
+  }, [spec.id, spec.chart_type]);
 
   const switchable = useMemo(() => getSwitchableTypes(spec), [spec]);
 

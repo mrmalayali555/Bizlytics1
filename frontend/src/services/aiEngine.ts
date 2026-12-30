@@ -439,11 +439,44 @@ export async function runGroundedBiChat(input: {
 
   // Phase 1: Deterministic intent baseline (handles follow-ups & guarantees safe fallback plan)
   onProgress?.({ stage: 'planning', message: 'Understanding question and conversation context...' });
-  const baselinePlan = parseNaturalLanguageQuery(question, dataset, context);
+  let baselinePlan = parseNaturalLanguageQuery(question, dataset, context);
   const compareDs = compareDatasetId ? getDatasetById(compareDatasetId) : null;
   if (compareDs && compareDs.id !== dataset.id && /\b(compare.*dataset|compare.*database|vs uploaded|vs database|combined)\b/i.test(question)) {
     baselinePlan.operation = 'dataset_compare';
     baselinePlan.compareDatasetId = compareDs.id;
+  }
+
+  // Phase 1b: If the deterministic parser fell back to dataset_overview AND a live AI model is configured,
+  // ask the LLM to classify the user's question into a safe validated AnalyticalQueryPlan (NO raw SQL!).
+  if (baselinePlan.operation === 'dataset_overview') {
+    const cfg = readActiveAiConfig();
+    if (cfg.hasClientKey) {
+      onProgress?.({ stage: 'planning', message: 'Planning query with AI model...' });
+      const planRes = await callRealAiModel({
+        jsonMode: true,
+        system: `Convert the user's business analytics question into a JSON AnalyticalQueryPlan.
+Return ONLY valid JSON with optional fields:
+- operation: one of ["sales_comparison","product_ranking","product_detail","product_compare","time_series","weekday_vs_weekend","category_breakdown","customer_patterns","inventory_health","anomaly_detection","distribution","scatter_analysis","heatmap_analysis","dataset_overview","advisor_audit","high_margin_low_sales","declining_products","busiest_periods","highest_revenue_day","average_daily_revenue","total_profit"]
+- metric: one of ["revenue","profit","orders","quantity","margin_pct","avg_order_value"]
+- weekdays: optional string[] e.g. ["Monday"] or ["Monday","Tuesday"]
+- years: optional number[] e.g. [2025, 2026]
+- granularity: optional "daily" | "weekly" | "monthly" | "weekday"
+- requestedChartType: optional one of ["bar","horizontal_bar","grouped_bar","stacked_bar","line","area","pie","donut","comparison","multi_series","radar","radial_bar","treemap","funnel","waterfall","scatter","histogram","heatmap"]
+- wantsChart: boolean (true if the user asks for any graph/chart/plot/visual)`,
+        messages: [{ role: 'user', content: question }],
+      });
+      if (planRes.ok) {
+        const parsed = parseJsonObject<Partial<AnalyticalQueryPlan>>(planRes.text);
+        if (parsed) {
+          const validated = validateQueryPlan(parsed, baselinePlan);
+          baselinePlan = {
+            ...validated,
+            wantsChart: Boolean(baselinePlan.wantsChart || validated.wantsChart),
+            requestedChartType: baselinePlan.requestedChartType ?? validated.requestedChartType,
+          };
+        }
+      }
+    }
   }
 
   // Phase 2: Execute deterministic analytical query engine over REAL records
@@ -491,11 +524,13 @@ export async function runGroundedBiChat(input: {
   const systemPrompt = `You are Bizlytics, a senior business intelligence analyst.
 CRITICAL GROUNDING RULES:
 1. MANDATORY OUTPUT LANGUAGE: Write your ENTIRE response strictly in ${LANG_NAMES[language] || 'English'}${language !== 'en' ? ` — native script required, EVEN IF the user question is written in English! Never respond in English` : ''}.
-2. Use ONLY the verified numbers provided inside VERIFIED_ANALYTICS_JSON below. NEVER invent, alter, estimate, or hallucinate any missing metric, date, or product.
-3. Clearly mention the data source and data period analysed.
-4. Distinguish clearly between Revenue, Profit, Margin %, Orders, and Quantity.
-5. If a requested metric is in unavailableMetrics, state plainly that it is not available in the dataset.
-6. Keep the explanation concise, clear, and actionable (1 direct answer + 2–4 concise observations, explaining the chart if present). Do NOT use raw JSON in your reply.`;
+2. The active business dataset IS ALREADY LOADED and verified calculations are inside VERIFIED_ANALYTICS_JSON below. NEVER claim the user has no dataset or ask them to upload one when VERIFIED_ANALYTICS_JSON contains facts, tables, or a chart.
+3. Use ONLY the verified numbers provided inside VERIFIED_ANALYTICS_JSON below. NEVER invent, alter, estimate, or hallucinate any missing metric, date, or product.
+4. When "chart" is present in VERIFIED_ANALYTICS_JSON, the Bizlytics UI AUTOMATICALLY renders that interactive Recharts visualization right below your reply. Supported chart types include bar, horizontal_bar, grouped_bar, stacked_bar, line, area, pie, donut, comparison, multi_series, radar, radial_bar, treemap, funnel, waterfall, scatter, histogram, and heatmap. Describe and interpret the chart concisely — NEVER say you cannot create graphs or charts.
+5. Clearly mention the data source and data period analysed.
+6. Distinguish clearly between Revenue, Profit, Margin %, Orders, Quantity, and Stock.
+7. If a requested metric is in unavailableMetrics, state plainly that only that specific metric is unavailable while still answering everything verified in VERIFIED_ANALYTICS_JSON.
+8. Keep the explanation concise, clear, and actionable (1 direct answer + 2–4 concise observations). Do NOT use raw JSON in your reply.`;
 
   const userPayload = `User Question: ${question}
 
@@ -509,6 +544,7 @@ ${JSON.stringify({
     facts: verified.facts,
     table: verified.table ? { columns: verified.table.columns, rows: verified.table.rows.slice(0, 15) } : undefined,
     chart: verified.chart ? { type: verified.chart.chart_type, title: verified.chart.title, subtitle: verified.chart.subtitle } : undefined,
+    additionalCharts: verified.secondaryCharts?.map((sc) => ({ type: sc.chart_type, title: sc.title, subtitle: sc.subtitle })),
     availableMetrics: verified.availableMetrics,
     unavailableMetrics: verified.unavailableMetrics,
     limitations: verified.limitations,

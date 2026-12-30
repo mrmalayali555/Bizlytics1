@@ -7,7 +7,12 @@ import type { InventoryProductItem } from '@contracts/types';
 import type { StoredDataset } from '@/types/bi';
 import { buildDatasetIntelligence, getWeekdayFromIso } from './datasetIntelligence';
 import { applyInventoryLedgerOverlays, readStoreLedger } from './storeLedger';
-import { deleteDatasetFromSqlite, persistDatasetToSqlite } from './sqliteApi';
+import {
+  deleteDatasetFromSqlite,
+  fetchDatasetByIdFromSqlite,
+  fetchDatasetsListFromSqlite,
+  persistDatasetToSqlite,
+} from './sqliteApi';
 
 export const APP_DATABASE_ID = 'db_malabar_fresh_mart';
 export const COMBINED_SOURCE_PREFIX = 'combined:';
@@ -96,13 +101,43 @@ async function idbDelete(id: string): Promise<void> {
 export async function hydrateDatasetStore(): Promise<void> {
   if (hydrated) return;
   if (!hydratingPromise) {
-    hydratingPromise = idbGetAll().then((rows) => {
-      if (rows.length > 0) {
-        memoryUploadedDatasets = rows.sort((a, b) => b.uploadedAtIso.localeCompare(a.uploadedAtIso));
-      }
-      hydrated = true;
-      notifyChange();
-    });
+    hydratingPromise = idbGetAll()
+      .then(async (rows) => {
+        const byId = new Map<string, StoredDataset>();
+        for (const row of rows) {
+          if (row?.id && row.id !== APP_DATABASE_ID) {
+            byId.set(row.id, row);
+          }
+        }
+
+        // Also hydrate uploaded datasets persisted in SQLite so switching origins/clearing storage preserves them
+        try {
+          const remote = await fetchDatasetsListFromSqlite();
+          if (remote.ok) {
+            const uploadedMeta = remote.datasets.filter(
+              (d) => d.sourceKind === 'uploaded' && d.id !== APP_DATABASE_ID && !byId.has(d.id)
+            );
+            const details = await Promise.all(
+              uploadedMeta.slice(0, 12).map((m) => fetchDatasetByIdFromSqlite(m.id))
+            );
+            for (const det of details) {
+              if (det.ok && det.dataset?.id) {
+                byId.set(det.dataset.id, det.dataset);
+              }
+            }
+          }
+        } catch {
+          // ignore if SQLite server is offline
+        }
+
+        if (byId.size > 0) {
+          memoryUploadedDatasets = Array.from(byId.values()).sort((a, b) =>
+            b.uploadedAtIso.localeCompare(a.uploadedAtIso)
+          );
+        }
+        hydrated = true;
+        notifyChange();
+      });
   }
   await hydratingPromise;
 }
@@ -248,6 +283,29 @@ export function getApplicationDatabaseDataset(): StoredDataset {
     0
   );
 
+  const yoySummary = {
+    currentYear: 2026,
+    previousYear: 2025,
+    currentSalesInr: annualData.annual_summary.net_sales_inr,
+    previousSalesInr: annualData.annual_summary.prev_year_net_sales_inr,
+    salesGrowthPct: annualData.annual_summary.yoy_sales_growth_pct,
+    currentOrders: annualData.annual_summary.total_bills_count,
+    previousOrders: annualData.annual_summary.prev_year_bills_count,
+    trafficGrowthPct: annualData.annual_summary.yoy_traffic_growth_pct,
+  };
+
+  const yoyMonthlySeries = annualData.monthly_series.map((m) => ({
+    month_key: m.month_key,
+    month_label: m.month_label,
+    current_sales_inr: m.net_sales_inr,
+    prev_year_sales_inr: m.prev_year_sales_inr,
+    current_profit_inr: m.gross_profit_inr,
+    current_orders: m.bills_count,
+    prev_year_orders: m.prev_year_bills_count,
+    yoy_sales_pct: m.yoy_sales_pct,
+    festival_highlight: m.festival_highlight,
+  }));
+
   const ds: StoredDataset = {
     id: APP_DATABASE_ID,
     name: 'App Database — Malabar Fresh Mart (365D)',
@@ -277,6 +335,8 @@ export function getApplicationDatabaseDataset(): StoredDataset {
     },
     rows: normalizedDaily,
     dailySeries,
+    yoySummary,
+    yoyMonthlySeries,
     productCatalog,
     batches: inventoryData.expiring_batches.map((b) => ({
       batch_no: b.batch_no,

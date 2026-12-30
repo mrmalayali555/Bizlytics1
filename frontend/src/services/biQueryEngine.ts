@@ -340,9 +340,15 @@ export function parseNaturalLanguageQuery(
   ds: StoredDataset,
   context?: ConversationContextState
 ): AnalyticalQueryPlan {
-  const q = question.toLowerCase().trim();
-  const explicitChart = detectRequestedChartType(question);
-  const wantsChart = userAskedForChart(question);
+  // Normalize common shorthand ("b/w", "bw", "betw") so year/date comparisons parse reliably
+  const normalizedQ = question
+    .replace(/\bb\s*\/\s*w\b/gi, 'between')
+    .replace(/\bb\.w\.?\b/gi, 'between')
+    .replace(/\b(bw|betw)\b/gi, 'between')
+    .trim();
+  const q = normalizedQ.toLowerCase();
+  const explicitChart = detectRequestedChartType(normalizedQ);
+  const wantsChart = userAskedForChart(normalizedQ);
 
   // Metric detection
   let metric: MetricField = 'revenue';
@@ -362,16 +368,23 @@ export function parseNaturalLanguageQuery(
     metric = 'avg_order_value';
   }
 
-  // Follow-up detection ("what about previous week?", "same for last month?", "and profit?", "show as line chart")
+  // Follow-up detection ("what about previous week?", "same for last month?", "and profit?", "show as line chart", "make a graph")
   const isFollowUpPrevWeek = /\b(previous week|week before|last week|prior week)\b/.test(q) &&
     /\b(what about|how about|same|compare|and |then |earlier)\b/.test(q);
-  const isChartOnlyFollowUp = Boolean(explicitChart) && q.split(/\s+/).length <= 8 &&
-    /\b(as a|as |in a|show that|make it|switch to|change to|plot that|turn into)\b/.test(q);
+  const isChartOnlyFollowUp =
+    wantsChart &&
+    q.split(/\s+/).length <= 8 &&
+    (Boolean(explicitChart) || /\b(graph|chart|plot|visual|visualize|visualise)\b/.test(q)) &&
+    !/\b(20\d{2}|yesterday|today|month|week|product|category|customer|stock|inventory|weekday|weekend|anomaly|profit|margin|top\s+\d+|highest|busiest|average)\b/.test(q);
   const isSecondHighestFollowUp = /\b(second[- ]highest|2nd highest|runner[- ]up|next highest)\b/.test(q);
   const isMetricOnlyFollowUp = /^(and |what about |now show |show )(profit|revenue|margin|orders|quantity)\??$/.test(q);
 
-  if (context?.lastPlan && isChartOnlyFollowUp && explicitChart) {
-    return { ...context.lastPlan, requestedChartType: explicitChart, wantsChart: true };
+  if (context?.lastPlan && isChartOnlyFollowUp) {
+    return {
+      ...context.lastPlan,
+      requestedChartType: explicitChart ?? context.lastChartType ?? undefined,
+      wantsChart: true,
+    };
   }
 
   if (context?.lastPlan && isMetricOnlyFollowUp) {
@@ -419,7 +432,7 @@ export function parseNaturalLanguageQuery(
   }
 
   // Extract explicit YYYY-MM-DD dates
-  const explicitDates = question.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [];
+  const explicitDates = normalizedQ.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [];
   if (explicitDates.length >= 2) {
     return {
       operation: 'sales_comparison',
@@ -428,22 +441,79 @@ export function parseNaturalLanguageQuery(
       primaryRange: { start: explicitDates[0]!, end: explicitDates[0]!, label: explicitDates[0]! },
       comparisonRange: { start: explicitDates[1]!, end: explicitDates[1]!, label: explicitDates[1]! },
       requestedChartType: explicitChart,
-      wantsChart: wantsChart || true,
+      wantsChart: true,
       includeComparison: true,
     };
   }
 
-  // Extract two weekdays (e.g. "Compare sales between Monday and Tuesday")
-  const mentionedWeekdays = WEEKDAYS.filter((wd) => q.includes(wd.toLowerCase()));
-  if (mentionedWeekdays.length >= 2 && /\b(compare|between|vs|versus|more than|difference)\b/.test(q)) {
+  // Extract bare 4-digit year comparisons (e.g. "compare sales b/w 2025 and 2026", "stock 2025 vs 2026")
+  const yearMatches = Array.from(
+    new Set(
+      (normalizedQ.match(/\b(20\d{2})\b/g) || []).map((y) => Number(y))
+    )
+  ).sort((a, b) => a - b);
+  if (yearMatches.length >= 2) {
+    const mentionsStock = /\b(stock|inventory|shelf|warehouse|opening stock|closing stock)\b/.test(q);
+    return {
+      operation: 'sales_comparison',
+      metric,
+      secondaryMetric,
+      years: yearMatches.slice(0, 2),
+      yearStockQuery: mentionsStock,
+      requestedChartType: explicitChart,
+      wantsChart: true,
+      includeComparison: true,
+    };
+  }
+
+  // Extract weekdays (single OR pair! e.g. "graph on sales on monday", "Compare sales between Monday and Tuesday")
+  const mentionedWeekdays = WEEKDAYS.filter((wd) =>
+    new RegExp(`\\b${wd.toLowerCase()}s?\\b`, 'i').test(q)
+  );
+  // Check safe 3-letter abbreviations only when no full weekday matched
+  const ABBREV_WEEKDAYS: Array<[RegExp, string]> = [
+    [/\b(on|for|every|each)\s+mon\b/i, 'Monday'],
+    [/\b(on|for|every|each)\s+tue(?:s)?\b/i, 'Tuesday'],
+    [/\b(on|for|every|each)\s+wed\b/i, 'Wednesday'],
+    [/\b(on|for|every|each)\s+thu(?:rs)?\b/i, 'Thursday'],
+    [/\b(on|for|every|each)\s+fri\b/i, 'Friday'],
+    [/\b(on|for|every|each)\s+sat\b/i, 'Saturday'],
+    [/\b(on|for|every|each)\s+sun\b/i, 'Sunday'],
+  ];
+  if (mentionedWeekdays.length === 0) {
+    for (const [re, name] of ABBREV_WEEKDAYS) {
+      if (re.test(q) && !mentionedWeekdays.includes(name)) mentionedWeekdays.push(name);
+    }
+  }
+
+  if (mentionedWeekdays.length >= 2) {
     return {
       operation: 'sales_comparison',
       metric,
       secondaryMetric,
       weekdays: mentionedWeekdays.slice(0, 2),
       requestedChartType: explicitChart,
-      wantsChart: wantsChart || true,
+      wantsChart: true,
       includeComparison: true,
+    };
+  }
+
+  // Single-weekday breakdown & chart (e.g. "graph on sales on monday", "every friday revenue", "sunday sales")
+  const singleYearRange: DateRangeFilter | undefined =
+    yearMatches.length === 1
+      ? { start: `${yearMatches[0]}-01-01`, end: `${yearMatches[0]}-12-31`, label: String(yearMatches[0]) }
+      : undefined;
+
+  if (mentionedWeekdays.length === 1 && !/\b(weekday.*weekend|weekend.*weekday)\b/.test(q)) {
+    return {
+      operation: 'time_series',
+      metric,
+      secondaryMetric,
+      weekdays: mentionedWeekdays.slice(0, 1),
+      primaryRange: singleYearRange,
+      granularity: 'daily',
+      requestedChartType: explicitChart,
+      wantsChart: true,
     };
   }
 
@@ -488,7 +558,7 @@ export function parseNaturalLanguageQuery(
       operation: 'weekday_vs_weekend',
       metric,
       secondaryMetric,
-      requestedChartType: explicitChart || 'grouped_bar',
+      requestedChartType: explicitChart || 'comparison',
       wantsChart: true,
     };
   }
@@ -569,7 +639,7 @@ export function parseNaturalLanguageQuery(
   }
 
   // Product A vs Product B comparison
-  const vsMatch = question.match(/compare\s+(?:the\s+)?(?:sales\s+of\s+)?(.+?)\s+(?:and|vs\.?|versus|with)\s+(.+?)(?:\?|$)/i);
+  const vsMatch = normalizedQ.match(/compare\s+(?:the\s+)?(?:sales\s+of\s+)?(.+?)\s+(?:and|vs\.?|versus|with)\s+(.+?)(?:\?|$)/i);
   if (vsMatch) {
     const allProds = getProductBuckets(ds);
     const matched = matchProducts(allProds, [vsMatch[1], vsMatch[2]]);
@@ -687,6 +757,79 @@ export function parseNaturalLanguageQuery(
         products: [matched[0].name],
         requestedChartType: explicitChart,
         wantsChart,
+      };
+    }
+  }
+
+  // Explicit chart-shape routing when user requests a specific visualization without a narrower question
+  if (explicitChart === 'waterfall' && !/\b(product|category|customer|stock)\b/.test(q) && ds.hasMetric.date && ds.hasMetric.revenue) {
+    return {
+      operation: 'time_series',
+      metric,
+      periodPreset: 'last_365d',
+      granularity: 'monthly',
+      requestedChartType: 'waterfall',
+      wantsChart: true,
+    };
+  }
+  if (
+    (explicitChart === 'radar' || explicitChart === 'radial_bar' || explicitChart === 'treemap' || explicitChart === 'funnel') &&
+    !/\b(product|item|sku|daily|monthly|year|week|customer)\b/.test(q) &&
+    ds.hasMetric.category &&
+    ds.hasMetric.revenue
+  ) {
+    return {
+      operation: 'category_breakdown',
+      metric,
+      requestedChartType: explicitChart,
+      wantsChart: true,
+    };
+  }
+  if (
+    (explicitChart === 'horizontal_bar' || explicitChart === 'funnel' || explicitChart === 'radial_bar' || explicitChart === 'treemap') &&
+    !/\b(category|daily|monthly|year|week|customer)\b/.test(q) &&
+    ds.hasMetric.product &&
+    ds.hasMetric.revenue
+  ) {
+    return {
+      operation: 'product_ranking',
+      metric,
+      limit: 10,
+      sortOrder: 'desc',
+      requestedChartType: explicitChart,
+      wantsChart: true,
+    };
+  }
+
+  // Generic explicit chart request (e.g., "make a graph", "create a chart", "draw a line graph")
+  if (wantsChart) {
+    if (ds.hasMetric.date && ds.hasMetric.revenue) {
+      return {
+        operation: 'time_series',
+        metric,
+        secondaryMetric: secondaryMetric ?? (ds.hasMetric.profit && metric === 'revenue' ? 'profit' : undefined),
+        periodPreset: q.includes('year') || q.includes('annual') || q.includes('month') ? 'last_365d' : q.includes('90') ? 'last_90d' : 'last_30d',
+        granularity: q.includes('year') || q.includes('annual') || q.includes('month') ? 'monthly' : 'daily',
+        requestedChartType: explicitChart || (ds.hasMetric.profit && metric === 'revenue' ? 'multi_series' : 'line'),
+        wantsChart: true,
+      };
+    }
+    if (ds.hasMetric.product && ds.hasMetric.revenue) {
+      return {
+        operation: 'product_ranking',
+        metric,
+        limit: 10,
+        sortOrder: 'desc',
+        requestedChartType: explicitChart || 'bar',
+        wantsChart: true,
+      };
+    }
+    if (ds.hasMetric.category && ds.hasMetric.revenue) {
+      return {
+        operation: 'category_breakdown',
+        metric,
+        requestedChartType: explicitChart || 'bar',
+        wantsChart: true,
       };
     }
   }
@@ -955,8 +1098,11 @@ export function executeAnalyticalQuery(
     return execCategoryBreakdown(plan, products, sourceLabel, fullPeriodLabel, available, unavailable, limitations, attachMeta);
   }
 
-  // 14) Time Series
+  // 14) Time Series (or Single-Weekday filtered breakdown & graph!)
   if (plan.operation === 'time_series') {
+    if (plan.weekdays && plan.weekdays.length === 1) {
+      return execSingleWeekday(plan, daily, sourceLabel, fullPeriodLabel, available, unavailable, limitations, attachMeta);
+    }
     return execTimeSeries(plan, daily, sourceLabel, fullPeriodLabel, available, unavailable, limitations, attachMeta);
   }
 
@@ -995,6 +1141,9 @@ export function executeAnalyticalQuery(
     const recs = runAdvisorAudit(ds);
     const revTotal = daily.reduce((s, d) => s + d.revenue, 0);
     const profTotal = daily.reduce((s, d) => s + d.profit, 0);
+    const chart = plan.wantsChart
+      ? buildFallbackChart(ds, plan, daily, products, attachMeta, fullPeriodLabel)
+      : undefined;
     return {
       operation: 'advisor_audit',
       success: true,
@@ -1014,6 +1163,7 @@ export function executeAnalyticalQuery(
         columns: ['Area', 'Priority', 'Recommendation', 'Evidence'],
         rows: recs.map((r) => [r.area, r.priority.toUpperCase(), r.title, r.observedEvidence]),
       },
+      chart,
       resolvedPlan: plan,
     };
   }
@@ -1031,6 +1181,10 @@ export function executeAnalyticalQuery(
     { label: 'Quality Score', value: `${ds.intelligence.qualityScore}/100` },
   ];
 
+  const overviewChart = plan.wantsChart
+    ? buildFallbackChart(ds, plan, daily, products, attachMeta, fullPeriodLabel)
+    : undefined;
+
   return {
     operation: 'dataset_overview',
     success: true,
@@ -1041,8 +1195,134 @@ export function executeAnalyticalQuery(
     limitations,
     summaryText: ds.intelligence.summary,
     facts,
+    chart: overviewChart,
     resolvedPlan: plan,
   };
+}
+
+function buildFallbackChart(
+  ds: StoredDataset,
+  plan: AnalyticalQueryPlan,
+  daily: DailyBucket[],
+  products: ProductBucket[],
+  attachMeta: (s: DynamicChartSpec, p: string) => DynamicChartSpec,
+  fullPeriodLabel: string
+): DynamicChartSpec | undefined {
+  const hasProfit = daily.some((d) => d.hasProfit);
+  if (daily.length >= 2) {
+    const useMonthly = daily.length > 45;
+    const chartType: DynamicChartType =
+      plan.requestedChartType || (hasProfit ? 'multi_series' : useMonthly ? 'bar' : 'line');
+
+    if (useMonthly) {
+      const byMonth = new Map<string, { revenue: number; profit: number; orders: number }>();
+      for (const d of daily) {
+        const m = d.date.slice(0, 7);
+        const cur = byMonth.get(m) || { revenue: 0, profit: 0, orders: 0 };
+        cur.revenue += d.revenue;
+        cur.profit += d.profit;
+        cur.orders += d.orders;
+        byMonth.set(m, cur);
+      }
+      const data = Array.from(byMonth.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([m, v]) => {
+          const [, mm] = m.split('-');
+          return {
+            name: `${MONTH_NAMES[Number(mm) - 1] || mm} ${m.slice(2, 4)}`,
+            revenue: Math.round(v.revenue),
+            ...(hasProfit ? { profit: Math.round(v.profit) } : {}),
+            orders: v.orders,
+          };
+        });
+      return attachMeta(
+        {
+          id: `cht_overview_${Date.now()}`,
+          chart_type: chartType,
+          title: `Monthly Revenue${hasProfit ? ' & Profit' : ''} Overview`,
+          subtitle: `${data.length} months from ${ds.name}`,
+          y_label: 'INR',
+          unit: 'INR',
+          data,
+          series: [
+            { key: 'revenue', label: 'Revenue', color: CHART_PALETTE[0], unit: 'INR', renderAs: chartType === 'multi_series' ? 'bar' : undefined },
+            ...(hasProfit && chartType !== 'pie' && chartType !== 'donut'
+              ? [{ key: 'profit', label: 'Gross Profit', color: CHART_PALETTE[1], unit: 'INR' as ChartUnit, renderAs: 'line' as const }]
+              : []),
+          ],
+        },
+        fullPeriodLabel
+      );
+    }
+
+    return attachMeta(
+      {
+        id: `cht_overview_${Date.now()}`,
+        chart_type: chartType,
+        title: `Daily Revenue${hasProfit ? ' & Profit' : ''} Overview`,
+        subtitle: `${daily.length} days from ${ds.name}`,
+        y_label: 'INR',
+        unit: 'INR',
+        data: daily.map((d) => ({
+          name: d.date.slice(5),
+          revenue: Math.round(d.revenue),
+          ...(hasProfit ? { profit: Math.round(d.profit) } : {}),
+        })),
+        series: [
+          { key: 'revenue', label: 'Revenue', color: CHART_PALETTE[0], unit: 'INR', renderAs: chartType === 'multi_series' ? 'bar' : undefined },
+          ...(hasProfit && chartType !== 'pie' && chartType !== 'donut'
+            ? [{ key: 'profit', label: 'Gross Profit', color: CHART_PALETTE[1], unit: 'INR' as ChartUnit, renderAs: 'line' as const }]
+            : []),
+        ],
+      },
+      fullPeriodLabel
+    );
+  }
+
+  if (products.length >= 1) {
+    const top = [...products].sort((a, b) => b.revenue - a.revenue).slice(0, 10);
+    return attachMeta(
+      {
+        id: `cht_overview_prod_${Date.now()}`,
+        chart_type: plan.requestedChartType || 'bar',
+        title: `Top ${top.length} Products by Revenue`,
+        subtitle: `From ${ds.name}`,
+        y_label: 'Revenue (INR)',
+        unit: 'INR',
+        data: top.map((p) => ({
+          name: p.name.length > 20 ? `${p.name.slice(0, 18)}…` : p.name,
+          revenue: Math.round(p.revenue),
+        })),
+        series: [{ key: 'revenue', label: 'Revenue', color: CHART_PALETTE[0], unit: 'INR' }],
+      },
+      fullPeriodLabel
+    );
+  }
+
+  // Last-resort numeric column bar chart straight from uploaded rows
+  const firstNumeric = ds.intelligence.columns.find((c) => c.inferredType === 'number' || c.inferredType === 'currency');
+  if (firstNumeric && ds.rows.length > 0) {
+    const labelCol = ds.intelligence.columns.find((c) => c.inferredType === 'categorical' || c.inferredType === 'date' || c.inferredType === 'text');
+    const slice = ds.rows.slice(0, 15).map((r, i) => ({
+      name: labelCol ? String(r.raw[labelCol.name] ?? `Row ${i + 1}`).slice(0, 16) : `Row ${i + 1}`,
+      value: Number(r.raw[firstNumeric.name] ?? 0) || 0,
+    }));
+    return attachMeta(
+      {
+        id: `cht_overview_raw_${Date.now()}`,
+        chart_type: plan.requestedChartType || 'bar',
+        title: `${firstNumeric.name} Overview`,
+        subtitle: `First ${slice.length} rows from ${ds.name}`,
+        y_label: firstNumeric.name,
+        unit: firstNumeric.inferredType === 'currency' ? 'INR' : 'number',
+        data: slice,
+        series: [{ key: 'value', label: firstNumeric.name, color: CHART_PALETTE[0] }],
+      },
+      fullPeriodLabel
+    );
+  }
+
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -1072,6 +1352,287 @@ function noDataResult(
   };
 }
 
+function execYearComparison(
+  plan: AnalyticalQueryPlan,
+  ds: StoredDataset,
+  daily: DailyBucket[],
+  sourceLabel: string,
+  fullPeriodLabel: string,
+  available: string[],
+  unavailable: string[],
+  limitations: string[],
+  attachMeta: (s: DynamicChartSpec, p: string) => DynamicChartSpec
+): BiQueryResult {
+  const [yearA, yearB] = [...(plan.years || [2025, 2026])].sort((a, b) => a - b);
+  const strA = String(yearA);
+  const strB = String(yearB);
+  const wantsStock = Boolean(plan.yearStockQuery);
+
+  // Check if transaction rows contain real stock snapshots across BOTH years
+  const stockRowsA = ds.rows.filter((r) => r.date?.startsWith(strA) && r.stock !== null);
+  const stockRowsB = ds.rows.filter((r) => r.date?.startsWith(strB) && r.stock !== null);
+  const hasBothYearsStock = stockRowsA.length > 0 && stockRowsB.length > 0;
+
+  // Check if daily transaction/ledger rows contain meaningful records in both years
+  const dailyA = daily.filter((d) => d.date.startsWith(strA));
+  const dailyB = daily.filter((d) => d.date.startsWith(strB));
+
+  // Case 1: Uploaded dataset (or custom DB) with real stock records in both years
+  if (wantsStock && hasBothYearsStock) {
+    const avgStockA = stockRowsA.reduce((s, r) => s + (r.stock || 0), 0) / stockRowsA.length;
+    const avgStockB = stockRowsB.reduce((s, r) => s + (r.stock || 0), 0) / stockRowsB.length;
+    const lastStockA = stockRowsA[stockRowsA.length - 1].stock || 0;
+    const lastStockB = stockRowsB[stockRowsB.length - 1].stock || 0;
+    const pct = avgStockA > 0 ? ((avgStockB - avgStockA) / avgStockA) * 100 : 0;
+
+    const chart = attachMeta(
+      {
+        id: `cht_yoy_stock_${Date.now()}`,
+        chart_type: plan.requestedChartType || 'grouped_bar',
+        title: `Stock Comparison: ${yearA} vs ${yearB}`,
+        subtitle: `Average recorded stock changed ${fmtPct(pct)}`,
+        y_label: 'Stock Units',
+        unit: 'units',
+        data: [
+          { name: 'Avg Recorded Stock', [strA]: Math.round(avgStockA), [strB]: Math.round(avgStockB) },
+          { name: 'Latest Recorded Stock', [strA]: Math.round(lastStockA), [strB]: Math.round(lastStockB) },
+        ],
+        series: [
+          { key: strA, label: `${yearA} Stock`, color: '#94A3B8', unit: 'units' },
+          { key: strB, label: `${yearB} Stock`, color: CHART_PALETTE[0], unit: 'units' },
+        ],
+      },
+      `${yearA} vs ${yearB}`
+    );
+
+    return {
+      operation: 'sales_comparison',
+      success: true,
+      dataSource: sourceLabel,
+      dataPeriod: `${yearA} vs ${yearB}`,
+      availableMetrics: available,
+      unavailableMetrics: unavailable,
+      limitations,
+      summaryText: `Stock levels changed ${fmtPct(pct)} from ${yearA} (avg ${avgStockA.toFixed(1)} units across ${stockRowsA.length} records) to ${yearB} (avg ${avgStockB.toFixed(1)} units across ${stockRowsB.length} records).`,
+      facts: [
+        { label: `${yearA} Avg Stock`, value: `${avgStockA.toFixed(1)} units`, rawValue: avgStockA, unit: 'units' },
+        { label: `${yearB} Avg Stock`, value: `${avgStockB.toFixed(1)} units`, rawValue: avgStockB, unit: 'units', delta: fmtPct(pct) },
+        { label: `${yearA} Closing`, value: `${lastStockA.toFixed(1)} units`, rawValue: lastStockA, unit: 'units' },
+        { label: `${yearB} Closing`, value: `${lastStockB.toFixed(1)} units`, rawValue: lastStockB, unit: 'units' },
+      ],
+      chart,
+      resolvedPlan: plan,
+    };
+  }
+
+  // Case 2: Dataset has authoritative Year-over-Year summary/monthly series (e.g. App Database 2025 vs 2026)
+  if (
+    ds.yoySummary &&
+    ds.yoyMonthlySeries &&
+    ds.yoyMonthlySeries.length > 0 &&
+    ((ds.yoySummary.previousYear === yearA && ds.yoySummary.currentYear === yearB) ||
+      (ds.yoySummary.previousYear === yearB && ds.yoySummary.currentYear === yearA))
+  ) {
+    const yoy = ds.yoySummary;
+    const months = ds.yoyMonthlySeries;
+    const deltaSales = yoy.currentSalesInr - yoy.previousSalesInr;
+    const deltaOrders = yoy.currentOrders - yoy.previousOrders;
+    const chartType: DynamicChartType = plan.requestedChartType || 'grouped_bar';
+
+    const salesChart = attachMeta(
+      {
+        id: `cht_yoy_${yearA}_${yearB}_${Date.now()}`,
+        chart_type: chartType,
+        title: `Monthly Sales Comparison: ${yoy.previousYear} vs ${yoy.currentYear}`,
+        subtitle: `Annual Sales: ${fmtInr(yoy.previousSalesInr)} → ${fmtInr(yoy.currentSalesInr)} (${fmtPct(yoy.salesGrowthPct)})`,
+        y_label: 'Sales (INR)',
+        unit: 'INR',
+        data: months.map((m) => ({
+          name: m.month_label,
+          [String(yoy.previousYear)]: Math.round(m.prev_year_sales_inr),
+          [String(yoy.currentYear)]: Math.round(m.current_sales_inr),
+          growth_pct: m.yoy_sales_pct,
+        })),
+        series: [
+          { key: String(yoy.previousYear), label: `${yoy.previousYear} Sales`, color: '#94A3B8', unit: 'INR', renderAs: chartType === 'comparison' ? 'line' : 'bar' },
+          { key: String(yoy.currentYear), label: `${yoy.currentYear} Sales`, color: CHART_PALETTE[0], unit: 'INR', renderAs: 'bar' },
+        ],
+        insight: `Every month in ${yoy.currentYear} outperformed ${yoy.previousYear}. Highest month was ${
+          [...months].sort((a, b) => b.current_sales_inr - a.current_sales_inr)[0].month_label
+        } (${fmtInr([...months].sort((a, b) => b.current_sales_inr - a.current_sales_inr)[0].current_sales_inr)}).`,
+      },
+      `Full Year ${yoy.previousYear} vs ${yoy.currentYear}`
+    );
+
+    const secondaryCharts: DynamicChartSpec[] = [];
+    const extraUnavailable = [...unavailable];
+    const extraLimitations = [...limitations];
+
+    if (wantsStock && ds.productCatalog && ds.productCatalog.length > 0) {
+      extraUnavailable.push(`Historical ${yoy.previousYear} vs ${yoy.currentYear} year-end stock snapshots`);
+      extraLimitations.push(
+        `Historical daily stock snapshots for ${yoy.previousYear} vs ${yoy.currentYear} are not stored in the database; showing live current stock status alongside the verified ${yoy.previousYear} vs ${yoy.currentYear} sales comparison.`
+      );
+      const lowStock = [...ds.productCatalog]
+        .sort((a, b) => a.days_of_cover - b.days_of_cover)
+        .slice(0, 10);
+      secondaryCharts.push(
+        attachMeta(
+          {
+            id: `cht_cur_stock_${Date.now()}`,
+            chart_type: 'bar',
+            title: 'Current Lowest Stock Cover (Top 10 Urgent SKUs)',
+            subtitle: `Live stock across ${ds.productCatalog.length} SKUs (historical ${yoy.previousYear} stock not recorded)`,
+            y_label: 'Days of Cover',
+            unit: 'days',
+            data: lowStock.map((p) => ({
+              name: p.name.length > 18 ? `${p.name.slice(0, 16)}…` : p.name,
+              days_cover: p.days_of_cover,
+            })),
+            series: [{ key: 'days_cover', label: 'Days of Cover', color: '#D97706', unit: 'days' }],
+          },
+          'Current Live Snapshot'
+        )
+      );
+    }
+
+    const totalStockVal = ds.productCatalog?.reduce((s, p) => s + p.stock_valuation_inr, 0) || 0;
+    const summaryText = wantsStock
+      ? `Your active database DOES have full ${yoy.previousYear} vs ${yoy.currentYear} sales & order comparisons (${fmtInr(yoy.previousSalesInr)} vs ${fmtInr(yoy.currentSalesInr)}, ${fmtPct(yoy.salesGrowthPct)} YoY; orders ${yoy.previousOrders.toLocaleString('en-IN')} → ${yoy.currentOrders.toLocaleString('en-IN')}, ${fmtPct(yoy.trafficGrowthPct)}). Note: historical ${yoy.previousYear} stock snapshots are not recorded — current live stock valuation across ${ds.productCatalog?.length || 0} SKUs is ${fmtInr(totalStockVal)}.`
+      : `Comparing ${yoy.previousYear} vs ${yoy.currentYear}: sales increased ${fmtPct(yoy.salesGrowthPct)} from ${fmtInr(yoy.previousSalesInr)} to ${fmtInr(yoy.currentSalesInr)} (${deltaSales >= 0 ? '+' : ''}${fmtInr(deltaSales)}). Orders/bills rose ${fmtPct(yoy.trafficGrowthPct)} from ${yoy.previousOrders.toLocaleString('en-IN')} to ${yoy.currentOrders.toLocaleString('en-IN')} (${deltaOrders >= 0 ? '+' : ''}${deltaOrders.toLocaleString('en-IN')}).`;
+
+    return {
+      operation: 'sales_comparison',
+      success: true,
+      dataSource: sourceLabel,
+      dataPeriod: `Full Year ${yoy.previousYear} vs ${yoy.currentYear}`,
+      availableMetrics: available,
+      unavailableMetrics: extraUnavailable,
+      limitations: extraLimitations,
+      summaryText,
+      facts: [
+        { label: `${yoy.previousYear} Sales`, value: fmtInr(yoy.previousSalesInr), rawValue: yoy.previousSalesInr, unit: 'INR' },
+        { label: `${yoy.currentYear} Sales`, value: fmtInr(yoy.currentSalesInr), rawValue: yoy.currentSalesInr, unit: 'INR', delta: fmtPct(yoy.salesGrowthPct) },
+        { label: `${yoy.previousYear} Orders`, value: yoy.previousOrders.toLocaleString('en-IN'), rawValue: yoy.previousOrders, unit: 'orders' },
+        { label: `${yoy.currentYear} Orders`, value: yoy.currentOrders.toLocaleString('en-IN'), rawValue: yoy.currentOrders, unit: 'orders', delta: fmtPct(yoy.trafficGrowthPct) },
+        ...(wantsStock && totalStockVal > 0
+          ? [{ label: 'Current Stock Value', value: fmtInr(totalStockVal), rawValue: totalStockVal, unit: 'INR' as ChartUnit }]
+          : []),
+      ],
+      table: {
+        columns: ['Month', `${yoy.previousYear} Sales`, `${yoy.currentYear} Sales`, 'YoY %', `${yoy.previousYear} Orders`, `${yoy.currentYear} Orders`],
+        rows: months.map((m) => [
+          m.festival_highlight ? `${m.month_label} (${m.festival_highlight})` : m.month_label,
+          fmtInr(m.prev_year_sales_inr),
+          fmtInr(m.current_sales_inr),
+          fmtPct(m.yoy_sales_pct),
+          m.prev_year_orders.toLocaleString('en-IN'),
+          m.current_orders.toLocaleString('en-IN'),
+        ]),
+      },
+      chart: salesChart,
+      secondaryCharts: secondaryCharts.length ? secondaryCharts : undefined,
+      resolvedPlan: plan,
+    };
+  }
+
+  // Case 3: Uploaded or custom dataset with daily rows in both years
+  if (dailyA.length > 0 && dailyB.length > 0) {
+    const revA = dailyA.reduce((s, d) => s + d.revenue, 0);
+    const revB = dailyB.reduce((s, d) => s + d.revenue, 0);
+    const ordA = dailyA.reduce((s, d) => s + d.orders, 0);
+    const ordB = dailyB.reduce((s, d) => s + d.orders, 0);
+    const profA = dailyA.reduce((s, d) => s + d.profit, 0);
+    const profB = dailyB.reduce((s, d) => s + d.profit, 0);
+    const pct = revA > 0 ? ((revB - revA) / revA) * 100 : 0;
+
+    const byMonth = new Map<string, { a: number; b: number }>();
+    dailyA.forEach((d) => {
+      const mm = d.date.slice(5, 7);
+      const cur = byMonth.get(mm) || { a: 0, b: 0 };
+      cur.a += d.revenue;
+      byMonth.set(mm, cur);
+    });
+    dailyB.forEach((d) => {
+      const mm = d.date.slice(5, 7);
+      const cur = byMonth.get(mm) || { a: 0, b: 0 };
+      cur.b += d.revenue;
+      byMonth.set(mm, cur);
+    });
+
+    const chart = attachMeta(
+      {
+        id: `cht_yoy_up_${Date.now()}`,
+        chart_type: plan.requestedChartType || 'grouped_bar',
+        title: `Revenue Comparison: ${yearA} vs ${yearB}`,
+        subtitle: `${dailyA.length} days in ${yearA} vs ${dailyB.length} days in ${yearB} (${fmtPct(pct)})`,
+        y_label: 'Revenue (INR)',
+        unit: 'INR',
+        data: Array.from(byMonth.entries())
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([mm, v]) => ({
+            name: MONTH_NAMES[Number(mm) - 1] || mm,
+            [strA]: Math.round(v.a),
+            [strB]: Math.round(v.b),
+          })),
+        series: [
+          { key: strA, label: `${yearA} Revenue`, color: '#94A3B8', unit: 'INR' },
+          { key: strB, label: `${yearB} Revenue`, color: CHART_PALETTE[0], unit: 'INR' },
+        ],
+      },
+      `${yearA} vs ${yearB}`
+    );
+
+    const extraNotes = [...limitations];
+    if (dailyA.length < 30 || dailyB.length < 30) {
+      extraNotes.push(`Note: uneven coverage (${yearA}: ${dailyA.length} day(s), ${yearB}: ${dailyB.length} day(s)).`);
+    }
+    if (wantsStock && !hasBothYearsStock) {
+      extraNotes.push(`Historical stock snapshots for both ${yearA} and ${yearB} are unavailable; showing revenue comparison instead.`);
+    }
+
+    return {
+      operation: 'sales_comparison',
+      success: true,
+      dataSource: sourceLabel,
+      dataPeriod: `${yearA} (${dailyA.length}d) vs ${yearB} (${dailyB.length}d)`,
+      availableMetrics: available,
+      unavailableMetrics: wantsStock && !hasBothYearsStock ? [...unavailable, `Stock snapshots (${yearA} vs ${yearB})`] : unavailable,
+      limitations: extraNotes,
+      summaryText: `${yearB} generated ${fmtInr(revB)} across ${dailyB.length} recorded day(s) vs ${yearA} ${fmtInr(revA)} across ${dailyA.length} recorded day(s) (${fmtPct(pct)} change).`,
+      facts: [
+        { label: `${yearA} Revenue (${dailyA.length}d)`, value: fmtInr(revA), rawValue: revA, unit: 'INR' },
+        { label: `${yearB} Revenue (${dailyB.length}d)`, value: fmtInr(revB), rawValue: revB, unit: 'INR', delta: fmtPct(pct) },
+        { label: 'Orders (A → B)', value: `${ordA.toLocaleString('en-IN')} → ${ordB.toLocaleString('en-IN')}` },
+        ...(ds.hasMetric.profit ? [{ label: 'Profit (A → B)', value: `${fmtInr(profA)} → ${fmtInr(profB)}` }] : []),
+      ],
+      chart,
+      resolvedPlan: plan,
+    };
+  }
+
+  // Case 4: One of the years truly isn't present in this uploaded dataset — stay honest & show real available chart!
+  const availableYears = Array.from(new Set(daily.map((d) => d.date.slice(0, 4)))).sort();
+  const fallbackChart = buildFallbackChart(ds, plan, daily, [], attachMeta, fullPeriodLabel);
+  return {
+    operation: 'sales_comparison',
+    success: false,
+    dataSource: sourceLabel,
+    dataPeriod: fullPeriodLabel,
+    availableMetrics: available,
+    unavailableMetrics: [...unavailable, `${dailyA.length === 0 ? yearA : yearB} records`],
+    limitations,
+    summaryText: `Dataset "${ds.name}" IS loaded (${fullPeriodLabel}), covering year(s): ${availableYears.join(', ') || 'none'}. It does not contain records for both ${yearA} and ${yearB} (${yearA}: ${dailyA.length} day(s), ${yearB}: ${dailyB.length} day(s)). Showing chart of the available data instead.`,
+    facts: [
+      { label: 'Years Present', value: availableYears.join(', ') || 'None' },
+      { label: `${yearA} Days`, value: `${dailyA.length}` },
+      { label: `${yearB} Days`, value: `${dailyB.length}` },
+    ],
+    chart: fallbackChart,
+    resolvedPlan: plan,
+  };
+}
+
 function execSalesComparison(
   plan: AnalyticalQueryPlan,
   ds: StoredDataset,
@@ -1083,6 +1644,9 @@ function execSalesComparison(
   limitations: string[],
   attachMeta: (s: DynamicChartSpec, p: string) => DynamicChartSpec
 ): BiQueryResult {
+  if (plan.years && plan.years.length >= 2) {
+    return execYearComparison(plan, ds, daily, sourceLabel, fullPeriodLabel, available, unavailable, limitations, attachMeta);
+  }
   if (daily.length < 2) {
     return noDataResult(plan, sourceLabel, fullPeriodLabel, 'At least 2 dated periods are required to compare sales.', available, unavailable, limitations);
   }
@@ -1183,7 +1747,7 @@ function execSalesComparison(
       ? attachMeta(
           {
             id: `cht_cmp_overlay_${Date.now()}`,
-            chart_type: 'comparison',
+            chart_type: plan.requestedChartType || 'comparison',
             title: `Day-by-Day ${metricLabel(metric)}: ${labelB} vs ${labelA}`,
             subtitle: `Change: ${fmtPct(pct)} (${delta >= 0 ? '+' : ''}${formatChartValue(delta, unit)})`,
             y_label: metricLabel(metric),
@@ -1834,7 +2398,7 @@ function execWeekdayVsWeekend(
   const chart = attachMeta(
     {
       id: `cht_wknd_${Date.now()}`,
-      chart_type: plan.requestedChartType || 'grouped_bar',
+      chart_type: plan.requestedChartType || 'comparison',
       title: 'Weekday vs Weekend Average Daily Sales',
       subtitle: `Weekend revenue is ${fmtPct(lift)} vs weekday average`,
       y_label: 'Avg Daily Revenue (INR)',
@@ -1944,6 +2508,157 @@ function execBusiestPeriods(
   };
 }
 
+function execSingleWeekday(
+  plan: AnalyticalQueryPlan,
+  daily: DailyBucket[],
+  sourceLabel: string,
+  fullPeriodLabel: string,
+  available: string[],
+  unavailable: string[],
+  limitations: string[],
+  attachMeta: (s: DynamicChartSpec, p: string) => DynamicChartSpec
+): BiQueryResult {
+  const targetWd = plan.weekdays![0];
+  const targetLower = targetWd.toLowerCase();
+  const baseWindow = plan.primaryRange
+    ? daily.filter(
+        (d) =>
+          (!plan.primaryRange?.start || d.date >= plan.primaryRange.start) &&
+          (!plan.primaryRange?.end || d.date <= plan.primaryRange.end)
+      )
+    : daily;
+
+  const matched = baseWindow.filter((d) => {
+    const wd = (d.weekday || getWeekdayFromIso(d.date) || '').toLowerCase();
+    return wd === targetLower || wd.startsWith(targetLower.slice(0, 3));
+  });
+
+  if (matched.length === 0) {
+    return noDataResult(
+      plan,
+      sourceLabel,
+      fullPeriodLabel,
+      `No ${targetWd} records found inside ${plan.primaryRange?.label || fullPeriodLabel}.`,
+      available,
+      unavailable,
+      limitations
+    );
+  }
+
+  const periodLabel = `${targetWd}s (${matched[0].date} to ${matched[matched.length - 1].date})`;
+  const hasProfit = matched.some((d) => d.hasProfit);
+  const totalRev = matched.reduce((s, d) => s + d.revenue, 0);
+  const avgRev = totalRev / matched.length;
+  const totalOrd = matched.reduce((s, d) => s + d.orders, 0);
+  const avgOrd = totalOrd / matched.length;
+  const totalProf = matched.reduce((s, d) => s + d.profit, 0);
+  const overallAvg = baseWindow.length ? baseWindow.reduce((s, d) => s + d.revenue, 0) / baseWindow.length : 0;
+  const deltaVsOverall = overallAvg > 0 ? ((avgRev - overallAvg) / overallAvg) * 100 : 0;
+
+  const best = [...matched].sort((a, b) => b.revenue - a.revenue)[0];
+  const lowest = [...matched].sort((a, b) => a.revenue - b.revenue)[0];
+
+  // Plot latest 24 matching weekdays (or all if <=24) for readability
+  const chartSlice = matched.slice(-24);
+  const defaultType: DynamicChartType = plan.requestedChartType || (hasProfit ? 'multi_series' : 'bar');
+  const includeProfit =
+    hasProfit && !['pie', 'donut', 'radial_bar', 'treemap', 'funnel', 'waterfall'].includes(defaultType) &&
+    (defaultType === 'multi_series' || plan.secondaryMetric === 'profit' || plan.metric === 'profit');
+
+  const chart = attachMeta(
+    {
+      id: `cht_wd_${targetLower}_${Date.now()}`,
+      chart_type: defaultType,
+      title: `${targetWd} Sales Performance (${chartSlice.length} of ${matched.length} ${targetWd}s)`,
+      subtitle: `Avg ${fmtInr(avgRev)}/${targetWd} (${fmtPct(deltaVsOverall)} vs overall daily avg ${fmtInr(overallAvg)})`,
+      y_label: plan.metric === 'orders' ? 'Orders' : 'INR',
+      unit: plan.metric === 'orders' ? 'orders' : 'INR',
+      data: chartSlice.map((d) => ({
+        name: d.date.slice(2),
+        revenue: Math.round(d.revenue),
+        ...(hasProfit ? { profit: Math.round(d.profit) } : {}),
+        orders: d.orders,
+      })),
+      series:
+        plan.metric === 'orders'
+          ? [{ key: 'orders', label: `${targetWd} Orders`, color: CHART_PALETTE[0], unit: 'orders' }]
+          : [
+              {
+                key: 'revenue',
+                label: `${targetWd} Revenue`,
+                color: CHART_PALETTE[0],
+                unit: 'INR',
+                renderAs: defaultType === 'multi_series' ? 'bar' : undefined,
+              },
+              ...(includeProfit
+                ? [{ key: 'profit', label: `${targetWd} Profit`, color: CHART_PALETTE[1], unit: 'INR' as ChartUnit, renderAs: 'line' as const }]
+                : []),
+            ],
+      insight: `Peak ${targetWd}: ${best.date} (${fmtInr(best.revenue)}). Lowest ${targetWd}: ${lowest.date} (${fmtInr(lowest.revenue)}).`,
+    },
+    periodLabel
+  );
+
+  // Secondary chart: Target weekday vs all 7 days of the week
+  const byWd = new Map<string, { days: number; rev: number }>();
+  baseWindow.forEach((d) => {
+    const wd = d.weekday || getWeekdayFromIso(d.date) || '';
+    const fullWd = WEEKDAYS.find((w) => w.toLowerCase().startsWith(wd.toLowerCase().slice(0, 3))) || wd;
+    if (!fullWd) return;
+    const cur = byWd.get(fullWd) || { days: 0, rev: 0 };
+    cur.days += 1;
+    cur.rev += d.revenue;
+    byWd.set(fullWd, cur);
+  });
+  const compareAllChart = attachMeta(
+    {
+      id: `cht_wd_cmp_${Date.now()}`,
+      chart_type: 'bar',
+      title: `Avg Revenue: ${targetWd} vs All Days of Week`,
+      subtitle: `${targetWd} averages ${fmtInr(avgRev)} (${fmtPct(deltaVsOverall)} vs store daily average)`,
+      y_label: 'Avg Daily Revenue (INR)',
+      unit: 'INR',
+      data: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+        .filter((w) => byWd.has(w))
+        .map((w) => {
+          const s = byWd.get(w)!;
+          return { name: w.slice(0, 3), avg_revenue: Math.round(s.rev / s.days) };
+        }),
+      series: [{ key: 'avg_revenue', label: 'Avg Daily Revenue', color: CHART_PALETTE[1], unit: 'INR' }],
+    },
+    fullPeriodLabel
+  );
+
+  return {
+    operation: 'time_series',
+    success: true,
+    dataSource: sourceLabel,
+    dataPeriod: periodLabel,
+    availableMetrics: available,
+    unavailableMetrics: unavailable,
+    limitations,
+    summaryText: `Across ${matched.length} ${targetWd}(s) from ${matched[0].date} to ${matched[matched.length - 1].date}, total revenue was ${fmtInr(totalRev)} — averaging ${fmtInr(avgRev)} per ${targetWd} (${fmtPct(deltaVsOverall)} vs overall daily average of ${fmtInr(overallAvg)}) and ${avgOrd.toFixed(1)} orders/${targetWd}.${hasProfit ? ` Gross profit totaled ${fmtInr(totalProf)} (${totalRev > 0 ? ((totalProf / totalRev) * 100).toFixed(1) : '0.0'}% margin).` : ''} Highest ${targetWd}: ${best.date} (${fmtInr(best.revenue)}); lowest: ${lowest.date} (${fmtInr(lowest.revenue)}).`,
+    facts: [
+      { label: `${targetWd}s Recorded`, value: `${matched.length}`, rawValue: matched.length, unit: 'number' },
+      { label: `Total ${targetWd} Rev`, value: fmtInr(totalRev), rawValue: totalRev, unit: 'INR' },
+      { label: `Avg ${targetWd} Rev`, value: fmtInr(avgRev), rawValue: avgRev, unit: 'INR', delta: fmtPct(deltaVsOverall) },
+      { label: `Avg ${targetWd} Orders`, value: avgOrd.toFixed(1), rawValue: avgOrd, unit: 'orders' },
+      { label: `Best ${targetWd}`, value: `${best.date} (${fmtInr(best.revenue)})`, rawValue: best.revenue, unit: 'INR' },
+      ...(hasProfit ? [{ label: `${targetWd} Profit`, value: fmtInr(totalProf), rawValue: totalProf, unit: 'INR' as ChartUnit }] : []),
+    ],
+    table: {
+      columns: ['Date', 'Revenue', 'Orders', ...(hasProfit ? ['Profit'] : [])],
+      rows: [...matched]
+        .slice(-12)
+        .reverse()
+        .map((d) => [d.date, fmtInr(d.revenue), d.orders, ...(hasProfit ? [fmtInr(d.profit)] : [])]),
+    },
+    chart,
+    secondaryCharts: [compareAllChart],
+    resolvedPlan: plan,
+  };
+}
+
 function execTimeSeries(
   plan: AnalyticalQueryPlan,
   daily: DailyBucket[],
@@ -2021,7 +2736,7 @@ function execTimeSeries(
       data: chartData,
       series: [
         { key: 'revenue', label: 'Revenue', color: CHART_PALETTE[0], unit: 'INR', renderAs: chartType === 'multi_series' ? 'bar' : undefined },
-        ...(dualProfit
+        ...(dualProfit && !['pie', 'donut', 'radial_bar', 'treemap', 'funnel', 'waterfall'].includes(chartType)
           ? [{ key: 'profit', label: 'Gross Profit', color: CHART_PALETTE[1], unit: 'INR' as ChartUnit, renderAs: 'line' as const }]
           : []),
       ],

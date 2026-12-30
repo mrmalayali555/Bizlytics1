@@ -201,6 +201,29 @@ export interface StoredDataset {
     returns: number;
     orders: number;
   }>;
+  /** Optional Year-over-Year annual summary (e.g. 2025 vs 2026 on App DB) */
+  yoySummary?: {
+    currentYear: number;
+    previousYear: number;
+    currentSalesInr: number;
+    previousSalesInr: number;
+    salesGrowthPct: number;
+    currentOrders: number;
+    previousOrders: number;
+    trafficGrowthPct: number;
+  };
+  /** Optional monthly Year-over-Year comparison series */
+  yoyMonthlySeries?: Array<{
+    month_key: string;
+    month_label: string;
+    current_sales_inr: number;
+    prev_year_sales_inr: number;
+    current_profit_inr?: number;
+    current_orders: number;
+    prev_year_orders: number;
+    yoy_sales_pct: number;
+    festival_highlight?: string | null;
+  }>;
   /** Optional product catalog rows (for stock/margin/velocity queries) */
   productCatalog?: Array<{
     product_id: string;
@@ -284,6 +307,7 @@ export interface StoredDataset {
 export type DynamicChartType =
   | 'line'
   | 'bar'
+  | 'horizontal_bar'
   | 'grouped_bar'
   | 'stacked_bar'
   | 'pie'
@@ -293,7 +317,12 @@ export type DynamicChartType =
   | 'histogram'
   | 'heatmap'
   | 'comparison'
-  | 'multi_series';
+  | 'multi_series'
+  | 'radar'
+  | 'radial_bar'
+  | 'treemap'
+  | 'funnel'
+  | 'waterfall';
 
 export type ChartUnit = 'INR' | 'pct' | 'units' | 'days' | 'number' | 'orders';
 
@@ -384,6 +413,8 @@ export interface AnalyticalQueryPlan {
     | 'all_time';
   granularity?: 'daily' | 'weekly' | 'monthly' | 'weekday';
   weekdays?: string[]; // e.g. ['Monday', 'Tuesday']
+  years?: number[]; // e.g. [2025, 2026]
+  yearStockQuery?: boolean;
   shiftPreviousWeek?: boolean;
   products?: string[];
   categories?: string[];

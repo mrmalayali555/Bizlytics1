@@ -31,8 +31,8 @@ const profitTrendConfig: ChartConfig = {
 export function ProfitPage() {
   const annual = getAnnualAnalytics();
   const ledger365 = annual.daily_ledger_365d;
-  const ledgerMinDate = ledger365[0]?.date || '2025-12-30';
-  const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '2026-12-29';
+  const ledgerMinDate = ledger365[0]?.date || '';
+  const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '';
 
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)

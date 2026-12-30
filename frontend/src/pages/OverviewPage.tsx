@@ -101,19 +101,23 @@ export function OverviewPage() {
   const { triggerAiAgent } = useAppState();
   const annual = getAnnualAnalytics();
   const ledger365 = annual.daily_ledger_365d;
-  const ledgerMinDate = ledger365[0]?.date || '2025-12-30';
-  const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '2026-12-29';
+  const ledgerMinDate = ledger365[0]?.date || '';
+  const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '';
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
   );
   const period: OverviewPeriod =
     periodFilter.mode === 'custom' || periodFilter.mode === 'all' ? '30d' : periodFilter.mode;
+  const computedDefaultGoal =
+    annual.annual_summary?.net_sales_inr > 0
+      ? Math.round(annual.annual_summary.net_sales_inr / 12 / 100000) * 100000
+      : 0;
   const [monthlyBaseGoal, setMonthlyBaseGoal] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('bizlytics_monthly_sales_target_inr'));
-      return saved > 0 ? saved : 5000000;
+      return saved > 0 ? saved : computedDefaultGoal;
     } catch {
-      return 5000000;
+      return computedDefaultGoal;
     }
   });
   const [editingGoal, setEditingGoal] = useState(false);

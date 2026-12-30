@@ -37,7 +37,7 @@ export interface AgentTableRow {
   action: string;
 }
 
-export const ANALYSED_WINDOW_LABEL = '30 Dec 2025 – 29 Dec 2026 (365D POS & Live Store Ledger)';
+export const ANALYSED_WINDOW_LABEL = `${annualData.date_range.start} – ${annualData.date_range.end} (${annualData.days_count}D POS & Live Store Ledger)`;
 
 export interface AgentAnalysisReply {
   id: string;
@@ -547,8 +547,8 @@ export function buildDeterministicFallback(question: string, lang: LanguageCode)
         question,
         language: lang,
         engine: 'analytics_fallback',
-        answer: `Over the full 1-year (365D) ledger, store footfall reached ${annualData.annual_summary.total_bills_count.toLocaleString('en-IN')} bills (+${annualData.annual_summary.yoy_traffic_growth_pct}% vs previous year) and ₹${(annualData.annual_summary.net_sales_inr / 10000000).toFixed(2)} Cr revenue (+${annualData.annual_summary.yoy_sales_growth_pct}% YoY). Traffic peaks sharply on Onam (${annualData.traffic_comparisons[3].avg_bills_count} bills/day, +55.8%) and Diwali Sweets Week (${annualData.traffic_comparisons[4].avg_bills_count} bills/day, +27.5%) vs ${annualData.traffic_comparisons[0].avg_bills_count} bills on normal weekdays.`,
-        speak_text: `Over the full year, customer traffic grew ${annualData.annual_summary.yoy_traffic_growth_pct} percent to over 1 lakh bills, peaking during Onam and Diwali week.`,
+        answer: `Over the full 1-year (${annualData.days_count}D) ledger, store footfall reached ${annualData.annual_summary.total_bills_count.toLocaleString('en-IN')} bills (+${annualData.annual_summary.yoy_traffic_growth_pct}% vs previous year) and ₹${(annualData.annual_summary.net_sales_inr / 10000000).toFixed(2)} Cr revenue (+${annualData.annual_summary.yoy_sales_growth_pct}% YoY). Traffic peaks sharply on Onam (${annualData.traffic_comparisons[3].avg_bills_count} bills/day, +${annualData.traffic_comparisons[3].traffic_vs_normal_pct}%) and Diwali Week (${annualData.traffic_comparisons[4].avg_bills_count} bills/day, +${annualData.traffic_comparisons[4].traffic_vs_normal_pct}%) vs ${annualData.traffic_comparisons[0].avg_bills_count} bills on normal weekdays.`,
+        speak_text: `Over the full year, customer traffic grew ${annualData.annual_summary.yoy_traffic_growth_pct} percent to ${annualData.annual_summary.total_bills_count.toLocaleString('en-IN')} bills, peaking during Onam and Diwali week.`,
         recommended_action: 'Inspect 365D Sales & Traffic comparisons and staff extra billing counters before festival weekends.',
         route: '/sales',
         chart: {
@@ -577,8 +577,8 @@ export function buildDeterministicFallback(question: string, lang: LanguageCode)
       question,
       language: lang,
       engine: 'analytics_fallback',
-      answer: `For Diwali & Festive Sweets Season, Snacks & Packaged Sweets surge +68% and Beverages +54% (+27.5% daily shopper footfall). Stock extra sweets, dry fruits, tea/coffee, cooking oil, and sugar across these top festival movers while trimming slow household items.`,
-      speak_text: `For Diwali sweets season, snacks and festive items jump 68 percent. Stock extra sweets, cooking oil, sugar, and tea gift packs now.`,
+      answer: `For Diwali & Festive Sweets Season, daily shopper footfall is +${annualData.traffic_comparisons[4].traffic_vs_normal_pct}% vs normal weekdays. Top projected movers from the seasonal planner: ${diwaliHeroes.slice(0, 3).map((h) => `${h.name} (+${h.lift_pct}%)`).join(', ')}.`,
+      speak_text: `For Diwali season, daily shopper footfall rises ${annualData.traffic_comparisons[4].traffic_vs_normal_pct} percent above normal weekdays. Check the Seasonal Product Planner for top movers.`,
       recommended_action: 'Open Seasonal Product Planner to pre-order festive Sweets & Snacks stock.',
       route: '/products',
       chart: {
@@ -1272,47 +1272,13 @@ ${JSON.stringify({
 /**
  * Generates an inline Gemini 3 live AI insight strip for any module page (Inventory, Sales, Profit, Forecast, Products, Suppliers, Overview).
  */
-function buildLivePageFallback(moduleName: string, liveMetrics: unknown): PageAiBriefResult {
-  const m = (liveMetrics && typeof liveMetrics === 'object' ? liveMetrics : {}) as Record<string, unknown>;
-  if (m.selected_festival_season && Array.isArray(m.top_seasonal_winners)) {
-    const winners = m.top_seasonal_winners as Array<{ name: string; lift_pct: number; extra_units_needed: number }>;
-    const topNames = winners.slice(0, 3).map((w) => `${w.name} (+${w.lift_pct}%)`).join(', ');
-    const summary = `Analyzed ${m.total_products_analyzed || 90} SKUs for ${m.selected_festival_season}: ${m.stock_up_priority_count || 0} products need festive stock-up, led by ${topNames}.`;
-    return {
-      engine: 'analytics_fallback',
-      summary,
-      key_driver: String(m.festival_headline || `${m.selected_festival_season} category velocity lift`),
-      recommended_action: `Increase stock on top festive winners (e.g. +${winners[0]?.extra_units_needed || 50} units for ${winners[0]?.name || 'hero items'}) and clear ${m.trim_clear_count || 0} idle items.`,
-      speak_text: summary,
-    };
-  }
-  if (m.due_sunday_saturday_offers !== undefined) {
-    const summary = `Tracking ${m.total_customers_tracked || 0} loyalty shoppers: ${m.due_sunday_saturday_offers} Sunday regulars need Saturday WhatsApp coupons, ${m.missed_sunday_next_saturday} missed expected Sundays need Next Saturday follow-up, and ${m.churned_60d} inactive (60d+) shoppers need win-back coupons.`;
-    return {
-      engine: 'analytics_fallback',
-      summary,
-      key_driver: 'Weekday rhythm & 60-day absence signals calculated from purchase bill dates.',
-      recommended_action: 'Click any shopper row to inspect itemized bills, churn root-cause, and send personalized coupons.',
-      speak_text: summary,
-    };
-  }
-  if (m.annual_365d_summary && typeof m.annual_365d_summary === 'object') {
-    const ann = m.annual_365d_summary as { net_sales_inr?: number; yoy_sales_growth_pct?: number; total_bills_count?: number; yoy_traffic_growth_pct?: number };
-    const summary = `365-day annual revenue reached ₹${Number(ann.net_sales_inr || 0).toLocaleString('en-IN')} (+${ann.yoy_sales_growth_pct || 0}% YoY) across ${Number(ann.total_bills_count || 0).toLocaleString('en-IN')} customer bills (+${ann.yoy_traffic_growth_pct || 0}% YoY traffic), peaking during Onam and Diwali week.`;
-    return {
-      engine: 'analytics_fallback',
-      summary,
-      key_driver: 'Festival footfall spikes (+55.8% Onam, +27.5% Diwali) vs normal weekdays.',
-      recommended_action: 'Use 1Y comparisons below to staff counters and boost fast-moving festival stock ahead of peak weeks.',
-      speak_text: summary,
-    };
-  }
+function buildLivePageFallback(moduleName: string, _liveMetrics: unknown): PageAiBriefResult {
   return {
     engine: 'analytics_fallback',
-    summary: `Analyzed live numbers for ${moduleName}. Priority action thresholds, stock cover, and margins are computed from current store balances.`,
-    key_driver: 'Real-time numerical calculation across active SKUs and bills.',
-    recommended_action: `Click "Chart & Chat →" to run custom visual comparisons in the Bizlytics AI Agent.`,
-    speak_text: `Analyzed live ${moduleName} metrics.`,
+    summary: `AI service unavailable: No live AI provider responded for ${moduleName}. No AI narrative was fabricated — review the verified database metrics and charts shown directly on this page.`,
+    key_driver: 'Live AI connection unavailable (configure an API key in Settings).',
+    recommended_action: 'Configure an AI provider key in Settings to enable live AI briefings, or click "Chart & Chat →" for deterministic calculations.',
+    speak_text: `AI service unavailable for ${moduleName}.`,
   };
 }
 

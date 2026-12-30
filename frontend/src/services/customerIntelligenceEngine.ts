@@ -1,5 +1,6 @@
 import inventoryData from '@mock-data/inventory-overview.json';
 import customersBaseJson from '@mock-data/customers-intelligence.json';
+import annualData from '@mock-data/annual-analytics-365d.json';
 import type {
   CustomerBillLineItem,
   CustomerCadenceStatus,
@@ -12,7 +13,7 @@ import type {
 
 const STORAGE_KEY = 'bizlytics_live_customers_v2';
 const SOURCE_FLAG_KEY = 'bizlytics_live_customers_is_random_v2';
-const TODAY_REF = '2026-12-29'; // Consistent reference business date across dataset
+const TODAY_REF = annualData.date_range.end; // Derived dynamically from dataset date range
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 

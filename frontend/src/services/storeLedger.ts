@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { InventoryProductItem } from '@contracts/types';
 import {
+  fetchPurchaseOrdersFromSqlite,
   persistPoToSqlite,
   persistStockAdjustmentToSqlite,
   updateBatchStatusInSqlite,
@@ -74,42 +75,7 @@ function nowIst(): string {
 function defaultState(): StoreLedgerState {
   return {
     adjustments: [],
-    purchaseOrders: [
-      {
-        po_id: 'PO-2026-104',
-        created_at_ist: '2026-12-28T17:15:00+05:30',
-        scheduled_date: '2026-12-30',
-        status: 'ordered',
-        supplier_name: 'Palakkad Agro Mills',
-        total_cost_inr: 62415,
-        items: [
-          {
-            product_id: 'PRD-001',
-            name: 'Palakkad Matta Rice (5 kg)',
-            unit: 'packet',
-            qty: 219,
-            unit_cost_inr: 285,
-          },
-        ],
-      },
-      {
-        po_id: 'PO-2026-101',
-        created_at_ist: '2026-12-25T10:30:00+05:30',
-        scheduled_date: '2026-12-27',
-        status: 'received',
-        supplier_name: 'Milma Ernakulam Dairy Union',
-        total_cost_inr: 24000,
-        items: [
-          {
-            product_id: 'PRD-027',
-            name: 'Milma Rich Milk (500 ml)',
-            unit: 'packet',
-            qty: 1000,
-            unit_cost_inr: 24,
-          },
-        ],
-      },
-    ],
+    purchaseOrders: [],
     ocrImports: [],
     actionPlanStatuses: {},
     batchStatuses: {},
@@ -159,6 +125,28 @@ export function useStoreLedger(): StoreLedgerState {
     const sync = () => setState(readStoreLedger());
     window.addEventListener(CHANGE_EVENT, sync);
     window.addEventListener('storage', sync);
+
+    // Hydrate real purchase orders persisted in SQLite when local ledger has none yet
+    if (readStoreLedger().purchaseOrders.length === 0) {
+      void fetchPurchaseOrdersFromSqlite().then((res) => {
+        if (!res.ok || res.purchaseOrders.length === 0) return;
+        const cur = readStoreLedger();
+        if (cur.purchaseOrders.length > 0) return;
+        writeStoreLedger({
+          ...cur,
+          purchaseOrders: res.purchaseOrders.map((po) => ({
+            po_id: po.po_id,
+            created_at_ist: po.created_at_iso,
+            scheduled_date: po.scheduled_date,
+            status: (po.status === 'ordered' || po.status === 'received' ? po.status : 'pending') as PurchaseOrderStatus,
+            supplier_name: po.supplier_name,
+            total_cost_inr: po.total_cost_inr,
+            items: po.items,
+          })),
+        });
+      });
+    }
+
     return () => {
       window.removeEventListener(CHANGE_EVENT, sync);
       window.removeEventListener('storage', sync);

@@ -313,4 +313,123 @@ await test('Demand forecasting engine selects models, backtests out-of-sample, r
   assert.match(wma.modelName, /Weighted Moving Average/i);
 });
 
+// 10) Year-over-Year (2025 vs 2026, "b/w" shorthand) & Guaranteed Chart Generation
+await test('Year comparisons (b/w 2025 and 2026 sales & stock) and guaranteed chart generation', async () => {
+  const ds = getApplicationDatabaseDataset();
+
+  // Sales b/w 2025 and 2026
+  const pSales = parseNaturalLanguageQuery('check the sale b/w 2025 and 2026', ds);
+  assert.deepEqual(pSales.years, [2025, 2026]);
+  const rSales = executeAnalyticalQuery(pSales, ds);
+  assert.equal(rSales.success, true);
+  assert.equal(rSales.facts[0].rawValue, 50729227);
+  assert.equal(rSales.facts[1].rawValue, 55770886);
+  assert.ok(validateChartSpec(rSales.chart), 'Expected valid 2025 vs 2026 sales chart');
+  assert.equal(rSales.chart.data.length, 12);
+
+  // Stock b/w 2025 and 2026 (honest note + YoY sales chart + live current stock secondary chart)
+  const pStock = parseNaturalLanguageQuery('check b/w the stock b/w 2025 and 2026', ds);
+  assert.equal(pStock.yearStockQuery, true);
+  const rStock = executeAnalyticalQuery(pStock, ds);
+  assert.equal(rStock.success, true);
+  assert.ok(validateChartSpec(rStock.chart), 'Expected valid primary chart for stock YoY query');
+  assert.ok(rStock.secondaryCharts && validateChartSpec(rStock.secondaryCharts[0]), 'Expected valid live current stock secondary chart');
+  assert.match(rStock.summaryText, /historical 2025 stock snapshots are not recorded/i);
+
+  // Generic chart asks MUST ALWAYS return a valid chart
+  for (const prompt of ['make a graph', 'create a chart', 'make a bar graph of sales', 'plot a graph', 'show me a graph']) {
+    const plan = parseNaturalLanguageQuery(prompt, ds);
+    const res = executeAnalyticalQuery(plan, ds);
+    assert.equal(res.success, true, `Failed for prompt: ${prompt}`);
+    assert.ok(validateChartSpec(res.chart), `Expected valid chart for prompt: ${prompt}`);
+  }
+
+  // Chart follow-up without explicit type reuses previous plan and attaches chart
+  const ctx = {
+    datasetId: ds.id,
+    lastPlan: { operation: 'dataset_overview', metric: 'revenue', wantsChart: false },
+    lastMetric: 'revenue',
+  };
+  const fuPlan = parseNaturalLanguageQuery('make a graph of that', ds, ctx);
+  assert.equal(fuPlan.wantsChart, true);
+  const fuRes = executeAnalyticalQuery(fuPlan, ds);
+  assert.ok(validateChartSpec(fuRes.chart), 'Expected valid chart on follow-up "make a graph of that"');
+
+  // Weekday vs weekend uses dual-axis comparison (ComposedChart)
+  const wkPlan = parseNaturalLanguageQuery('Create a graph showing weekday versus weekend sales', ds);
+  const wkRes = executeAnalyticalQuery(wkPlan, ds);
+  assert.equal(wkRes.chart.chart_type, 'comparison');
+  assert.ok(validateChartSpec(wkRes.chart));
+
+  // Uploaded dataset with only 2026 data honestly reports loaded years & still returns a chart
+  const upDs = makeDatasetFromParsed('sales_2026.json', 'json', parseJsonText(fixture('sales_2026.json')));
+  const upPlan = parseNaturalLanguageQuery('compare sales b/w 2025 and 2026', upDs);
+  const upRes = executeAnalyticalQuery(upPlan, upDs);
+  assert.match(upRes.summaryText, /IS loaded/i);
+  assert.match(upRes.summaryText, /2026/);
+  assert.ok(validateChartSpec(upRes.chart), 'Expected chart of available data even when one year is absent');
+});
+
+// 11) All 18 Recharts Dynamic Chart Types (including Radar, Radial Bar, Treemap, Funnel, Waterfall, Horizontal Bar)
+await test('All 6 newly added chart types (radar, radial_bar, treemap, funnel, waterfall, horizontal_bar) detect & validate', async () => {
+  const ds = getApplicationDatabaseDataset();
+  const cases = [
+    ['Show a radar chart of category revenue', 'radar'],
+    ['Create a spider chart of categories', 'radar'],
+    ['Make a radial bar chart of sales', 'radial_bar'],
+    ['Show a treemap of categories', 'treemap'],
+    ['Create a funnel chart of top products', 'funnel'],
+    ['Plot a waterfall chart of monthly sales', 'waterfall'],
+    ['Show a horizontal bar chart of top 10 products', 'horizontal_bar'],
+  ];
+  for (const [prompt, expectedType] of cases) {
+    assert.equal(detectRequestedChartType(prompt), expectedType, `Detection mismatch for: ${prompt}`);
+    const plan = parseNaturalLanguageQuery(prompt, ds);
+    assert.equal(plan.requestedChartType, expectedType, `Plan chart type mismatch for: ${prompt}`);
+    const res = executeAnalyticalQuery(plan, ds);
+    assert.equal(res.success, true, `Execution failed for: ${prompt}`);
+    const valid = validateChartSpec(res.chart);
+    assert.ok(valid, `Chart spec invalid for: ${prompt}`);
+    assert.equal(valid.chart_type, expectedType, `Output chart type mismatch for: ${prompt}`);
+  }
+});
+
+// 12) Single-weekday queries & graphs ("graph on sales on monday")
+await test('Single-weekday queries (e.g. "graph on sales on monday") filter accurately and render charts', async () => {
+  const ds = getApplicationDatabaseDataset();
+
+  const monPlan = parseNaturalLanguageQuery('graph on sales on monday', ds);
+  assert.equal(monPlan.operation, 'time_series');
+  assert.deepEqual(monPlan.weekdays, ['Monday']);
+  assert.equal(monPlan.wantsChart, true);
+
+  const monRes = executeAnalyticalQuery(monPlan, ds);
+  assert.equal(monRes.success, true);
+  assert.ok(monRes.facts[0].rawValue >= 50, `Expected >=50 Mondays in 365D DB, got ${monRes.facts[0].rawValue}`);
+  assert.ok(validateChartSpec(monRes.chart), 'Expected valid Monday sales chart');
+  assert.match(monRes.chart.title, /Monday/i);
+  assert.ok(monRes.secondaryCharts && validateChartSpec(monRes.secondaryCharts[0]), 'Expected Monday vs all-weekdays chart');
+
+  // Explicit chart type + plural weekday
+  const sunPlan = parseNaturalLanguageQuery('line chart of sundays sales', ds);
+  assert.deepEqual(sunPlan.weekdays, ['Sunday']);
+  assert.equal(sunPlan.requestedChartType, 'line');
+  const sunRes = executeAnalyticalQuery(sunPlan, ds);
+  assert.equal(sunRes.success, true);
+  assert.equal(validateChartSpec(sunRes.chart).chart_type, 'line');
+
+  // Safe abbreviation ("on mon")
+  const abbrPlan = parseNaturalLanguageQuery('sales graph on mon', ds);
+  assert.deepEqual(abbrPlan.weekdays, ['Monday']);
+
+  // "sunscreen" MUST NOT falsely trigger Sunday
+  const productPlan = parseNaturalLanguageQuery('sales of sunscreen', ds);
+  assert.ok(!productPlan.weekdays || productPlan.weekdays.length === 0, 'sunscreen should not match Sunday');
+
+  // Two weekdays without "compare" keyword still compares both
+  const pairPlan = parseNaturalLanguageQuery('graph monday and tuesday sales', ds);
+  assert.equal(pairPlan.operation, 'sales_comparison');
+  assert.deepEqual(pairPlan.weekdays, ['Monday', 'Tuesday']);
+});
+
 console.log(`\nTotal passed: ${passed} test group(s)`);

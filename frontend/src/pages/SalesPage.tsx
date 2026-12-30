@@ -57,8 +57,8 @@ const sevenDayCompareConfig: ChartConfig = {
 export function SalesPage() {
   const annual = getAnnualAnalytics();
   const ledgerDays = annual.daily_ledger_365d;
-  const ledgerMinDate = ledgerDays[0]?.date || '2025-12-30';
-  const ledgerMaxDate = ledgerDays[ledgerDays.length - 1]?.date || '2026-12-29';
+  const ledgerMinDate = ledgerDays[0]?.date || '';
+  const ledgerMaxDate = ledgerDays[ledgerDays.length - 1]?.date || '';
 
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
     createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
