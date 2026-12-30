@@ -31,6 +31,9 @@ export function InventoryPage() {
   const [filter, setFilter] = useState<ExtendedInventoryFilter>(initialFilter);
   const [sortBy, setSortBy] = useState<InventorySortKey>('po_desc');
   const [search, setSearch] = useState('');
+  const [maxCoverInput, setMaxCoverInput] = useState('');
+  const [minCoverInput, setMinCoverInput] = useState('');
+  const [batchMaxDaysInput, setBatchMaxDaysInput] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [inspectedProductId, setInspectedProductId] = useState<string | null>(null);
   const [showAssumptions, setShowAssumptions] = useState(false);
@@ -73,10 +76,14 @@ export function InventoryPage() {
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const maxCover = maxCoverInput.trim() ? Number(maxCoverInput) : null;
+    const minCover = minCoverInput.trim() ? Number(minCoverInput) : null;
     const list = allLiveItems.filter((item) => {
       if (filter === 'overstocked' && classifyVelocity(item) !== 'overstocked') return false;
       if (filter === 'fast' && classifyVelocity(item) !== 'fast') return false;
       if (filter === 'medium' && classifyVelocity(item) !== 'medium') return false;
+      if (maxCover !== null && Number.isFinite(maxCover) && item.days_of_cover > maxCover) return false;
+      if (minCover !== null && Number.isFinite(minCover) && item.days_of_cover < minCover) return false;
       if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) {
         return false;
       }
@@ -89,7 +96,18 @@ export function InventoryPage() {
       if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
       return b.suggested_purchase_qty * b.purchase_cost_inr - a.suggested_purchase_qty * a.purchase_cost_inr;
     });
-  }, [allLiveItems, filter, search, sortBy]);
+  }, [allLiveItems, filter, search, sortBy, maxCoverInput, minCoverInput]);
+
+  const filteredBatches = useMemo(() => {
+    const base = baseData?.expiring_batches || [];
+    const mapped = base.map((b) => {
+      const override = ledger.batchStatuses[b.batch_id];
+      return override ? { ...b, actionStatus: override } : { ...b, actionStatus: b.status };
+    });
+    const maxDays = batchMaxDaysInput.trim() ? Number(batchMaxDaysInput) : null;
+    if (maxDays === null || !Number.isFinite(maxDays)) return mapped;
+    return mapped.filter((b) => b.days_to_expiry <= maxDays);
+  }, [baseData, ledger.batchStatuses, batchMaxDaysInput]);
 
   const inspectedItem = useMemo(
     () => allLiveItems.find((i) => i.product_id === inspectedProductId) || null,
@@ -765,15 +783,31 @@ export function InventoryPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
               <div>
                 <h3 className="text-[15px] font-semibold text-on-surface">
-                  Batch Expiry Action Console ({liveBatches.length} Batches)
+                  Batch Expiry Action Console ({filteredBatches.length} Batches)
                 </h3>
                 <p className="text-[12px] text-text-secondary">
                   Apply 20% markdowns, quarantine expired stock, or mark batches cleared — saved to SQLite &amp; updates KPIs live.
                 </p>
               </div>
-              <span className="rounded-full bg-error-soft px-2.5 py-0.5 text-[11px] font-bold text-on-error-soft">
-                {expiredActiveCount} Expired Active
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                  <span>Expiring ≤</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    placeholder="All"
+                    value={batchMaxDaysInput}
+                    onChange={(e) => setBatchMaxDaysInput(e.target.value)}
+                    aria-label="Custom expiry window days"
+                    className="w-12 rounded border border-border bg-white px-1.5 py-0.5 text-center text-[11px] text-on-surface"
+                  />
+                  <span>days</span>
+                </label>
+                <span className="rounded-full bg-error-soft px-2.5 py-0.5 text-[11px] font-bold text-on-error-soft">
+                  {expiredActiveCount} Expired Active
+                </span>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-[12px]">
@@ -789,7 +823,7 @@ export function InventoryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {liveBatches.map((b) => (
+                  {filteredBatches.map((b) => (
                     <tr key={b.batch_id} className={b.actionStatus === 'quarantined' || b.actionStatus === 'cleared' ? 'opacity-60' : ''}>
                       <td className="px-4 py-2.5 font-mono text-[11px]">{b.batch_no}</td>
                       <td className="px-4 py-2.5 font-semibold text-on-surface">{b.product_name}</td>
@@ -917,6 +951,28 @@ export function InventoryPage() {
                   <option value="val_desc">Sort: Highest Valuation</option>
                   <option value="name_asc">Sort: Name (A–Z)</option>
                 </select>
+                <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary">
+                  <span>Cover d</span>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Min"
+                    value={minCoverInput}
+                    onChange={(e) => setMinCoverInput(e.target.value)}
+                    aria-label="Minimum days of cover"
+                    className="w-11 rounded border border-border bg-white px-1 py-0.5 text-center text-[11px] text-on-surface"
+                  />
+                  <span>–</span>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Max"
+                    value={maxCoverInput}
+                    onChange={(e) => setMaxCoverInput(e.target.value)}
+                    aria-label="Maximum days of cover"
+                    className="w-11 rounded border border-border bg-white px-1 py-0.5 text-center text-[11px] text-on-surface"
+                  />
+                </label>
                 <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary">
                   <Calendar className="h-3.5 w-3.5" />
                   <input

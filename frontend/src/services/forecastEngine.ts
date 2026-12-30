@@ -15,7 +15,7 @@
  *  - Confidence intervals are computed from actual out-of-sample residual standard deviation.
  */
 
-export type ForecastHorizonDays = 7 | 14 | 30 | 60 | 90;
+export type ForecastHorizonDays = number;
 
 export interface DailyPoint {
   date: string; // YYYY-MM-DD
@@ -287,15 +287,23 @@ function computeErrorMetrics(
 
 export function generateDemandForecast(
   rawHistory: DailyPoint[],
-  horizonDays: ForecastHorizonDays,
-  options?: { historyWindowDays?: number; unitLabel?: string }
+  horizonDaysInput: ForecastHorizonDays,
+  options?: { historyWindowDays?: number; startDate?: string; endDate?: string; unitLabel?: string }
 ): ForecastResult {
+  const horizonDays = Math.min(180, Math.max(1, Math.round(Number(horizonDaysInput)) || 7));
   const nowIso = new Date().toISOString();
   const sorted = sortAndAggregate(rawHistory);
+  let ranged = sorted;
+  if (options?.startDate) {
+    ranged = ranged.filter((pt) => pt.date >= options.startDate!);
+  }
+  if (options?.endDate) {
+    ranged = ranged.filter((pt) => pt.date <= options.endDate!);
+  }
   const windowLimit = options?.historyWindowDays;
-  const history = windowLimit && windowLimit > 0 && sorted.length > windowLimit
-    ? sorted.slice(-windowLimit)
-    : sorted;
+  const history = windowLimit && windowLimit > 0 && ranged.length > windowLimit
+    ? ranged.slice(-windowLimit)
+    : ranged;
 
   const n = history.length;
 
@@ -426,7 +434,10 @@ export function generateDemandForecast(
   const confidenceJustified = accuracy.evaluated && residualStd > 0 && n >= 21;
 
   // Assemble combined Historical + Forecast series with clean transition point
-  const displayHistCount = Math.min(n, Math.max(30, Math.min(90, horizonDays * 2)));
+  const hasCustomSlice = Boolean(options?.startDate || options?.endDate || (windowLimit && windowLimit > 0));
+  const displayHistCount = hasCustomSlice
+    ? Math.min(n, 180)
+    : Math.min(n, Math.max(30, Math.min(90, horizonDays * 2)));
   const visibleHist = history.slice(-displayHistCount);
   const lastHist = history[n - 1];
 

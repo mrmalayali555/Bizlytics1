@@ -23,12 +23,19 @@ const HISTORY_WINDOWS = [
   { value: 90, label: 'Last 90 Days' },
   { value: 180, label: 'Last 180 Days' },
   { value: 365, label: 'Last 365 Days' },
+  { value: -1, label: 'Custom Last N Days' },
+  { value: -2, label: 'Custom Date Range' },
 ];
 
 export function ForecastPage() {
   const { datasets, activeDataset, activeId, setActiveDatasetId } = useDatasetStore();
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(30);
+  const [customHorizonMode, setCustomHorizonMode] = useState(false);
+  const [customHorizonInput, setCustomHorizonInput] = useState('45');
   const [historyWindowDays, setHistoryWindowDays] = useState<number>(0);
+  const [customHistoryDays, setCustomHistoryDays] = useState<number>(45);
+  const [customStartDate, setCustomStartDate] = useState<string>('');
+  const [customEndDate, setCustomEndDate] = useState<string>('');
   const [metric, setMetric] = useState<'revenue' | 'quantity' | 'orders'>('revenue');
   const [selectedProduct, setSelectedProduct] = useState<string>('all');
   const [sqliteHistory, setSqliteHistory] = useState<{
@@ -115,12 +122,41 @@ export function ForecastPage() {
     return Array.from(byDate.entries()).map(([date, value]) => ({ date, value }));
   }, [activeDataset, selectedProduct, metric, sqliteHistory]);
 
+  const dateBounds = useMemo(() => {
+    const dates = historyPoints.map((p) => p.date).filter(Boolean).sort();
+    return {
+      minDate: dates[0] || '',
+      maxDate: dates[dates.length - 1] || '',
+    };
+  }, [historyPoints]);
+
+  useEffect(() => {
+    if (historyWindowDays === -2 && dateBounds.minDate && dateBounds.maxDate) {
+      if (!customStartDate || customStartDate < dateBounds.minDate || customStartDate > dateBounds.maxDate) {
+        setCustomStartDate(dateBounds.minDate);
+      }
+      if (!customEndDate || customEndDate > dateBounds.maxDate || customEndDate < dateBounds.minDate) {
+        setCustomEndDate(dateBounds.maxDate);
+      }
+    }
+  }, [historyWindowDays, dateBounds, customStartDate, customEndDate]);
+
+  const effectiveForecastOpts = useMemo(() => {
+    if (historyWindowDays === -1) {
+      return { historyWindowDays: Math.min(365, Math.max(14, Math.round(customHistoryDays) || 30)) };
+    }
+    if (historyWindowDays === -2) {
+      return {
+        startDate: customStartDate || undefined,
+        endDate: customEndDate || undefined,
+      };
+    }
+    return { historyWindowDays: historyWindowDays > 0 ? historyWindowDays : undefined };
+  }, [historyWindowDays, customHistoryDays, customStartDate, customEndDate]);
+
   const forecast = useMemo(
-    () =>
-      generateDemandForecast(historyPoints, horizonDays, {
-        historyWindowDays: historyWindowDays || undefined,
-      }),
-    [historyPoints, horizonDays, historyWindowDays]
+    () => generateDemandForecast(historyPoints, horizonDays, effectiveForecastOpts),
+    [historyPoints, horizonDays, effectiveForecastOpts]
   );
 
   // Per-product forecast comparison (ONLY evaluated on real products with >= 14 days history!)
@@ -135,7 +171,7 @@ export function ForecastPage() {
           byDate.set(r.date, (byDate.get(r.date) || 0) + v);
         }
         const pts = Array.from(byDate.entries()).map(([date, value]) => ({ date, value }));
-        const f = generateDemandForecast(pts, horizonDays, { historyWindowDays: historyWindowDays || undefined });
+        const f = generateDemandForecast(pts, horizonDays, effectiveForecastOpts);
         return {
           product: p.name,
           days: p.distinctDays,
@@ -149,7 +185,7 @@ export function ForecastPage() {
         };
       })
       .sort((a, b) => b.growthPct - a.growthPct);
-  }, [activeDataset, productsWithHistory, horizonDays, historyWindowDays, metric]);
+  }, [activeDataset, productsWithHistory, horizonDays, effectiveForecastOpts, metric]);
 
   const isCurrency = metric === 'revenue';
   const fmtVal = (v: number) =>
@@ -265,16 +301,110 @@ export function ForecastPage() {
           <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
             <span>Forecast Horizon</span>
             <select
-              value={horizonDays}
-              onChange={(e) => setHorizonDays(Number(e.target.value) as ForecastHorizonDays)}
+              value={customHorizonMode ? -1 : horizonDays}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (v === -1) {
+                  setCustomHorizonMode(true);
+                  const customNum = Math.min(180, Math.max(1, Math.round(Number(customHorizonInput)) || 45));
+                  setHorizonDays(customNum);
+                } else {
+                  setCustomHorizonMode(false);
+                  setHorizonDays(v as ForecastHorizonDays);
+                }
+              }}
               className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12px] text-on-surface"
             >
               {HORIZONS.map((h) => (
                 <option key={h} value={h}>Next {h} Days</option>
               ))}
+              <option value={-1}>Custom Days (1–180)</option>
             </select>
           </label>
         </div>
+
+        {(historyWindowDays === -1 || historyWindowDays === -2 || customHorizonMode) && (
+          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-accent/25 bg-accent-soft/20 p-3 text-[12px]">
+            {historyWindowDays === -1 && (
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                <span>Custom Trailing History Days (min 14)</span>
+                <input
+                  type="number"
+                  min={14}
+                  max={365}
+                  value={customHistoryDays}
+                  onChange={(e) =>
+                    setCustomHistoryDays(Math.min(365, Math.max(14, Number(e.target.value) || 14)))
+                  }
+                  className="h-8 w-36 rounded-lg border border-border bg-white px-2.5 text-[12px] font-semibold text-on-surface"
+                />
+              </label>
+            )}
+
+            {historyWindowDays === -2 && (
+              <>
+                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                  <span>History From Date</span>
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    min={dateBounds.minDate}
+                    max={customEndDate || dateBounds.maxDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="h-8 rounded-lg border border-border bg-white px-2.5 text-[12px] font-medium text-on-surface"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                  <span>History To Date</span>
+                  <input
+                    type="date"
+                    value={customEndDate}
+                    min={customStartDate || dateBounds.minDate}
+                    max={dateBounds.maxDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="h-8 rounded-lg border border-border bg-white px-2.5 text-[12px] font-medium text-on-surface"
+                  />
+                </label>
+              </>
+            )}
+
+            {customHorizonMode && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Math.min(180, Math.max(1, Math.round(Number(customHorizonInput)) || 30));
+                  setHorizonDays(parsed);
+                  setCustomHorizonInput(String(parsed));
+                }}
+                className="flex items-end gap-1.5"
+              >
+                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                  <span>Custom Forecast Days (1–180)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    value={customHorizonInput}
+                    onChange={(e) => {
+                      setCustomHorizonInput(e.target.value);
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1 && v <= 180) {
+                        setHorizonDays(Math.round(v));
+                      }
+                    }}
+                    className="h-8 w-36 rounded-lg border border-border bg-white px-2.5 text-[12px] font-semibold text-on-surface"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="h-8 rounded-lg bg-primary px-3 text-[11px] font-semibold text-white"
+                >
+                  Apply
+                </button>
+              </form>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Honest Insufficient-Data Guard */}

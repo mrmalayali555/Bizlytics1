@@ -48,6 +48,9 @@ export function CustomersPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [cadenceFilter, setCadenceFilter] = useState<CadenceFilter>('all');
+  const [preferredDayFilter, setPreferredDayFilter] = useState<'all' | 'Sunday' | 'Saturday' | 'Weekday'>('all');
+  const [minAbsentDays, setMinAbsentDays] = useState('');
+  const [minSpendInr, setMinSpendInr] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(
     () => searchParams.get('customer')
   );
@@ -75,6 +78,8 @@ export function CustomersPage() {
 
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const minAbs = minAbsentDays.trim() ? Number(minAbsentDays) : null;
+    const minSpd = minSpendInr.trim() ? Number(minSpendInr) : null;
     return customers.filter((c) => {
       const matchQuery =
         !q ||
@@ -83,12 +88,17 @@ export function CustomersPage() {
         c.favorite_category.toLowerCase().includes(q) ||
         (c.coupon_code || '').toLowerCase().includes(q);
       if (!matchQuery) return false;
-      if (cadenceFilter === 'saturday_queue') return c.cadence_status === 'due_sunday_saturday_offer';
-      if (cadenceFilter === 'missed_sunday') return c.cadence_status === 'missed_expected_next_saturday';
-      if (cadenceFilter === 'churned_60d') return c.cadence_status === 'churned_60d' || c.days_since_last_visit >= 55;
+      if (cadenceFilter === 'saturday_queue' && c.cadence_status !== 'due_sunday_saturday_offer') return false;
+      if (cadenceFilter === 'missed_sunday' && c.cadence_status !== 'missed_expected_next_saturday') return false;
+      if (cadenceFilter === 'churned_60d' && c.cadence_status !== 'churned_60d' && c.days_since_last_visit < 55) return false;
+      if (preferredDayFilter === 'Sunday' && c.preferred_visit_day !== 'Sunday') return false;
+      if (preferredDayFilter === 'Saturday' && c.preferred_visit_day !== 'Saturday') return false;
+      if (preferredDayFilter === 'Weekday' && (c.preferred_visit_day === 'Sunday' || c.preferred_visit_day === 'Saturday')) return false;
+      if (minAbs !== null && Number.isFinite(minAbs) && c.days_since_last_visit < minAbs) return false;
+      if (minSpd !== null && Number.isFinite(minSpd) && c.total_spend_inr < minSpd) return false;
       return true;
     });
-  }, [customers, search, cadenceFilter]);
+  }, [customers, search, cadenceFilter, preferredDayFilter, minAbsentDays, minSpendInr]);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.customer_id === selectedCustomerId) || null,
@@ -273,15 +283,57 @@ export function CustomersPage() {
                 </div>
               </div>
 
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search name, phone, coupon..."
-                  className="w-full rounded-lg border border-border bg-surface pl-9 pr-3 py-1.5 text-[13px]"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filter preferred visit day"
+                  value={preferredDayFilter}
+                  onChange={(e) => setPreferredDayFilter(e.target.value as typeof preferredDayFilter)}
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[12px] font-medium text-on-surface"
+                >
+                  <option value="all">All Visit Days</option>
+                  <option value="Sunday">Sunday Shoppers</option>
+                  <option value="Saturday">Saturday Shoppers</option>
+                  <option value="Weekday">Weekday Shoppers</option>
+                </select>
+
+                <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary">
+                  <span>Absent ≥</span>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="d"
+                    value={minAbsentDays}
+                    onChange={(e) => setMinAbsentDays(e.target.value)}
+                    aria-label="Minimum days since last visit"
+                    className="w-12 rounded border border-border bg-white px-1 py-0.5 text-center text-[11px] text-on-surface"
+                  />
+                  <span>d</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary">
+                  <span>Spend ≥ ₹</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={500}
+                    placeholder="0"
+                    value={minSpendInr}
+                    onChange={(e) => setMinSpendInr(e.target.value)}
+                    aria-label="Minimum total customer spend INR"
+                    className="w-16 rounded border border-border bg-white px-1 py-0.5 text-center text-[11px] text-on-surface"
+                  />
+                </label>
+
+                <div className="relative w-full sm:w-56">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search name, phone, coupon..."
+                    className="w-full rounded-lg border border-border bg-surface pl-9 pr-3 py-1.5 text-[13px]"
+                  />
+                </div>
               </div>
             </div>
 

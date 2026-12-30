@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Database,
@@ -38,10 +38,64 @@ export function AdvisorPage() {
   );
   const aiSettings = useAdvisorProviderSettings(remoteProviders);
 
-  // Advisor Filters
-  const [periodPreset, setPeriodPreset] = useState<'7d' | '30d' | '90d' | '365d' | 'all'>('30d');
+  // Advisor Filters (preset + custom range / custom trailing N days)
+  const [periodPreset, setPeriodPreset] = useState<'7d' | '30d' | '90d' | '365d' | 'all' | 'custom'>('30d');
+  const [customFilterType, setCustomFilterType] = useState<'range' | 'days'>('range');
+  const [customDays, setCustomDays] = useState<number>(45);
+  const [customStartDate, setCustomStartDate] = useState<string>('');
+  const [customEndDate, setCustomEndDate] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [areaFilter, setAreaFilter] = useState<string>('all');
+
+  const dsDateBounds = useMemo(() => {
+    const seriesDates = activeDataset.dailySeries?.map((d) => d.date).filter(Boolean).sort() || [];
+    if (seriesDates.length > 0) {
+      return { minDate: seriesDates[0], maxDate: seriesDates[seriesDates.length - 1] };
+    }
+    const dr = activeDataset.intelligence?.dateRange;
+    return { minDate: dr?.start || '', maxDate: dr?.end || '' };
+  }, [activeDataset]);
+
+  useEffect(() => {
+    if (periodPreset === 'custom' && dsDateBounds.minDate && dsDateBounds.maxDate) {
+      if (!customStartDate || customStartDate < dsDateBounds.minDate || customStartDate > dsDateBounds.maxDate) {
+        setCustomStartDate(dsDateBounds.minDate);
+      }
+      if (!customEndDate || customEndDate > dsDateBounds.maxDate || customEndDate < dsDateBounds.minDate) {
+        setCustomEndDate(dsDateBounds.maxDate);
+      }
+    }
+  }, [periodPreset, dsDateBounds, customStartDate, customEndDate]);
+
+  const customRangeResolved = useMemo(() => {
+    if (periodPreset !== 'custom') return undefined;
+    if (customFilterType === 'days') {
+      const series = activeDataset.dailySeries || [];
+      if (series.length > 0) {
+        const sliced = series.slice(-Math.min(series.length, Math.max(1, Math.round(customDays) || 1)));
+        return { start: sliced[0].date, end: sliced[sliced.length - 1].date };
+      }
+      return undefined;
+    }
+    if (customStartDate || customEndDate) {
+      return {
+        start: customStartDate || dsDateBounds.minDate,
+        end: customEndDate || dsDateBounds.maxDate,
+      };
+    }
+    return undefined;
+  }, [periodPreset, customFilterType, customDays, customStartDate, customEndDate, activeDataset.dailySeries, dsDateBounds]);
+
+  const activePeriodText =
+    periodPreset === 'custom'
+      ? customFilterType === 'days'
+        ? `Custom ${customDays}D`
+        : customRangeResolved
+        ? `${customRangeResolved.start} – ${customRangeResolved.end}`
+        : 'Custom Range'
+      : periodPreset === 'all'
+      ? 'All Records'
+      : periodPreset.toUpperCase();
 
   // Executive AI Briefing state (honest — NEVER fabricates AI text)
   const [briefLoading, setBriefLoading] = useState(false);
@@ -91,10 +145,13 @@ export function AdvisorPage() {
     () =>
       runAdvisorAudit(activeDataset, {
         periodPreset,
+        customDays: periodPreset === 'custom' && customFilterType === 'days' ? customDays : undefined,
+        startDate: periodPreset === 'custom' ? customRangeResolved?.start : undefined,
+        endDate: periodPreset === 'custom' ? customRangeResolved?.end : undefined,
         category: categoryFilter,
         area: areaFilter,
       }),
-    [activeDataset, periodPreset, categoryFilter, areaFilter]
+    [activeDataset, periodPreset, customFilterType, customDays, customRangeResolved, categoryFilter, areaFilter]
   );
 
   const advisorUiTexts = useMemo(
@@ -132,15 +189,22 @@ export function AdvisorPage() {
         operation: 'time_series',
         metric: 'revenue',
         secondaryMetric: activeDataset.hasMetric.profit ? 'profit' : undefined,
-        periodPreset: periodPreset === 'all' ? 'all_time' : `last_${periodPreset}` as 'last_30d',
-        granularity: periodPreset === '365d' ? 'monthly' : 'daily',
+        periodPreset:
+          periodPreset === 'all' || periodPreset === 'custom'
+            ? 'all_time'
+            : (`last_${periodPreset}` as 'last_30d'),
+        primaryRange: periodPreset === 'custom' ? customRangeResolved : undefined,
+        granularity:
+          periodPreset === '365d' || (periodPreset === 'custom' && customDays > 60)
+            ? 'monthly'
+            : 'daily',
         requestedChartType: activeDataset.hasMetric.profit ? 'multi_series' : 'line',
         wantsChart: true,
       },
       activeDataset
     );
     return res.chart || null;
-  }, [activeDataset, periodPreset]);
+  }, [activeDataset, periodPreset, customRangeResolved, customDays]);
 
   const categoryChart = useMemo(() => {
     if (!activeDataset.hasMetric.category) return null;
@@ -161,8 +225,21 @@ export function AdvisorPage() {
     let rev = 0;
     let cost = 0;
     if (activeDataset.dailySeries?.length) {
-      const days = periodPreset === '7d' ? 7 : periodPreset === '90d' ? 90 : periodPreset === '365d' ? 365 : periodPreset === 'all' ? activeDataset.dailySeries.length : 30;
-      const slice = activeDataset.dailySeries.slice(-days);
+      let slice = activeDataset.dailySeries;
+      if (periodPreset === 'custom') {
+        if (customFilterType === 'days') {
+          slice = activeDataset.dailySeries.slice(-Math.min(activeDataset.dailySeries.length, Math.max(1, Math.round(customDays) || 1)));
+        } else if (customRangeResolved) {
+          slice = activeDataset.dailySeries.filter(
+            (d) =>
+              (!customRangeResolved.start || d.date >= customRangeResolved.start) &&
+              (!customRangeResolved.end || d.date <= customRangeResolved.end)
+          );
+        }
+      } else {
+        const days = periodPreset === '7d' ? 7 : periodPreset === '90d' ? 90 : periodPreset === '365d' ? 365 : periodPreset === 'all' ? activeDataset.dailySeries.length : 30;
+        slice = activeDataset.dailySeries.slice(-days);
+      }
       rev = slice.reduce((s, d) => s + d.revenue, 0);
       cost = slice.reduce((s, d) => s + d.cost, 0);
     } else {
@@ -170,7 +247,7 @@ export function AdvisorPage() {
       cost = activeDataset.rows.reduce((s, r) => s + (r.cost || 0), 0);
     }
     return { rev, cost, hasCost: cost > 0 };
-  }, [activeDataset, periodPreset]);
+  }, [activeDataset, periodPreset, customFilterType, customDays, customRangeResolved]);
 
   const volFactor = 1 + demandPct / 100;
   const priceFactor = (1 + pricePct / 100) * (1 - extraDiscountPct / 100);
@@ -247,7 +324,7 @@ export function AdvisorPage() {
     const lines = [
       `# Bizlytics AI Business Advisor Report`,
       `- **Dataset:** ${activeDataset.name}`,
-      `- **Period Filter:** ${periodPreset}`,
+      `- **Period Filter:** ${activePeriodText}`,
       `- **Category Filter:** ${categoryFilter}`,
       `- **Generated:** ${new Date().toISOString()}`,
       '',
@@ -326,6 +403,7 @@ export function AdvisorPage() {
               <option value="90d">Latest 90 Days</option>
               <option value="365d">Full Year (365D)</option>
               <option value="all">All Records</option>
+              <option value="custom">Custom Dates / N Days</option>
             </select>
           </label>
 
@@ -360,6 +438,66 @@ export function AdvisorPage() {
             </select>
           </label>
         </div>
+
+        {periodPreset === 'custom' && (
+          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-accent/25 bg-accent-soft/20 p-3 text-[12px]">
+            <div className="inline-flex rounded-lg border border-border bg-white p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setCustomFilterType('range')}
+                className={`rounded-md px-2.5 py-1 ${customFilterType === 'range' ? 'bg-primary text-white' : 'text-text-secondary'}`}
+              >
+                Date Range
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomFilterType('days')}
+                className={`rounded-md px-2.5 py-1 ${customFilterType === 'days' ? 'bg-primary text-white' : 'text-text-secondary'}`}
+              >
+                Last N Days
+              </button>
+            </div>
+
+            {customFilterType === 'range' ? (
+              <>
+                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                  <span>From Date</span>
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    min={dsDateBounds.minDate}
+                    max={customEndDate || dsDateBounds.maxDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="h-8 rounded-lg border border-border bg-white px-2.5 text-[12px] text-on-surface"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                  <span>To Date</span>
+                  <input
+                    type="date"
+                    value={customEndDate}
+                    min={customStartDate || dsDateBounds.minDate}
+                    max={dsDateBounds.maxDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="h-8 rounded-lg border border-border bg-white px-2.5 text-[12px] text-on-surface"
+                  />
+                </label>
+              </>
+            ) : (
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                <span>Custom Trailing Days (1–365)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={customDays}
+                  onChange={(e) => setCustomDays(Math.min(365, Math.max(1, Number(e.target.value) || 1)))}
+                  className="h-8 w-32 rounded-lg border border-border bg-white px-2.5 text-[12px] font-semibold text-on-surface"
+                />
+              </label>
+            )}
+          </div>
+        )}
 
         <AdvisorProviderSettings settings={aiSettings} />
 
@@ -555,7 +693,7 @@ export function AdvisorPage() {
             <header>
               <h3 className="text-[15px] font-semibold text-on-surface">{trA('What-If Profit Simulator')}</h3>
               <p className="text-[12px] text-text-secondary">
-                Grounded in {activeDataset.name} ({periodPreset === 'all' ? 'All Records' : periodPreset.toUpperCase()})
+                Grounded in {activeDataset.name} ({activePeriodText})
               </p>
             </header>
 

@@ -20,3 +20,4 @@ export {
 } from './AdvisorProviderSettings';
 export { AiPageBar } from './AiPageBar';
 export { FormattedAiText } from './FormattedAiText';
+export { CustomPeriodFilter } from './CustomPeriodFilter';

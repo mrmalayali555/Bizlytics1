@@ -8,11 +8,18 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   ChartWrapper,
+  CustomPeriodFilter,
   RecommendationPanel,
   StatCard,
   StateBoundary,
   type ChartConfig,
 } from '@/components/ui';
+import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
+import {
+  createPeriodFilter,
+  sliceDailyLedgerByPeriod,
+  type PeriodFilterValue,
+} from '@/utils/dateFilter';
 import { formatINR, formatINRCompact } from '@/utils/formatters';
 
 const profitTrendConfig: ChartConfig = {
@@ -22,7 +29,16 @@ const profitTrendConfig: ChartConfig = {
 };
 
 export function ProfitPage() {
-  const [period, setPeriod] = useState<OverviewPeriod>('30d');
+  const annual = getAnnualAnalytics();
+  const ledger365 = annual.daily_ledger_365d;
+  const ledgerMinDate = ledger365[0]?.date || '2025-12-30';
+  const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '2026-12-29';
+
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
+    createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
+  );
+  const period: OverviewPeriod =
+    periodFilter.mode === 'custom' || periodFilter.mode === 'all' ? '30d' : periodFilter.mode;
   const [productLens, setProductLens] = useState<'best_selling' | 'lowest_selling' | 'highest_margin' | 'lowest_margin' | 'declining'>('best_selling');
 
   const profitQ = useProfitIntelligence(period);
@@ -33,9 +49,66 @@ export function ProfitPage() {
   const overview = overviewQ.data;
   const isEmpty = !profitQ.isLoading && !profitQ.isError && (!data || data.category_profits.length === 0);
 
+  const slicedPeriod = useMemo(
+    () => sliceDailyLedgerByPeriod(ledger365, periodFilter),
+    [ledger365, periodFilter]
+  );
+  const isCustomPeriod = periodFilter.mode === 'custom' || periodFilter.mode === 'all';
+  const activeDays = isCustomPeriod
+    ? slicedPeriod.dayCount
+    : period === '7d'
+    ? 7
+    : period === '90d'
+    ? 90
+    : period === '365d'
+    ? 365
+    : 30;
+  const periodLabel = isCustomPeriod ? slicedPeriod.periodLabel : period.toUpperCase();
+
+  const scaleRatio =
+    isCustomPeriod && data && data.summary.net_sales_inr > 0
+      ? slicedPeriod.salesInr / Math.max(1, data.summary.net_sales_inr)
+      : 1;
+
+  const displaySummary = useMemo(() => {
+    if (!data) return null;
+    if (!isCustomPeriod) return data.summary;
+    return {
+      ...data.summary,
+      net_sales_inr: slicedPeriod.salesInr,
+      cogs_inr: slicedPeriod.cogsInr,
+      gross_profit_inr: slicedPeriod.profitInr,
+      gross_margin_pct: slicedPeriod.marginPct,
+      discount_impact_inr: Math.round(data.summary.discount_impact_inr * scaleRatio),
+      return_impact_inr: Math.round(data.summary.return_impact_inr * scaleRatio),
+    };
+  }, [data, isCustomPeriod, slicedPeriod, scaleRatio]);
+
+  const displayCategories = useMemo(() => {
+    if (!data) return [];
+    if (!isCustomPeriod) return data.category_profits;
+    return data.category_profits.map((c) => ({
+      ...c,
+      net_sales_inr: Math.round(c.net_sales_inr * scaleRatio),
+      gross_profit_inr: Math.round(c.gross_profit_inr * scaleRatio),
+    }));
+  }, [data, isCustomPeriod, scaleRatio]);
+
+  const displayDeclining = useMemo(() => {
+    if (!data) return [];
+    if (!isCustomPeriod) return data.declining_margin_products;
+    return data.declining_margin_products.map((p) => ({
+      ...p,
+      net_sales_inr: Math.round(p.net_sales_inr * scaleRatio),
+      gross_profit_inr: Math.round(p.gross_profit_inr * scaleRatio),
+      discount_given_inr: Math.round(p.discount_given_inr * scaleRatio),
+      return_loss_inr: Math.round(p.return_loss_inr * scaleRatio),
+    }));
+  }, [data, isCustomPeriod, scaleRatio]);
+
   const skuAnalytics = useMemo(() => {
     const items = invQ.data?.items || [];
-    const scaleDays = period === '7d' ? 7 : period === '90d' ? 90 : period === '365d' ? 365 : 30;
+    const scaleDays = activeDays;
     return items.map((item) => {
       const unitMarginPct =
         item.selling_price_inr > 0
@@ -56,11 +129,11 @@ export function ProfitPage() {
         marginPct: unitMarginPct,
       };
     });
-  }, [invQ.data, period]);
+  }, [invQ.data, activeDays]);
 
   const lensRows = useMemo(() => {
     if (productLens === 'declining' && data) {
-      return data.declining_margin_products.map((p) => ({
+      return displayDeclining.map((p) => ({
         id: p.product_id,
         name: p.name,
         category: p.category,
@@ -88,17 +161,23 @@ export function ProfitPage() {
           ? `High-turn / low-margin (${s.avgDaily}/d) — avoid flat discounts`
           : `${s.avgDaily} ${s.unit}/day run-rate`,
     }));
-  }, [productLens, data, skuAnalytics]);
+  }, [productLens, data, displayDeclining, skuAnalytics]);
 
-  const maxCatProfit = Math.max(1, ...(data?.category_profits.map((c) => c.gross_profit_inr) || [1]));
+  const maxCatProfit = Math.max(1, ...(displayCategories.map((c) => c.gross_profit_inr) || [1]));
 
-  const trendSeries =
-    overview?.weekly_revenue_series.slice(-6).map((w) => ({
-      label: w.label.split(' ')[0],
-      net_sales_inr: w.net_sales_inr,
-      cogs_inr: w.net_sales_inr - w.gross_profit_inr,
-      gross_profit_inr: w.gross_profit_inr,
-    })) || [];
+  const trendSeries = isCustomPeriod
+    ? slicedPeriod.weeklySeries.slice(-8).map((w) => ({
+        label: w.label.split(' ')[0],
+        net_sales_inr: w.net_sales_inr,
+        cogs_inr: w.net_sales_inr - w.gross_profit_inr,
+        gross_profit_inr: w.gross_profit_inr,
+      }))
+    : overview?.weekly_revenue_series.slice(-6).map((w) => ({
+        label: w.label.split(' ')[0],
+        net_sales_inr: w.net_sales_inr,
+        cogs_inr: w.net_sales_inr - w.gross_profit_inr,
+        gross_profit_inr: w.gross_profit_inr,
+      })) || [];
 
   return (
     <StateBoundary
@@ -108,63 +187,58 @@ export function ProfitPage() {
       dataQuality={data?.data_quality}
       onRetry={() => void profitQ.refetch()}
     >
-      {data && (
+      {data && displaySummary && (
         <div className="flex flex-col gap-6">
           {/* Header Filter */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-[18px] font-semibold text-on-surface">Profit &amp; Margin Intelligence</h2>
               <p className="text-[13px] text-text-secondary">
-                Gross Profit = Net Sales − COGS · Revenue and profit are always tracked separately
+                Gross Profit = Net Sales − COGS · Revenue and profit are always tracked separately ({periodLabel})
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-border bg-surface-card p-1">
-              {(['7d', '30d', '90d'] as OverviewPeriod[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setPeriod(p)}
-                  className={`rounded-md px-3 py-1 text-[12px] font-semibold uppercase ${
-                    period === p ? 'bg-primary text-white' : 'text-text-secondary'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
+            <CustomPeriodFilter
+              compact
+              value={periodFilter}
+              onChange={setPeriodFilter}
+              minDate={ledgerMinDate}
+              maxDate={ledgerMaxDate}
+            />
           </div>
 
           <AiPageBar
-            moduleTitle={`Profit & Margins (${period.toUpperCase()})`}
+            moduleTitle={`Profit & Margins (${periodLabel})`}
             liveData={{
-              period,
-              summary: data.summary,
-              top_profit_categories: data.category_profits.slice(0, 5),
-              declining_margins: data.declining_margin_products.slice(0, 4),
-              slow_capital_total: data.summary.slow_moving_capital_inr,
+              period: periodLabel,
+              startDate: slicedPeriod.startDate,
+              endDate: slicedPeriod.endDate,
+              summary: displaySummary,
+              top_profit_categories: displayCategories.slice(0, 5),
+              declining_margins: displayDeclining.slice(0, 4),
+              slow_capital_total: displaySummary.slow_moving_capital_inr,
             }}
             sideAgentPrompt="Compare category profit margins and find why profit dropped with a graph"
           />
 
           {/* 6 KPI Strip */}
           <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
-            <StatCard label="Net Sales" value={formatINRCompact(data.summary.net_sales_inr)} />
-            <StatCard label="Cost of Goods (COGS)" value={formatINRCompact(data.summary.cogs_inr)} />
+            <StatCard label="Net Sales" value={formatINRCompact(displaySummary.net_sales_inr)} />
+            <StatCard label="Cost of Goods (COGS)" value={formatINRCompact(displaySummary.cogs_inr)} />
             <StatCard
               label="Gross Profit"
-              value={formatINRCompact(data.summary.gross_profit_inr)}
+              value={formatINRCompact(displaySummary.gross_profit_inr)}
               valueTone="teal"
               helperText="Net Sales − COGS"
             />
-            <StatCard label="Gross Margin" value={`${data.summary.gross_margin_pct}%`} helperText="Profit ÷ Net Sales" />
+            <StatCard label="Gross Margin" value={`${displaySummary.gross_margin_pct}%`} helperText="Profit ÷ Net Sales" />
             <StatCard
               label="Discount Impact"
-              value={formatINR(data.summary.discount_impact_inr)}
+              value={formatINR(displaySummary.discount_impact_inr)}
               valueTone="warning"
             />
             <StatCard
               label="Returns & Spoilage"
-              value={formatINR(data.summary.return_impact_inr)}
+              value={formatINR(displaySummary.return_impact_inr)}
               valueTone="error"
             />
           </section>
@@ -177,20 +251,20 @@ export function ProfitPage() {
                   Margin Erosion Sources
                 </span>
                 <span className="text-[20px] font-bold text-warning tabular-nums">
-                  {formatINR(data.summary.discount_impact_inr + data.summary.return_impact_inr)}
+                  {formatINR(displaySummary.discount_impact_inr + displaySummary.return_impact_inr)}
                 </span>
               </div>
               <h3 className="text-[15px] font-semibold text-on-surface">Discounts &amp; Perishable Returns</h3>
               <div className="flex justify-between text-[13px] text-text-secondary">
                 <span>POS &amp; promo discounts given</span>
                 <span className="font-semibold text-on-surface tabular-nums">
-                  {formatINR(data.summary.discount_impact_inr)}
+                  {formatINR(displaySummary.discount_impact_inr)}
                 </span>
               </div>
               <div className="flex justify-between text-[13px] text-text-secondary">
                 <span>Produce &amp; dairy return / spoilage loss</span>
                 <span className="font-semibold text-error tabular-nums">
-                  {formatINR(data.summary.return_impact_inr)}
+                  {formatINR(displaySummary.return_impact_inr)}
                 </span>
               </div>
             </article>
@@ -201,7 +275,7 @@ export function ProfitPage() {
                   Working Capital Locked
                 </span>
                 <span className="text-[20px] font-bold text-primary tabular-nums">
-                  {formatINR(data.summary.slow_moving_capital_inr)}
+                  {formatINR(displaySummary.slow_moving_capital_inr)}
                 </span>
               </div>
               <h3 className="text-[15px] font-semibold text-on-surface">Slow-Moving Inventory Capital</h3>
@@ -267,7 +341,7 @@ export function ProfitPage() {
                 <p className="text-[12px] text-text-secondary">Margin % &amp; rupee profit contribution</p>
               </div>
               <div className="space-y-3">
-                {data.category_profits.slice(0, 6).map((cat, idx) => {
+                {displayCategories.slice(0, 6).map((cat, idx) => {
                   const pct = Math.round((cat.gross_profit_inr / maxCatProfit) * 100);
                   const colors = ['bg-primary', 'bg-accent', 'bg-teal', 'bg-primary', 'bg-teal', 'bg-accent'];
                   return (
@@ -306,7 +380,7 @@ export function ProfitPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {data.declining_margin_products.map((p) => (
+                    {displayDeclining.map((p) => (
                       <tr key={p.product_id} className="hover:bg-surface">
                         <td className="px-4 py-2.5 font-medium text-on-surface">{p.name}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums">{p.margin_pct}%</td>

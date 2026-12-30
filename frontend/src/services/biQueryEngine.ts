@@ -1959,9 +1959,19 @@ function execTimeSeries(
   }
   const hasProfit = daily.some((d) => d.hasProfit);
   let window = daily;
-  if (plan.periodPreset === 'last_30d') window = daily.slice(-30);
+  if (plan.primaryRange) {
+    window = daily.filter(
+      (d) =>
+        (!plan.primaryRange?.start || d.date >= plan.primaryRange.start) &&
+        (!plan.primaryRange?.end || d.date <= plan.primaryRange.end)
+    );
+  } else if (plan.periodPreset === 'last_30d') window = daily.slice(-30);
   else if (plan.periodPreset === 'last_90d') window = daily.slice(-90);
   else if (plan.periodPreset === 'last_365d') window = daily.slice(-365);
+
+  if (window.length === 0) {
+    return noDataResult(plan, sourceLabel, fullPeriodLabel, 'No dated rows found inside the customized date range.', available, unavailable, limitations);
+  }
 
   const periodLabel = `${window[0].date} to ${window[window.length - 1].date}`;
   const gran = plan.granularity || (window.length > 60 ? 'monthly' : 'daily');
@@ -2494,7 +2504,10 @@ function execDatasetCompare(
 export function runAdvisorAudit(
   ds: StoredDataset,
   filters?: {
-    periodPreset?: '7d' | '30d' | '90d' | '365d' | 'all';
+    periodPreset?: '7d' | '30d' | '90d' | '365d' | 'all' | 'custom';
+    customDays?: number;
+    startDate?: string;
+    endDate?: string;
     category?: string;
     product?: string;
     area?: string;
@@ -2507,13 +2520,27 @@ export function runAdvisorAudit(
 
   const allDaily = getDailyBuckets(ds);
   let daily = allDaily;
-  if (filters?.periodPreset && filters.periodPreset !== 'all' && allDaily.length > 0) {
+  if (filters?.periodPreset === 'custom' && allDaily.length > 0) {
+    if (filters.startDate || filters.endDate) {
+      daily = allDaily.filter(
+        (d) =>
+          (!filters.startDate || d.date >= filters.startDate) &&
+          (!filters.endDate || d.date <= filters.endDate)
+      );
+    } else if (filters.customDays && filters.customDays > 0) {
+      daily = allDaily.slice(-Math.min(allDaily.length, Math.max(1, Math.round(filters.customDays))));
+    }
+  } else if (filters?.periodPreset && filters.periodPreset !== 'all' && allDaily.length > 0) {
     const n = filters.periodPreset === '7d' ? 7 : filters.periodPreset === '30d' ? 30 : filters.periodPreset === '90d' ? 90 : 365;
     daily = allDaily.slice(-n);
   }
+  const customRange =
+    filters?.periodPreset === 'custom' && daily.length > 0
+      ? { start: daily[0].date, end: daily[daily.length - 1].date }
+      : undefined;
   const periodLabel = daily.length ? `${daily[0].date} to ${daily[daily.length - 1].date}` : `${ds.rowCount} rows`;
   const categoriesFilter = filters?.category && filters.category !== 'all' ? [filters.category] : undefined;
-  let products = getProductBuckets(ds, undefined, categoriesFilter);
+  let products = getProductBuckets(ds, customRange, categoriesFilter);
   if (filters?.product && filters.product !== 'all') {
     products = products.filter((p) => p.product_id === filters.product || p.name === filters.product);
   }

@@ -39,6 +39,8 @@ export function ProductsPage() {
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
+  const [maxCoverDays, setMaxCoverDays] = useState<string>('');
+  const [minMarginPct, setMinMarginPct] = useState<string>('');
   const [seasonId, setSeasonId] = useState<FestivalSeasonId>('auto');
   const [showAllRows, setShowAllRows] = useState(false);
 
@@ -74,6 +76,8 @@ export function ProductsPage() {
 
   const filteredItems = useMemo(() => {
     if (!data) return [];
+    const maxCover = maxCoverDays.trim() ? Number(maxCoverDays) : null;
+    const minMargin = minMarginPct.trim() ? Number(minMarginPct) : null;
     return data.items.filter((item) => {
       const q = search.trim().toLowerCase();
       const matchQ =
@@ -89,9 +93,15 @@ export function ProductsPage() {
         (statusFilter === 'Near Expiry' && isExp) ||
         (statusFilter === 'In Stock' && item.status === 'healthy' && !isExp) ||
         (statusFilter === 'Slow Moving' && (item.status === 'slow_moving' || item.status === 'dead_stock'));
+      if (maxCover !== null && Number.isFinite(maxCover) && item.days_of_cover > maxCover) return false;
+      const unitMarginPct =
+        item.selling_price_inr > 0
+          ? ((item.selling_price_inr - item.purchase_cost_inr) / item.selling_price_inr) * 100
+          : 0;
+      if (minMargin !== null && Number.isFinite(minMargin) && unitMarginPct < minMargin) return false;
       return matchQ && matchCat && matchStatus;
     });
-  }, [data, search, selectedCat, statusFilter, expiringSet]);
+  }, [data, search, selectedCat, statusFilter, expiringSet, maxCoverDays, minMarginPct]);
 
   return (
     <StateBoundary
@@ -325,6 +335,35 @@ export function ProductsPage() {
                   <option value="Near Expiry">Near Expiry</option>
                   <option value="Slow Moving">Slow Moving</option>
                 </select>
+
+                <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[11px] text-text-secondary">
+                  <span>Cover ≤</span>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="All"
+                    value={maxCoverDays}
+                    onChange={(e) => setMaxCoverDays(e.target.value)}
+                    aria-label="Maximum days of stock cover"
+                    className="w-12 rounded border border-border bg-white px-1 py-0.5 text-center text-[11px] text-on-surface"
+                  />
+                  <span>d</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[11px] text-text-secondary">
+                  <span>Margin ≥</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    placeholder="0"
+                    value={minMarginPct}
+                    onChange={(e) => setMinMarginPct(e.target.value)}
+                    aria-label="Minimum product margin percentage"
+                    className="w-12 rounded border border-border bg-white px-1 py-0.5 text-center text-[11px] text-on-surface"
+                  />
+                  <span>%</span>
+                </label>
               </div>
             </div>
 

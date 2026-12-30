@@ -17,12 +17,18 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   ChartWrapper,
+  CustomPeriodFilter,
   StatCard,
   StateBoundary,
   type ChartConfig,
 } from '@/components/ui';
 import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
 import { applyInventoryLedgerOverlays, useStoreLedger } from '@/services/storeLedger';
+import {
+  createPeriodFilter,
+  sliceDailyLedgerByPeriod,
+  type PeriodFilterValue,
+} from '@/utils/dateFilter';
 import { formatINR, formatINRCompact, formatPctDelta } from '@/utils/formatters';
 
 const revenueConfig: ChartConfig = {
@@ -49,14 +55,24 @@ const sevenDayCompareConfig: ChartConfig = {
 };
 
 export function SalesPage() {
-  const [period, setPeriod] = useState<OverviewPeriod>('30d');
+  const annual = getAnnualAnalytics();
+  const ledgerDays = annual.daily_ledger_365d;
+  const ledgerMinDate = ledgerDays[0]?.date || '2025-12-30';
+  const ledgerMaxDate = ledgerDays[ledgerDays.length - 1]?.date || '2026-12-29';
+
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
+    createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
+  );
+  const period: OverviewPeriod =
+    periodFilter.mode === 'custom' || periodFilter.mode === 'all' ? '30d' : periodFilter.mode;
   const [granularity, setGranularity] = useState<'daily' | 'weekly'>('daily');
+  const [diagDays, setDiagDays] = useState<number>(7);
+  const [diagCustomInput, setDiagCustomInput] = useState<string>('7');
 
   const overviewQ = useOverviewSummary(period);
   const invQ = useInventoryOverview({ filter: 'all', page: 1, limit: 100 });
   const ledger = useStoreLedger();
   const data = overviewQ.data;
-  const annual = getAnnualAnalytics();
   const isEmpty = !overviewQ.isLoading && !overviewQ.isError && (!data || data.daily_revenue_series.length === 0);
 
   const liveInvItems = useMemo(
@@ -64,12 +80,61 @@ export function SalesPage() {
     [invQ.data, ledger]
   );
 
-  // Section 3: Seven-Day Sales Diagnostics strictly calculated from daily_ledger_365d + live stock
-  const ledgerDays = annual.daily_ledger_365d;
-  const cur7 = ledgerDays.slice(-7);
-  const prev7 = ledgerDays.slice(-14, -7);
   const ocrSaleRows = ledger.ocrImports.filter((r) => r.record_type === 'sale');
   const ocrSalesBonusInr = ocrSaleRows.reduce((s, r) => s + r.total_inr, 0);
+
+  const slicedPeriod = useMemo(
+    () =>
+      sliceDailyLedgerByPeriod(
+        ledgerDays,
+        periodFilter,
+        ocrSalesBonusInr,
+        ocrSaleRows.length > 0 ? 1 : 0
+      ),
+    [ledgerDays, periodFilter, ocrSalesBonusInr, ocrSaleRows.length]
+  );
+
+  const isCustomPeriod = periodFilter.mode === 'custom' || periodFilter.mode === 'all';
+  const periodLabel = isCustomPeriod
+    ? slicedPeriod.periodLabel
+    : period === '365d'
+    ? '1Y (365D)'
+    : period.toUpperCase();
+  const shortPeriodBadge = isCustomPeriod
+    ? slicedPeriod.periodLabel
+    : period === '365d'
+    ? '1Y'
+    : period.toUpperCase();
+  const activeDayCount = isCustomPeriod
+    ? slicedPeriod.dayCount
+    : period === '7d'
+    ? 7
+    : period === '90d'
+    ? 90
+    : period === '365d'
+    ? 365
+    : 30;
+  const displayRevenueInr = isCustomPeriod
+    ? slicedPeriod.salesInr
+    : data?.kpis.period_sales_inr || 0;
+  const displayDeltaPct = isCustomPeriod
+    ? slicedPeriod.salesVsPrevPct
+    : data?.kpis.sales_vs_previous_period_pct || 0;
+  const displayBillsCount = isCustomPeriod
+    ? slicedPeriod.billsCount
+    : data?.kpis.bills_count || 0;
+  const displayAvgBillInr = isCustomPeriod
+    ? slicedPeriod.avgBillValueInr
+    : data?.kpis.avg_bill_value_inr || 0;
+  const customRatio =
+    isCustomPeriod && (data?.kpis.period_sales_inr || 0) > 0
+      ? displayRevenueInr / Math.max(1, data?.kpis.period_sales_inr || 1)
+      : 1;
+
+  // Section 3: Customizable Window Sales Diagnostics (default 7D, supports 14D / 30D / Custom N days)
+  const clampedDiagDays = Math.min(180, Math.max(1, Math.round(diagDays) || 7));
+  const cur7 = ledgerDays.slice(-clampedDiagDays);
+  const prev7 = ledgerDays.slice(-clampedDiagDays * 2, -clampedDiagDays);
   const cur7Sales = cur7.reduce((s, d) => s + d.net_sales_inr, 0) + ocrSalesBonusInr;
   const prev7Sales = prev7.reduce((s, d) => s + d.net_sales_inr, 0);
   const diff7Pct = Number((((cur7Sales - prev7Sales) / Math.max(1, prev7Sales)) * 100).toFixed(1));
@@ -110,10 +175,33 @@ export function SalesPage() {
   const onamBucket = annual.traffic_comparisons.find((t) => t.key === 'onam');
   const diwaliBucket = annual.traffic_comparisons.find((t) => t.key === 'diwali');
 
-  const series =
-    granularity === 'weekly' ? data?.weekly_revenue_series || [] : data?.daily_revenue_series || [];
+  const series = isCustomPeriod
+    ? granularity === 'weekly'
+      ? slicedPeriod.weeklySeries
+      : slicedPeriod.dailySeries
+    : granularity === 'weekly'
+    ? data?.weekly_revenue_series || []
+    : data?.daily_revenue_series || [];
 
-  const maxCatRev = Math.max(1, ...(data?.top_categories.map((c) => c.net_sales_inr) || [1]));
+  const scaledTopProducts = useMemo(
+    () =>
+      (data?.best_performing_products || []).map((prod) => ({
+        ...prod,
+        net_sales_inr: Math.round(prod.net_sales_inr * customRatio),
+      })),
+    [data?.best_performing_products, customRatio]
+  );
+
+  const scaledTopCategories = useMemo(
+    () =>
+      (data?.top_categories || []).map((cat) => ({
+        ...cat,
+        net_sales_inr: Math.round(cat.net_sales_inr * customRatio),
+      })),
+    [data?.top_categories, customRatio]
+  );
+
+  const maxCatRev = Math.max(1, ...(scaledTopCategories.map((c) => c.net_sales_inr) || [1]));
 
   return (
     <StateBoundary
@@ -126,13 +214,16 @@ export function SalesPage() {
       {data && (
         <div className="flex flex-col gap-6">
           <AiPageBar
-            moduleTitle={`Sales & 1Y Traffic (${period === '365d' ? '1Y (365D)' : period.toUpperCase()})`}
+            moduleTitle={`Sales & 1Y Traffic (${periodLabel})`}
             liveData={{
-              period,
-              kpis: data.kpis,
+              period: periodLabel,
+              startDate: slicedPeriod.startDate,
+              endDate: slicedPeriod.endDate,
+              revenue_inr: displayRevenueInr,
+              bills_count: displayBillsCount,
               annual_365d_summary: annual.annual_summary,
               festival_traffic_benchmarks: annual.traffic_comparisons,
-              top_categories: data.top_categories.slice(0, 5),
+              top_categories: scaledTopCategories.slice(0, 5),
             }}
             sideAgentPrompt="Compare our customer traffic across festival seasons (Diwali, Onam, Christmas) vs normal days and previous year with a graph"
           />
@@ -140,26 +231,24 @@ export function SalesPage() {
           {/* Top 4 KPIs */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
-              label={`Total Revenue (${period === '365d' ? '1Y' : period.toUpperCase()})`}
-              value={formatINR(data.kpis.period_sales_inr)}
-              helperText={`${formatPctDelta(data.kpis.sales_vs_previous_period_pct)} vs ${period === '365d' ? 'previous year' : 'previous period'}`}
+              label={`Total Revenue (${shortPeriodBadge})`}
+              value={formatINR(displayRevenueInr)}
+              helperText={`${formatPctDelta(displayDeltaPct)} vs ${period === '365d' ? 'previous year' : 'previous period'}`}
             />
             <StatCard
               label="Customer Footfall (Bills)"
-              value={data.kpis.bills_count.toLocaleString('en-IN')}
-              helperText={`Avg ${Math.round(
-                data.kpis.bills_count / (period === '7d' ? 7 : period === '90d' ? 90 : period === '365d' ? 365 : 30)
-              )} shoppers / day`}
+              value={displayBillsCount.toLocaleString('en-IN')}
+              helperText={`Avg ${Math.round(displayBillsCount / Math.max(1, activeDayCount))} shoppers / day`}
             />
             <StatCard
               label="Average Order Value"
-              value={formatINR(data.kpis.avg_bill_value_inr)}
+              value={formatINR(displayAvgBillInr)}
               helperText="Net sales ÷ bills"
             />
             <StatCard
               label="Sales Growth"
-              value={formatPctDelta(data.kpis.sales_vs_previous_period_pct)}
-              valueTone={data.kpis.sales_vs_previous_period_pct >= 0 ? 'teal' : 'error'}
+              value={formatPctDelta(displayDeltaPct)}
+              valueTone={displayDeltaPct >= 0 ? 'teal' : 'error'}
               helperText="Period-over-period change"
             />
           </section>
@@ -169,23 +258,16 @@ export function SalesPage() {
             <div className="xl:col-span-7">
               <ChartWrapper
                 title="Revenue Trend"
-                subtitle="Daily and weekly supermarket POS billing"
+                subtitle={`Daily & weekly supermarket POS billing · ${periodLabel}`}
                 rightSlot={
-                  <div className="flex gap-2">
-                    <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-                      {(['7d', '30d', '90d', '365d'] as OverviewPeriod[]).map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setPeriod(p)}
-                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold uppercase ${
-                            period === p ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'
-                          }`}
-                        >
-                          {p === '365d' ? '1Y' : p}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <CustomPeriodFilter
+                      compact
+                      value={periodFilter}
+                      onChange={setPeriodFilter}
+                      minDate={ledgerMinDate}
+                      maxDate={ledgerMaxDate}
+                    />
                     <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
                       {(['daily', 'weekly'] as const).map((g) => (
                         <button
@@ -245,11 +327,11 @@ export function SalesPage() {
             <div className="xl:col-span-5">
               <ChartWrapper
                 title="Best-Performing Products"
-                subtitle="Top SKUs by 30-day revenue (₹)"
+                subtitle={`Top SKUs by ${shortPeriodBadge} revenue (₹)`}
               >
                 <ChartContainer config={productsConfig} className="h-60 w-full">
                   <BarChart
-                    data={data.best_performing_products.slice(0, 6)}
+                    data={scaledTopProducts.slice(0, 6)}
                     layout="vertical"
                     margin={{ top: 4, right: 12, left: 8, bottom: 0 }}
                   >
@@ -288,10 +370,10 @@ export function SalesPage() {
             <article className="xl:col-span-7 card-surface p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-[15px] font-semibold text-on-surface">Top Selling Products</h3>
-                <span className="text-[12px] text-text-secondary">By 30D Revenue</span>
+                <span className="text-[12px] text-text-secondary">By {shortPeriodBadge} Revenue</span>
               </div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
-                {data.best_performing_products.map((prod, idx) => (
+                {scaledTopProducts.map((prod, idx) => (
                   <div
                     key={prod.product_id}
                     className="flex items-center justify-between gap-2 border-b border-border pb-2 text-[13px]"
@@ -313,7 +395,7 @@ export function SalesPage() {
                 <p className="text-[12px] text-text-secondary">Top supermarket departments</p>
               </div>
               <div className="space-y-3">
-                {data.top_categories.slice(0, 5).map((cat, idx) => {
+                {scaledTopCategories.slice(0, 5).map((cat, idx) => {
                   const pct = Math.round((cat.net_sales_inr / maxCatRev) * 100);
                   const barColors = ['bg-primary', 'bg-accent', 'bg-teal', 'bg-primary', 'bg-teal'];
                   return (
@@ -405,29 +487,74 @@ export function SalesPage() {
             </div>
           </section>
 
-          {/* Section 3: Seven-Day Sales Diagnostics & Comparison Investigation */}
+          {/* Section 3: Period-vs-Prior Sales Diagnostics (Customizable 7D / 14D / 30D / Custom N Days) */}
           <section className="card-surface p-5 space-y-5 border-l-4 border-l-warning">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-[16px] font-bold text-on-surface">
-                  Seven-Day Sales Diagnostics ({cur7[0]?.label} – {cur7[cur7.length - 1]?.label})
+                  {clampedDiagDays}-Day Sales Diagnostics ({cur7[0]?.label} – {cur7[cur7.length - 1]?.label})
                 </h2>
                 <p className="text-[12px] text-text-secondary">
-                  Day-for-day comparison against prior 7 days ({prev7[0]?.label} – {prev7[prev7.length - 1]?.label})
+                  Day-for-day comparison against prior {clampedDiagDays} days ({prev7[0]?.label} – {prev7[prev7.length - 1]?.label})
                 </p>
               </div>
-              <span
-                className={`rounded-full px-3 py-1 text-[12px] font-bold ${
-                  diff7Pct < 0 ? 'bg-error-soft text-on-error-soft' : 'bg-success-soft text-on-success-soft'
-                }`}
-              >
-                {diff7Pct < 0 ? 'Revenue Declined' : 'Revenue Increased'}: {formatPctDelta(diff7Pct)} ({formatINR(cur7Sales - prev7Sales)})
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                  {[7, 14, 30].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => {
+                        setDiagDays(d);
+                        setDiagCustomInput(String(d));
+                      }}
+                      className={`rounded-md px-2 py-1 font-semibold ${
+                        clampedDiagDays === d ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'
+                      }`}
+                    >
+                      {d}D
+                    </button>
+                  ))}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = Number(diagCustomInput);
+                      if (Number.isFinite(val) && val >= 1) {
+                        setDiagDays(Math.min(180, Math.round(val)));
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 pl-1.5 pr-1"
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={diagCustomInput}
+                      onChange={(e) => setDiagCustomInput(e.target.value)}
+                      aria-label="Custom diagnostic window days"
+                      className="w-11 rounded border border-border bg-white px-1.5 py-0.5 text-center text-[11px] font-semibold"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                    >
+                      D
+                    </button>
+                  </form>
+                </div>
+                <span
+                  className={`rounded-full px-3 py-1 text-[12px] font-bold ${
+                    diff7Pct < 0 ? 'bg-error-soft text-on-error-soft' : 'bg-success-soft text-on-success-soft'
+                  }`}
+                >
+                  {diff7Pct < 0 ? 'Revenue Declined' : 'Revenue Increased'}: {formatPctDelta(diff7Pct)} ({formatINR(cur7Sales - prev7Sales)})
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl border border-border bg-surface p-3.5">
-                <p className="text-[11px] font-medium text-text-secondary">Latest vs Previous 7D Revenue</p>
+                <p className="text-[11px] font-medium text-text-secondary">Latest vs Previous {clampedDiagDays}D Revenue</p>
                 <p className="mt-0.5 text-[16px] font-bold text-primary tabular-nums">{formatINR(cur7Sales)}</p>
                 <p className="text-[11px] text-text-secondary">Prev: {formatINR(prev7Sales)} ({formatPctDelta(diff7Pct)})</p>
               </div>
@@ -459,7 +586,7 @@ export function SalesPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-[14px] font-semibold text-on-surface">
-                    Latest 7 Days vs Previous 7 Days (Day-by-Day Revenue)
+                    Latest {clampedDiagDays} Days vs Previous {clampedDiagDays} Days (Day-by-Day Revenue)
                   </h3>
                   <p className="text-[11px] text-text-secondary">
                     Steepest day drop: {steepestDropDay?.daySlot} vs {steepestDropDay?.prevLabel} ({formatINR((steepestDropDay?.current_7d_inr || 0) - (steepestDropDay?.previous_7d_inr || 0))})
@@ -468,11 +595,11 @@ export function SalesPage() {
                 <div className="flex items-center gap-4 text-[11px] font-medium">
                   <span className="inline-flex items-center gap-1.5 text-on-surface">
                     <span className="h-2.5 w-2.5 rounded-full bg-accent inline-block" />
-                    Latest 7 Days
+                    Latest {clampedDiagDays}D
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-text-secondary">
                     <span className="h-2.5 w-2.5 rounded-full bg-slate-300 inline-block" />
-                    Previous 7 Days
+                    Previous {clampedDiagDays}D
                   </span>
                 </div>
               </div>

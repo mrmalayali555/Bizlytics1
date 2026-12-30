@@ -44,10 +44,16 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   ChartWrapper,
+  CustomPeriodFilter,
   StatCard,
   StateBoundary,
   type ChartConfig,
 } from '@/components/ui';
+import {
+  createPeriodFilter,
+  sliceDailyLedgerByPeriod,
+  type PeriodFilterValue,
+} from '@/utils/dateFilter';
 import { useTranslatedRecommendations, useTranslatedTextMap } from '@/hooks/useTranslatedCopy';
 import { getAnnualAnalytics } from '@/services/seasonalIntelligence';
 import {
@@ -93,7 +99,15 @@ export function OverviewPage() {
   const { t, i18n } = useTranslation();
   const lang = (i18n.language || 'en') as LanguageCode;
   const { triggerAiAgent } = useAppState();
-  const [period, setPeriod] = useState<OverviewPeriod>('30d');
+  const annual = getAnnualAnalytics();
+  const ledger365 = annual.daily_ledger_365d;
+  const ledgerMinDate = ledger365[0]?.date || '2025-12-30';
+  const ledgerMaxDate = ledger365[ledger365.length - 1]?.date || '2026-12-29';
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilterValue>(() =>
+    createPeriodFilter('30d', ledgerMinDate, ledgerMaxDate)
+  );
+  const period: OverviewPeriod =
+    periodFilter.mode === 'custom' || periodFilter.mode === 'all' ? '30d' : periodFilter.mode;
   const [monthlyBaseGoal, setMonthlyBaseGoal] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('bizlytics_monthly_sales_target_inr'));
@@ -137,17 +151,51 @@ export function OverviewPage() {
     ...(otherShare > 0 ? [{ name: 'Other Departments', value: otherShare }] : []),
   ];
 
-  const peakDay =
-    data?.daily_revenue_series.reduce(
-      (best, cur) => (cur.net_sales_inr > best.net_sales_inr ? cur : best),
-      data.daily_revenue_series[0]
-    ) || null;
-
-  // Reconciled 365d & 7d POS figures + verified OCR sales
-  const annual = getAnnualAnalytics();
-  const ledger365 = annual.daily_ledger_365d;
+  // Reconciled 365d & 7d POS figures + verified OCR sales + Custom Date Range support
   const ocrSaleRows = ledger.ocrImports.filter((r) => r.record_type === 'sale');
   const ocrTodaySalesInr = ocrSaleRows.reduce((s, r) => s + r.total_inr, 0);
+  const slicedPeriod = useMemo(
+    () =>
+      sliceDailyLedgerByPeriod(
+        ledger365,
+        periodFilter,
+        ocrTodaySalesInr,
+        ocrSaleRows.length > 0 ? 1 : 0
+      ),
+    [ledger365, periodFilter, ocrTodaySalesInr, ocrSaleRows.length]
+  );
+  const isCustomPeriod = periodFilter.mode === 'custom' || periodFilter.mode === 'all';
+  const displayDailySeries = isCustomPeriod
+    ? slicedPeriod.dailySeries
+    : data?.daily_revenue_series || [];
+  const displayWeeklySeries = isCustomPeriod
+    ? slicedPeriod.weeklySeries
+    : data?.weekly_revenue_series || [];
+  const displaySalesInr = isCustomPeriod
+    ? slicedPeriod.salesInr
+    : data?.kpis.period_sales_inr || 0;
+  const displayProfitInr = isCustomPeriod
+    ? slicedPeriod.profitInr
+    : data?.kpis.gross_profit_inr || 0;
+  const displayMarginPct = isCustomPeriod
+    ? slicedPeriod.marginPct
+    : data?.kpis.gross_margin_pct || 0;
+  const displayProfitDeltaPct = isCustomPeriod
+    ? slicedPeriod.profitVsPrevPct
+    : data?.kpis.profit_vs_previous_period_pct || 0;
+  const displayBillsCount = isCustomPeriod
+    ? slicedPeriod.billsCount
+    : data?.kpis.bills_count || 0;
+  const displayAvgBillInr = isCustomPeriod
+    ? slicedPeriod.avgBillValueInr
+    : data?.kpis.avg_bill_value_inr || 0;
+
+  const peakDay =
+    displayDailySeries.reduce(
+      (best, cur) => (cur.net_sales_inr > best.net_sales_inr ? cur : best),
+      displayDailySeries[0]
+    ) || null;
+
   const todayLedger = ledger365[ledger365.length - 1];
   const yesterdayLedger = ledger365[ledger365.length - 2];
   const todaysSalesLive = (data?.kpis.todays_sales_inr || todayLedger?.net_sales_inr || 0) + ocrTodaySalesInr;
@@ -160,7 +208,6 @@ export function OverviewPage() {
   const prev7dSales = ledger365.slice(-14, -7).reduce((s, d) => s + d.net_sales_inr, 0);
   const weekOverWeekPct =
     prev7dSales > 0 ? Number((((cur7dSales - prev7dSales) / prev7dSales) * 100).toFixed(1)) : 0;
-  const last30dSales = ledger365.slice(-30).reduce((s, d) => s + d.net_sales_inr, 0) + ocrTodaySalesInr;
 
   const strongestMonth = annual.monthly_series.reduce(
     (best, cur) => (cur.net_sales_inr > best.net_sales_inr ? cur : best),
@@ -177,22 +224,48 @@ export function OverviewPage() {
   const bestCategory = data?.top_categories[0];
 
   // Configurable Sales Target & Pace Intelligence
-  const periodDaysTotal = period === '7d' ? 7 : period === '90d' ? 90 : period === '365d' ? 365 : 30;
-  const elapsedDays = period === '7d' ? 5 : period === '90d' ? 78 : period === '365d' ? 344 : 26;
-  const daysRemaining = Math.max(1, periodDaysTotal - elapsedDays);
-  const periodTarget =
-    period === '7d'
-      ? Math.round((monthlyBaseGoal / 30) * 7)
-      : period === '90d'
-      ? monthlyBaseGoal * 3
-      : period === '365d'
-      ? monthlyBaseGoal * 12
-      : monthlyBaseGoal;
-  const periodLabel = period === '365d' ? '1Y' : period.toUpperCase();
-  const achievedSales = data?.kpis.period_sales_inr || 0;
+  const periodDaysTotal = isCustomPeriod
+    ? slicedPeriod.dayCount
+    : period === '7d'
+    ? 7
+    : period === '90d'
+    ? 90
+    : period === '365d'
+    ? 365
+    : 30;
+  const elapsedDays = isCustomPeriod
+    ? Math.max(
+        1,
+        periodFilter.endDate < ledgerMaxDate
+          ? periodDaysTotal
+          : Math.max(1, Math.round(periodDaysTotal * 0.87))
+      )
+    : period === '7d'
+    ? 5
+    : period === '90d'
+    ? 78
+    : period === '365d'
+    ? 344
+    : 26;
+  const daysRemaining = isCustomPeriod && periodFilter.endDate < ledgerMaxDate ? 0 : Math.max(1, periodDaysTotal - elapsedDays);
+  const periodTarget = isCustomPeriod
+    ? Math.round((monthlyBaseGoal / 30) * periodDaysTotal)
+    : period === '7d'
+    ? Math.round((monthlyBaseGoal / 30) * 7)
+    : period === '90d'
+    ? monthlyBaseGoal * 3
+    : period === '365d'
+    ? monthlyBaseGoal * 12
+    : monthlyBaseGoal;
+  const periodLabel = isCustomPeriod
+    ? slicedPeriod.periodLabel
+    : period === '365d'
+    ? '1Y'
+    : period.toUpperCase();
+  const achievedSales = displaySalesInr;
   const targetPct = data ? Math.min(100, Math.round((achievedSales / Math.max(1, periodTarget)) * 100)) : 0;
   const remainingTargetInr = Math.max(0, periodTarget - achievedSales);
-  const requiredDailyAvgInr = Math.round(remainingTargetInr / daysRemaining);
+  const requiredDailyAvgInr = daysRemaining > 0 ? Math.round(remainingTargetInr / daysRemaining) : 0;
   const projectedPeriodInr = data
     ? Math.round((achievedSales / Math.max(1, elapsedDays)) * periodDaysTotal)
     : 0;
@@ -379,16 +452,16 @@ export function OverviewPage() {
   }, [actionPlanTasks, actionFilter, ledger.actionPlanStatuses]);
 
   // Financial figures strictly scoped to accrual POS & inventory records (no fabricated bank cash flow)
-  const netSalesInr = data?.kpis.period_sales_inr || 0;
-  const cogsInr = data ? netSalesInr - data.kpis.gross_profit_inr : 0;
-  const grossProfitInr = data?.kpis.gross_profit_inr || 0;
+  const netSalesInr = displaySalesInr;
+  const grossProfitInr = displayProfitInr;
+  const cogsInr = Math.max(0, netSalesInr - grossProfitInr);
   const liveStockValuationInr = liveInvItems.reduce((s, i) => s + i.stock_valuation_inr, 0) || (inv?.summary.total_stock_valuation_inr ?? 0);
   const livePoCommitmentInr = liveInvItems.reduce((s, i) => s + i.suggested_purchase_qty * i.purchase_cost_inr, 0) || (inv?.summary.recommended_po_total_inr ?? 0);
 
   // Batch-translate ALL Overview dynamic strings, labels, and Action Plan tasks seamlessly when non-English UI is active
   const vsYesterdayHelper = `Yesterday: ${formatINR(yesterdaysSales)} · ${todaysBillsLive} bills today`;
-  const gpHelper = `${formatPctDelta(data?.kpis.profit_vs_previous_period_pct || 0)} vs prev period · Sales − COGS`;
-  const sales7dHelper = `30D: ${formatINRCompact(last30dSales)} · ${(data?.kpis.bills_count || 0).toLocaleString('en-IN')} bills · Avg ${formatINR(data?.kpis.avg_bill_value_inr || 0)}`;
+  const gpHelper = `${formatPctDelta(displayProfitDeltaPct)} vs prev period · Sales − COGS`;
+  const sales7dHelper = `${periodLabel}: ${formatINRCompact(displaySalesInr)} · ${displayBillsCount.toLocaleString('en-IN')} bills · Avg ${formatINR(displayAvgBillInr)}`;
   const expiryHelper7d = inv
     ? `${inv.expiring_batches.filter((b) => b.days_to_expiry >= 1 && b.days_to_expiry <= 7).length} batches expire in ≤7 days`
     : '';
@@ -590,16 +663,20 @@ export function OverviewPage() {
             />
             <StatCard
               label={`${t('overview.grossProfit')} (${periodLabel})`}
-              value={formatINR(data.kpis.gross_profit_inr)}
-              badgeText={`${data.kpis.gross_margin_pct}%`}
-              badgeTone={data.kpis.profit_vs_previous_period_pct >= 0 ? 'teal' : 'warning'}
+              value={formatINR(displayProfitInr)}
+              badgeText={`${displayMarginPct}%`}
+              badgeTone={displayProfitDeltaPct >= 0 ? 'teal' : 'warning'}
               helperText={tr(gpHelper)}
             />
             <StatCard
               label={tr('7-Day & 30-Day Sales')}
-              value={formatINRCompact(cur7dSales)}
-              badgeText={`7D: ${formatPctDelta(weekOverWeekPct)}`}
-              badgeTone={weekOverWeekPct >= 0 ? 'teal' : 'error'}
+              value={formatINRCompact(isCustomPeriod ? displaySalesInr : cur7dSales)}
+              badgeText={
+                isCustomPeriod
+                  ? `${slicedPeriod.dayCount}D: ${formatPctDelta(slicedPeriod.salesVsPrevPct)}`
+                  : `7D: ${formatPctDelta(weekOverWeekPct)}`
+              }
+              badgeTone={(isCustomPeriod ? slicedPeriod.salesVsPrevPct : weekOverWeekPct) >= 0 ? 'teal' : 'error'}
               helperText={tr(sales7dHelper)}
             />
             <StatCard
@@ -768,22 +845,15 @@ export function OverviewPage() {
             <div className="min-w-0 2xl:col-span-8">
               <ChartWrapper
                 title={t('overview.salesOverTime')}
-                subtitle={t('overview.dailyPosSubtitle')}
+                subtitle={`${t('overview.dailyPosSubtitle')} · ${periodLabel}`}
                 rightSlot={
-                  <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-                    {(['7d', '30d', '90d', '365d'] as OverviewPeriod[]).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setPeriod(p)}
-                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                          period === p ? 'bg-surface-card text-on-surface shadow-sm' : 'text-text-secondary'
-                        }`}
-                      >
-                        {p === '365d' ? '1Y' : p.toUpperCase()}
-                      </button>
-                    ))}
-                  </div>
+                  <CustomPeriodFilter
+                    compact
+                    value={periodFilter}
+                    onChange={setPeriodFilter}
+                    minDate={ledgerMinDate}
+                    maxDate={ledgerMaxDate}
+                  />
                 }
                 footerSlot={
                   <>
@@ -800,7 +870,7 @@ export function OverviewPage() {
                 }
               >
                 <ChartContainer config={revenueConfig} className="h-64 w-full">
-                  <AreaChart data={data.daily_revenue_series} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <AreaChart data={displayDailySeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="overviewSalesFill" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} />
@@ -858,7 +928,7 @@ export function OverviewPage() {
                       </button>
                     </div>
                     <p className="mt-1 text-[22px] font-bold tracking-tight text-primary tabular-nums">
-                      {formatINR(data.kpis.period_sales_inr)}
+                      {formatINR(achievedSales)}
                     </p>
                     <p className="mt-0.5 text-[12px] text-text-secondary">
                       {formatINR(periodTarget)} {t('overview.ofGoal')}
@@ -1021,7 +1091,7 @@ export function OverviewPage() {
                 }
               >
                 <ChartContainer config={weeklyConfig} className="h-60 w-full">
-                  <BarChart data={data.weekly_revenue_series.slice(-6)} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <BarChart data={displayWeeklySeries.slice(-8)} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} tickFormatter={(l: string) => l.split(' ')[0]} />
                     <YAxis
@@ -1133,7 +1203,7 @@ export function OverviewPage() {
                 <div className="rounded-xl border border-border bg-surface p-3.5">
                   <p className="text-[11px] font-medium text-text-secondary">{tr('Cost of Goods Sold (COGS) & Margin')}</p>
                   <p className="mt-0.5 text-[18px] font-bold text-on-surface tabular-nums">{formatINRCompact(cogsInr)}</p>
-                  <p className="text-[11px] text-text-secondary">{t('overview.grossProfit')}: {formatINRCompact(grossProfitInr)} ({data.kpis.gross_margin_pct}%)</p>
+                  <p className="text-[11px] text-text-secondary">{t('overview.grossProfit')}: {formatINRCompact(grossProfitInr)} ({displayMarginPct}%)</p>
                 </div>
                 <div className="rounded-xl border border-border bg-surface p-3.5">
                   <p className="text-[11px] font-medium text-text-secondary">{tr('Inventory Valuation & PO Draft')}</p>
